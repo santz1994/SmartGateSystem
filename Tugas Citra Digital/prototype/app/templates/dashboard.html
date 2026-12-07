@@ -21,6 +21,19 @@
   {% endif %}
 </section>
 
+<section class="cam-health-strip" id="cam-health-strip" aria-label="Status 4 Kamera">
+  {% for cam in cameras %}
+  <div class="cam-health-card">
+    <div class="cam-health-top">
+      <span class="badge dir-{{ cam.direction }}">{{ cam.direction }}</span>
+      <span class="badge cam-{{ cam.live_status }}">{{ cam.live_status }}</span>
+    </div>
+    <strong>{{ cam.name }}</strong>
+    <span class="muted small">{{ cam.source_type|upper }} · {{ cam.cctv_role }}{% if cam.fps %} · {{ cam.fps }} FPS{% endif %}</span>
+  </div>
+  {% endfor %}
+</section>
+
 <section class="grid">
   <div class="card">
     <h2>Statistik Keputusan</h2>
@@ -37,13 +50,20 @@
 
   {% if can_operate %}
   <div class="card">
-    <h2>Simulasi CCTV 1 + CCTV 2</h2>
-    <p class="muted">Hasilkan sepasang frame sintetis (pendekatan + gate) lalu jalankan pipeline penuh.</p>
+    <h2>Simulasi Multi-Kamera (4CH: IN &amp; OUT)</h2>
+    <p class="muted">Hasilkan frame sintetis (approach + gate, atau uji Cross-Lane Assist) lalu jalankan pipeline penuh.</p>
     <div class="dir-switch" role="group" aria-label="Arah Gerbang">
       <button type="button" class="dir-btn active" data-dir-target="sim-direction" data-dir="IN">Gerbang Masuk (IN)</button>
       <button type="button" class="dir-btn" data-dir-target="sim-direction" data-dir="OUT">Gerbang Keluar (OUT)</button>
     </div>
     <input type="hidden" id="sim-direction" value="IN">
+    <label>Mode Simulasi
+      <select id="sim-mode">
+        <option value="4ch" selected>4CH (Kamera Jalur IN / OUT)</option>
+        <option value="assist">4CH + Uji Cross-Lane Assist</option>
+        <option value="2ch">Legacy 2CH (CCTV 1 + CCTV 2)</option>
+      </select>
+    </label>
     <label>Plat nomor
       <input id="sim-plate" value="B 1234 XYZ" list="plate-list">
       <datalist id="plate-list">

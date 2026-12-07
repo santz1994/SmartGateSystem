@@ -30,7 +30,7 @@ from flask import (
     url_for,
 )
 
-from . import auth, config, db, detect_yolo, fusion, ocr, pipeline, service, simulate, sticker, vehicles
+from . import auth, camera_manager, config, db, detect_yolo, fusion, ocr, pipeline, service, simulate, sticker, vehicles
 
 VEHICLE_TYPES = ("car", "motorcycle", "truck", "custom")
 OWNER_TYPES = ("warga", "karyawan", "tamu")
@@ -147,6 +147,7 @@ def _query_logs_from_filters(filters: dict[str, str], limit: int = 200) -> list[
 def create_app() -> Flask:
     config.ensure_dirs()
     db.init_db()
+    camera_manager.manager.reload()
 
     try:
         detect_yolo.set_variant(db.raw_setting("yolo_variant", "yolov8n"))
@@ -250,6 +251,7 @@ def create_app() -> Flask:
         return render_template(
             "dashboard.html",
             stats=db.stats(),
+            cameras=camera_manager.manager.statuses(),
             pending=service.pending_logs(limit=8) if role in ("admin", "satpam") else [],
             logs=recent_logs,
             labels=fusion.DECISION_LABEL,
@@ -292,11 +294,17 @@ def create_app() -> Flask:
             abort(404)
         log_dict = dict(row)
         paired_row = db.get_gate_log(log_dict["paired_log_id"]) if log_dict.get("paired_log_id") else None
+        primary_device = (
+            db.serialize_device(dev_row, mask_credentials=True)
+            if log_dict.get("primary_device_id") and (dev_row := db.get_device(int(log_dict["primary_device_id"])))
+            else None
+        )
         role = auth.current_role()
         return render_template(
             "log_detail.html",
             log=log_dict,
             paired_log=dict(paired_row) if paired_row is not None else None,
+            primary_device=primary_device,
             dwell_label=db.format_dwell(log_dict.get("dwell_minutes")),
             events=[dict(e) for e in db.list_detection_events(row["session_id"])],
             labels=fusion.DECISION_LABEL,
@@ -313,7 +321,23 @@ def create_app() -> Flask:
     @auth.login_required
     @auth.roles_required("admin", "satpam")
     def camera_page() -> str:
-        return render_template("camera.html", backend=ocr.active_backend())
+        return render_template(
+            "camera.html",
+            cameras=camera_manager.manager.statuses(),
+            settings=db.settings(),
+            backend=ocr.active_backend(),
+        )
+
+    @app.get("/cameras/settings")
+    @auth.login_required
+    @auth.admin_required
+    def camera_settings_page() -> str:
+        return render_template(
+            "camera_settings.html",
+            cameras=camera_manager.manager.statuses(),
+            settings=db.settings(),
+            backend=ocr.active_backend(),
+        )
 
     @app.get("/training")
     @auth.login_required
@@ -438,17 +462,43 @@ def create_app() -> Flask:
         if len(files) > 6:
             return jsonify({"error": "Maksimal 6 berkas per permintaan"}), 400
 
+        camera_code = (request.args.get("camera_code") or request.form.get("camera_code") or "").strip() or None
+        device_id = request.args.get("device_id", type=int) or request.form.get("device_id", type=int)
+        cctv_role = (request.args.get("cctv_role") or request.form.get("cctv_role") or "").strip().lower() or None
+        if cctv_role not in (None, "approach", "gate", "assist"):
+            cctv_role = None
+
+        resolved_dev: dict[str, Any] | None = None
+        if device_id is not None:
+            row = db.get_device(device_id)
+            if row is not None:
+                resolved_dev = db.serialize_device(row, mask_credentials=True)
+        elif camera_code:
+            row = db.get_device_by_code(camera_code)
+            if row is not None:
+                resolved_dev = db.serialize_device(row, mask_credentials=True)
+
+        if resolved_dev is not None:
+            device_id = int(resolved_dev["id"])
+            camera_code = str(resolved_dev.get("code") or camera_code or "")
+            if cctv_role is None:
+                cctv_role = resolved_dev.get("cctv_role")
+
         images: list[tuple[str, Any, str | None]] = []
         for index, storage in enumerate(files, start=1):
             image = service.decode_image(storage.read())
             if image is None:
                 return jsonify({"error": f"Berkas '{storage.filename}' bukan citra yang valid"}), 400
-            images.append((f"manual{index}", image, None))
+            label = f"{camera_code}_{index}" if camera_code else f"manual{index}"
+            images.append((label, image, cctv_role))
+            if camera_code:
+                camera_manager.manager.inject_frame(camera_code, image)
 
         def enabled(name: str, default: str = "1") -> bool:
             return request.args.get(name, default).strip().lower() not in {"0", "false", "off"}
 
-        direction = (request.args.get("direction") or request.form.get("direction") or "IN").strip().upper()
+        default_dir = resolved_dev["direction"] if resolved_dev is not None else "IN"
+        direction = (request.args.get("direction") or request.form.get("direction") or default_dir).strip().upper()
         if direction not in db.DIRECTIONS:
             direction = "IN"
 
@@ -456,12 +506,15 @@ def create_app() -> Flask:
         fast = enabled("fast", "0")
         result = service.evaluate(
             images,
-            source="manual",
+            source="cctv" if camera_code else "manual",
             persist=request.args.get("persist", "1") != "0",
             plate_enabled=enabled("plate"),
             sticker_enabled=enabled("sticker"),
             fast=fast,
             direction=direction,
+            device_id=device_id,
+            camera_code=camera_code,
+            lane_id=resolved_dev.get("lane_id") if resolved_dev is not None else None,
         )
         return jsonify({**result.as_dict(), "direction": direction})
 
@@ -469,22 +522,214 @@ def create_app() -> Flask:
     @auth.login_required
     @auth.roles_required("admin", "satpam")
     def api_simulate() -> Any:
-        """Simulasi sepasang frame CCTV 1 + CCTV 2."""
+        """Simulasi multi-kamera 2CH / 4CH (IN atau OUT) serta opsi uji Cross-Lane Assist."""
         payload = request.get_json(silent=True) or {}
         plate = (payload.get("plate") or "B 1234 XYZ").strip()
         sticker_code = (payload.get("sticker") or "").strip() or None
         hard = bool(payload.get("hard"))
+        mode = str(payload.get("mode") or "4ch").strip().lower()
         direction = str(payload.get("direction") or "IN").strip().upper()
         if direction not in db.DIRECTIONS:
             direction = "IN"
         vehicle = (payload.get("vehicle") or "car").strip().lower()
         if vehicle not in simulate.VEHICLES:
             return jsonify({"error": f"Kelas kendaraan tidak dikenal: {vehicle}"}), 400
-        frames = simulate.cctv_pair(
-            plate, sticker_code, seed=int(payload.get("seed") or 0), hard=hard, vehicle=vehicle
+        seed = int(payload.get("seed") or 0)
+        if mode == "2ch":
+            frames = simulate.cctv_pair(plate, sticker_code, seed=seed, hard=hard, vehicle=vehicle)
+        else:
+            frames = simulate.cctv_quad(
+                plate, sticker_code, direction=direction, seed=seed, hard=hard, vehicle=vehicle
+            )
+        gate_code = "cam_out_gate" if direction == "OUT" else "cam_in_gate"
+        dev_row = db.get_device_by_code(gate_code)
+        assist = (
+            [simulate.assist_frame(plate, sticker_code, seed=seed + 7, vehicle=vehicle)]
+            if mode == "assist"
+            else None
         )
-        result = service.evaluate(frames, source="cctv", direction=direction)
+        result = service.evaluate(
+            frames,
+            source="cctv",
+            direction=direction,
+            device_id=int(dev_row["id"]) if dev_row is not None else None,
+            camera_code=gate_code,
+            lane_id="LANE_OUT" if direction == "OUT" else "LANE_IN",
+            assist_frames=assist,
+        )
         return jsonify({**result.as_dict(), "direction": direction})
+
+    # --- API Pengaturan & Stream Multi-Kamera 4CH -----------------------------
+
+    @app.get("/api/cameras")
+    @auth.login_required
+    def api_list_cameras() -> Any:
+        cfg = db.settings()
+        return jsonify(
+            {
+                "cameras": camera_manager.manager.statuses(),
+                "global": {
+                    "motion_gate_enabled": bool(cfg.get("motion_gate_enabled", 1.0) >= 0.5),
+                    "cross_lane_assist_enabled": bool(cfg.get("cross_lane_assist_enabled", 0.0) >= 0.5),
+                    "cross_dir_cooldown_seconds": float(
+                        cfg.get("cross_dir_cooldown_seconds", config.CROSS_DIR_COOLDOWN_SECONDS)
+                    ),
+                },
+            }
+        )
+
+    @app.post("/api/cameras/global")
+    @auth.login_required
+    @auth.admin_required
+    def api_update_cameras_global() -> Any:
+        payload = request.get_json(silent=True) or {}
+        if "motion_gate_enabled" in payload:
+            db.set_setting("motion_gate_enabled", 1.0 if bool(payload["motion_gate_enabled"]) else 0.0)
+        if "cross_lane_assist_enabled" in payload:
+            db.set_setting("cross_lane_assist_enabled", 1.0 if bool(payload["cross_lane_assist_enabled"]) else 0.0)
+        if "cross_dir_cooldown_seconds" in payload:
+            try:
+                cd = max(0.0, min(300.0, float(payload["cross_dir_cooldown_seconds"])))
+            except (TypeError, ValueError):
+                return jsonify({"error": "Cooldown lintas-arah tidak valid."}), 400
+            db.set_setting("cross_dir_cooldown_seconds", cd)
+        camera_manager.manager.reload()
+        cfg = db.settings()
+        return jsonify(
+            {
+                "ok": True,
+                "global": {
+                    "motion_gate_enabled": bool(cfg.get("motion_gate_enabled", 1.0) >= 0.5),
+                    "cross_lane_assist_enabled": bool(cfg.get("cross_lane_assist_enabled", 0.0) >= 0.5),
+                    "cross_dir_cooldown_seconds": float(
+                        cfg.get("cross_dir_cooldown_seconds", config.CROSS_DIR_COOLDOWN_SECONDS)
+                    ),
+                },
+            }
+        )
+
+    @app.post("/api/cameras/<int:device_id>/config")
+    @auth.login_required
+    @auth.admin_required
+    def api_update_camera_config(device_id: int) -> Any:
+        existing_row = db.get_device(device_id)
+        if existing_row is None:
+            return jsonify({"error": "Perangkat kamera tidak ditemukan."}), 404
+        existing = db.serialize_device(existing_row, mask_credentials=False)
+        payload = request.get_json(silent=True) or {}
+
+        name = str(payload.get("name", existing["name"])).strip()
+        if not name or len(name) > 120:
+            return jsonify({"error": "Nama kamera wajib diisi (maks 120 karakter)."}), 400
+
+        direction = str(payload.get("direction", existing["direction"])).strip().upper()
+        if direction not in db.DIRECTIONS:
+            return jsonify({"error": f"Arah tidak valid: {direction}"}), 400
+
+        lane_id = str(payload.get("lane_id") or ("LANE_OUT" if direction == "OUT" else "LANE_IN")).strip().upper()
+        if lane_id not in db.CAMERA_LANES:
+            return jsonify({"error": f"Jalur (lane_id) tidak valid: {lane_id}"}), 400
+
+        cctv_role = str(payload.get("cctv_role", existing["cctv_role"])).strip().lower()
+        if cctv_role not in db.CAMERA_ROLES:
+            return jsonify({"error": f"Peran kamera tidak valid: {cctv_role}"}), 400
+
+        source_type = str(payload.get("source_type", existing["source_type"])).strip().lower()
+        if source_type not in db.CAMERA_SOURCE_TYPES:
+            return jsonify({"error": f"Sumber kamera tidak valid: {source_type}"}), 400
+
+        is_active = 1 if bool(payload.get("is_active", existing["is_active"])) else 0
+        try:
+            priority = max(1, min(3, int(payload.get("priority", existing["priority"]))))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Prioritas antrean harus angka 1–3."}), 400
+
+        rtsp_url = db.preserve_masked_rtsp(payload.get("rtsp_url", existing.get("rtsp_url")), existing.get("rtsp_url"))
+        sub_rtsp_url = db.preserve_masked_rtsp(
+            payload.get("sub_rtsp_url", existing.get("sub_rtsp_url")), existing.get("sub_rtsp_url")
+        )
+        if source_type == "rtsp" and is_active:
+            ok_url, err_url = camera_manager.validate_stream_url(rtsp_url)
+            if not ok_url:
+                return jsonify({"error": err_url}), 400
+            if sub_rtsp_url:
+                ok_sub, err_sub = camera_manager.validate_stream_url(sub_rtsp_url)
+                if not ok_sub:
+                    return jsonify({"error": f"Sub-stream: {err_sub}"}), 400
+
+        webcam_device_id = str(payload.get("webcam_device_id", existing.get("webcam_device_id") or "")).strip()[:256]
+        assist_code = str(payload.get("assist_source_code") or "").strip() or None
+        if assist_code == existing.get("code"):
+            return jsonify({"error": "Kamera pendukung assist tidak boleh menunjuk dirinya sendiri."}), 400
+        if assist_code and db.get_device_by_code(assist_code) is None:
+            return jsonify({"error": f"Kode kamera assist tidak dikenal: {assist_code}"}), 400
+
+        roi_tuple = db.parse_roi(payload.get("roi", payload.get("roi_json", existing.get("roi_json"))))
+        import json as _json
+
+        db.update_device(
+            device_id,
+            name=name,
+            direction=direction.lower(),
+            lane_id=lane_id,
+            cctv_role=cctv_role,
+            source_type=source_type,
+            rtsp_url=rtsp_url,
+            sub_rtsp_url=sub_rtsp_url,
+            webcam_device_id=webcam_device_id,
+            roi_json=_json.dumps(list(roi_tuple)),
+            priority=priority,
+            assist_source_code=assist_code,
+            is_active=is_active,
+            status="DISABLED" if not is_active else existing.get("status", "OFFLINE"),
+        )
+        camera_manager.manager.reload()
+        updated_row = db.get_device(device_id)
+        return jsonify(
+            {
+                "ok": True,
+                "camera": db.serialize_device(updated_row, mask_credentials=True) if updated_row else None,
+            }
+        )
+
+    @app.post("/api/cameras/<int:device_id>/test")
+    @auth.login_required
+    @auth.admin_required
+    def api_test_camera_stream(device_id: int) -> Any:
+        existing_row = db.get_device(device_id)
+        if existing_row is None:
+            return jsonify({"error": "Perangkat kamera tidak ditemukan."}), 404
+        existing = db.serialize_device(existing_row, mask_credentials=False)
+        payload = request.get_json(silent=True) or {}
+        raw_url = payload.get("rtsp_url")
+        target_url = (
+            db.preserve_masked_rtsp(raw_url, existing.get("rtsp_url"))
+            if raw_url is not None
+            else (existing.get("sub_rtsp_url") or existing.get("rtsp_url") or "")
+        )
+        ok, message, data_url = camera_manager.manager.test_stream(target_url)
+        return jsonify({"ok": ok, "message": message, "image_data_url": data_url}), (200 if ok else 400)
+
+    @app.get("/api/cameras/<camera_ref>/snapshot")
+    @auth.login_required
+    @auth.roles_required("admin", "satpam")
+    def api_camera_snapshot(camera_ref: str) -> Any:
+        latest = camera_manager.manager.get_latest_frame(camera_ref)
+        if latest is None:
+            return jsonify({"error": "Belum ada frame tersedia untuk kamera ini."}), 404
+        _, frame = latest
+        data = service.encode_image(frame, ".jpg")
+        return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/cameras/<camera_ref>/stream")
+    @auth.login_required
+    @auth.roles_required("admin", "satpam")
+    def api_camera_stream(camera_ref: str) -> Any:
+        return Response(
+            camera_manager.manager.mjpeg_generator(camera_ref),
+            mimetype="multipart/x-mixed-replace; boundary=frame",
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/api/logs")
     @auth.login_required
@@ -598,6 +843,7 @@ def create_app() -> Flask:
             {
                 "pending": service.pending_logs(limit=10) if role in ("admin", "satpam") else [],
                 "stats": db.stats(),
+                "cameras": camera_manager.manager.statuses(),
                 "latest_id": (db.list_gate_logs(limit=1) or [{"id": 0}])[0]["id"],
             }
         )

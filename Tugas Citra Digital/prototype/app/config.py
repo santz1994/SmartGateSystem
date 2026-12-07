@@ -23,7 +23,7 @@ os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Versi statis untuk cache-busting app.js/style.css (L5).
-APP_VERSION = "2026.11.27a"
+APP_VERSION = "2026.12.07a"
 DATA_DIR = Path(os.getenv("SGS_DATA_DIR", BASE_DIR / "data"))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
 DIAGNOSTIC_DIR = DATA_DIR / "diag" / "ocr_failed"
@@ -38,6 +38,20 @@ HRGA_PASSWORD = os.getenv("SGS_HRGA_PASSWORD", "hrga123")
 BEACUKAI_PASSWORD = os.getenv("SGS_BEACUKAI_PASSWORD", "beacukai123")
 
 # Ambang default. Nilai ini yang dipakai bila baris system_settings tidak ada.
+CAMERA_MODE = os.getenv("SGS_CAMERA_MODE", "hybrid").strip().lower()
+MOTION_GATE_ENABLED = os.getenv("SGS_MOTION_GATE_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
+ENABLE_CROSS_LANE_ASSIST = os.getenv("SGS_ENABLE_CROSS_LANE_ASSIST", "0").strip().lower() in {"1", "true", "yes"}
+CROSS_DIR_COOLDOWN_SECONDS = float(os.getenv("SGS_CROSS_DIR_COOLDOWN_SECONDS", "15"))
+INFER_FRAME_TTL_SECONDS = float(os.getenv("SGS_INFER_FRAME_TTL_SECONDS", "1.5"))
+CAMERA_RING_BUFFER_SIZE = max(2, int(os.getenv("SGS_CAMERA_RING_BUFFER_SIZE", "6")))
+
+DEFAULT_CAMERA_RTSP: dict[str, str] = {
+    "cam_in_approach": os.getenv("SGS_CAM_IN_APPROACH_RTSP", ""),
+    "cam_in_gate": os.getenv("SGS_CAM_IN_GATE_RTSP", ""),
+    "cam_out_approach": os.getenv("SGS_CAM_OUT_APPROACH_RTSP", ""),
+    "cam_out_gate": os.getenv("SGS_CAM_OUT_GATE_RTSP", ""),
+}
+
 DEFAULTS: dict[str, float] = {
     "plat_confidence_threshold": 0.85,
     "sticker_confidence_threshold": 0.80,
@@ -47,6 +61,9 @@ DEFAULTS: dict[str, float] = {
     "multi_camera_bonus": 0.05,
     "clahe_clip_limit": 2.0,
     "frame_vote_minimum": 2.0,
+    "motion_gate_enabled": 1.0 if MOTION_GATE_ENABLED else 0.0,
+    "cross_lane_assist_enabled": 1.0 if ENABLE_CROSS_LANE_ASSIST else 0.0,
+    "cross_dir_cooldown_seconds": CROSS_DIR_COOLDOWN_SECONDS,
 }
 
 # Bobot fusi: stiker adalah *penguat*, bukan syarat.

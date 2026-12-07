@@ -727,7 +727,11 @@ def plate_plausibility(crop: Any) -> tuple[str, str, int, float]:
     score = 0.6 * aspect_score + 0.4 * count_score
     return key, "vertical" if row_count >= 2 else "horizontal", glyphs, round(score, 4)
 
-def detect_plates(image: Any, max_candidates: int = 12) -> list[Detection]:
+def detect_plates(
+    image: Any,
+    max_candidates: int = 12,
+    roi: tuple[float, float, float, float] | None = None,
+) -> list[Detection]:
     """Cari kandidat plat.
 
     Backend dipilih otomatis: bila ``app.detect_yolo`` punya bobot YOLO yang
@@ -740,7 +744,8 @@ def detect_plates(image: Any, max_candidates: int = 12) -> list[Detection]:
     # ROI gerbang hanya untuk frame kamera lebar (rasio >= 1.3). Foto manual /
     # close-up (square/portrait) diproses utuh — ROI justru memotong platnya.
     h_frame, w_frame = image.shape[:2]
-    gate_roi = config.DETECTION_ROI if w_frame / max(h_frame, 1) >= 1.3 else None
+    active_roi = roi if roi is not None else config.DETECTION_ROI
+    gate_roi = active_roi if w_frame / max(h_frame, 1) >= 1.3 else None
     roi_image, offset = detection_roi(image, gate_roi)
     detector_image = detection_preprocess(roi_image)
 
@@ -758,7 +763,10 @@ def detect_plates(image: Any, max_candidates: int = 12) -> list[Detection]:
     return translate_detections(detections, offset)
 
 
-def frame_text_candidate(image: Any) -> Detection | None:
+def frame_text_candidate(
+    image: Any,
+    roi: tuple[float, float, float, float] | None = None,
+) -> Detection | None:
     """Sapuan pita teks cadangan saat detektor tidak menemukan kotak plat.
 
     Foto cetak/layar (halftone, moiré) dapat membuat YOLO kosong dan detektor
@@ -769,9 +777,10 @@ def frame_text_candidate(image: Any) -> Detection | None:
     """
     cv2, np = _cv2(), _np()
     h_frame, w_frame = image.shape[:2]
-    gate_roi = config.DETECTION_ROI if w_frame / max(h_frame, 1) >= 1.3 else None
-    roi, (ox, oy) = detection_roi(image, gate_roi)
-    gray = cv2.cvtColor(cv2.GaussianBlur(roi, (5, 5), 0), cv2.COLOR_BGR2GRAY)
+    active_roi = roi if roi is not None else config.DETECTION_ROI
+    gate_roi = active_roi if w_frame / max(h_frame, 1) >= 1.3 else None
+    roi_img, (ox, oy) = detection_roi(image, gate_roi)
+    gray = cv2.cvtColor(cv2.GaussianBlur(roi_img, (5, 5), 0), cv2.COLOR_BGR2GRAY)
     height, width = gray.shape
 
     best: tuple[tuple[int, int], tuple[int, int, int, int]] | None = None
@@ -834,7 +843,7 @@ def frame_text_candidate(image: Any) -> Detection | None:
     pad_x, pad_y = int((x2 - x1) * 0.04), max(int((y2 - y1) * 0.35), 8)
     x1, y1 = max(x1 - pad_x, 0), max(y1 - pad_y, 0)
     x2, y2 = min(x2 + pad_x, width), min(y2 + pad_y, height)
-    crop = pad_crop(roi[y1:y2, x1:x2])  # margin tepi agar glyph tidak terpotong OCR
+    crop = pad_crop(roi_img[y1:y2, x1:x2])  # margin tepi agar glyph tidak terpotong OCR
     quad = [
         [float(x1 + ox), float(y1 + oy)],
         [float(x2 + ox), float(y1 + oy)],

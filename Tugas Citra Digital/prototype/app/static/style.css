@@ -221,8 +221,91 @@ table.kv td:first-child { color: var(--muted); width: 45%; }
 .badge.role-hrga { background: rgba(74, 163, 255, .20); color: var(--accent); }
 .badge.role-beacukai { background: rgba(241, 196, 15, .20); color: var(--warn); }
 
-input[type=date], input[type=datetime-local] {
+input[type=date], input[type=datetime-local], input[type=number] {
   width: 100%; margin-top: 4px; padding: 8px 10px;
   background: var(--panel-2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px; font: inherit;
 }
+
+/* --- Multi-Kamera 4CH & Halaman Pengaturan Kamera --- */
+.mt-sm { margin-top: 10px; }
+.cam-grid-4ch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.cam-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .cam-grid-4ch, .cam-settings-grid { grid-template-columns: 1fr; }
+}
+.cam-slot-disabled { opacity: 0.65; }
+.cam-stage { position: relative; display: block; width: 100%; min-height: 180px; background: #0a0d11; border-radius: 8px; overflow: hidden; }
+.cam-stage video, .cam-stage img { display: block; width: 100%; height: auto; }
+.cam-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cam-controls-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 8px; }
+.cam-controls-row label { margin-bottom: 0; }
+
+.cam-health-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+@media (max-width: 900px) {
+  .cam-health-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .cam-health-strip { grid-template-columns: 1fr; }
+}
+.cam-health-card {
+  display: flex; flex-direction: column; gap: 4px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 12px 14px;
+}
+.cam-health-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+
+.global-cam-grid, .cam-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+.roi-box {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .02);
+}
+.roi-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0a0d11;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.roi-preview-img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+}
+.roi-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+}
+.roi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.badge.cam-ONLINE { background: rgba(46, 204, 113, .18); color: var(--ok); }
+.badge.cam-READY { background: rgba(74, 163, 255, .18); color: var(--accent); }
+.badge.cam-DEGRADED { background: rgba(241, 196, 15, .20); color: var(--warn); }
+.badge.cam-OFFLINE { background: rgba(231, 76, 60, .18); color: var(--bad); }
+.badge.cam-DISABLED { background: rgba(139, 152, 168, .18); color: var(--muted); }
+.badge.ASSIST { background: rgba(155, 89, 182, .24); color: #d2a8ff; }

@@ -3,17 +3,30 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [2026-12-07] — Audit & Perencanaan Arsitektur Multi-Kamera 4 Channel (4CH)
+## [2026-12-07] — Implementasi Multi-Kamera 4 Channel (4CH) & Pengaturan Kamera UI
 
 ### Added
-- **Laporan Audit & Rencana Multi-Kamera 4CH (`docs/RENCANA_MULTI_KAMERA_4CH.md`)**:
-  - Audit menyeluruh seluruh titik *hardcoded* 1–2 kamera pada prototipe (`app/config.py`, `app/db.py`, `app/service.py`, `app/web.py`, `app/fusion.py`, `app/simulate.py`, `camera.html`, `dashboard.html`, dan `app/static/app.js`).
-  - Analisis kapasitas CPU, RAM, dan mitigasi konflik antrean semaphore (`SGS_MAX_CONCURRENT_INFER`) pada target host **CPU-only PC/Laptop (4–8 core, RAM 8–16 GB)** melalui model singleton bersama, *motion gate* pra-inferensi, *Latest-Frame-Only Priority Queue* (`GATE > APPROACH > ASSIST`, TTL 1,5 detik), serta anggaran OCR keras (`MAX_OCR_CALLS_FAST=2`, `MAX_OCR_CALLS_FULL=6`).
-  - Spesifikasi topologi **4 kamera** (**2 `IN`**: `cam_in_approach` + `cam_in_gate` dan **2 `OUT`**: `cam_out_approach` + `cam_out_gate`), mode ingest **Hybrid (IP Camera RTSP + USB Webcam WebRTC)**, serta mekanisme ***Controlled Cross-Lane Assist*** (bantuan baca lintas-kamera pasif dengan `is_assist=1` dan *cross-direction cooldown* tanpa merusak deteksi arah maupun *pairing dwell time*).
-  - Rencana implementasi bertahap (Fase 0–4) untuk skema database, backend RTSP/WebRTC, dan UI grid 2×2.
+- **Manajer Multi-Kamera Hybrid (`app/camera_manager.py`)**:
+  - Worker RTSP server-side ringan dalam 1 proses bersama (tanpa duplikasi model AI), dilengkapi *ring buffer* 6 frame per kamera, *exponential backoff auto-reconnect*, *motion gate* ringan pada ROI sub-stream (`320×180`), *hot-reload* otomatis saat konfigurasi diubah, generator *live preview* MJPEG, serta utilitas *Test Stream* dengan validasi skema URL (`rtsp://`, `rtsps://`, `http://`, `https://`).
+- **Halaman Pengaturan Kamera 4CH (`/cameras/settings`, Khusus Role `admin`)**:
+  - Manajemen 1–4 slot kamera fleksibel (aktif/nonaktif per slot tanpa error jika kamera lapangan belum lengkap), pemilihan sumber Hybrid per slot (**IP Camera RTSP** main/sub-stream vs **USB Webcam WebRTC**), pengaturan `direction`, `lane_id`, `cctv_role`, dan `priority`.
+  - **Kalibrasi ROI Visual Interaktif (`roi_json`)** di atas kanvas preview, tombol **Uji Koneksi (Test Stream)**, kontrol global (*Motion Gate*, *Controlled Cross-Lane Assist*, *Cross-Direction Cooldown*), serta *hot-reload* langsung ke DB (`gate_devices` & `system_settings`).
+- **API Multi-Kamera 4CH (`app/web.py`)**: `GET /api/cameras`, `POST /api/cameras/<id>/config`, `POST /api/cameras/global`, `POST /api/cameras/<id>/test`, `GET /api/cameras/<ref>/snapshot`, dan `GET /api/cameras/<ref>/stream`.
+- **Orkestrasi Antrean & *Controlled Cross-Lane Assist* (`app/service.py`, `app/fusion.py`, `app/simulate.py`)**:
+  - `LatestFramePriorityQueue` (*latest-frame-only* 1 slot per kamera, prioritas `GATE > APPROACH > ASSIST`, TTL `1,5` detik).
+  - Isolasi jalur `LANE_IN` / `LANE_OUT`, ROI spesifik per kamera di `pipeline.detect_plates()`, bobot voting `assist = 0.75`, *cross-direction cooldown* (`SGS_CROSS_DIR_COOLDOWN_SECONDS=15`), serta mekanisme *Controlled Cross-Lane Assist* pasif yang *fail-safe* (tidak pernah `AUTO_OPEN` hanya dari kamera assist dan tidak pernah membuat log arah baru).
+- **UI Live Grid 2×2 & Dashboard Health Strip**:
+  - `/camera` ditingkatkan menjadi **Grid 2×2 (4 Slot)** dengan mode RTSP stream + Webcam WebRTC *round-robin* (CSP-safe tanpa inline `style`).
+  - `dashboard.html` dilengkapi **Camera Health Strip (4 kartu status kamera)** dan simulasi **4CH / 2CH / Cross-Lane Assist**; `log_detail.html` menampilkan jalur, kamera pemicu, dan badge `Cross-Lane Assist`.
+- **Laporan Audit & Rencana (`docs/RENCANA_MULTI_KAMERA_4CH.md`)** serta **27 pemeriksaan otomatis baru** di `tests/test_pipeline.py` (**total 197 pemeriksaan lulus**).
 
 ### Changed
-- Sinkronisasi seluruh dokumentasi arsitektur (`README.md`, `docs/PRD.md`, `docs/SYSTEM_FLOW.md`, `docs/TECHNICAL.md`, `docs/DATABASE.md`, dan `docs/API.md`) dari skema lama 2 CCTV (`IN` saja) ke arsitektur target **4 kamera (2 `IN` + 2 `OUT`)** + mode hybrid RTSP/WebRTC. *(Fase dokumentasi — belum mengubah kode inti aplikasi.)*
+- **Migrasi Database Idempoten (`app/db.py`)**: Perluasan `gate_devices` (4 slot default: `cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate` + kolom `code`, `lane_id`, `source_type`, `sub_rtsp_url`, `webcam_device_id`, `roi_json`, `priority`, `assist_source_code`, `status`, `last_seen_at`), `detection_events` (`device_id`, `camera_code`, `direction`, `is_assist`), dan `gate_logs` (`primary_device_id`, `lane_id`, `assist_used`).
+- Sinkronisasi seluruh dokumentasi (`README.md`, `CHANGELOG.md`, `docs/RENCANA_MULTI_KAMERA_4CH.md`, `docs/PRD.md`, `docs/SYSTEM_FLOW.md`, `docs/TECHNICAL.md`, `docs/DATABASE.md`, dan `docs/API.md`).
+
+### Security
+- Penegakan `@auth.admin_required` (HTTP 403 bagi `satpam`, `hrga`, `beacukai`) dan proteksi CSRF pada `/cameras/settings` serta seluruh mutasi `/api/cameras/*`.
+- ***Credential Masking*** (`mask_rtsp_url` & `preserve_masked_rtsp`) pada URL `rtsp://user:pass@...` di seluruh response UI/API, validasi skema URL stream, serta kepatuhan penuh CSP `style-src 'self'` tanpa inline `style`.
 
 ---
 

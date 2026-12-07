@@ -49,7 +49,7 @@ Buka `http://localhost:5000` dan login terlebih dahulu (seluruh halaman dan endp
 - **Klasifikasi Kunjungan & Dokumen Pabean**: Mendukung kategori `COMPANY_CAR`, `EMPLOYEE`, `CARGO_LOGISTIC`, dan `GUEST`, lengkap dengan jenis dokumen (`BC 2.3`, `BC 2.5`, `BC 2.7`, `BC 4.0`, `BC 4.1`, `SURAT_JALAN`), nomor dokumen/aju, dan nomor segel (*seal*).
 - **Penjadwalan Kendaraan (`vehicle_bookings`)**: Jadwal aktif dari HRGA otomatis mengisi metadata kategori, tujuan/PIC, dan nomor dokumen BC ke `gate_logs` saat kendaraan dipindai di gerbang.
 - **Ekspor Laporan Excel-Ready**: Endpoint `GET /api/logs/export.csv` menghasilkan berkas CSV UTF-8 dengan BOM sesuai filter aktif (`q`, `direction`, `visit_category`, `status=UNCLOSED_IN`, `bc_doc_type`, `date_from`, `date_to`). Lihat rincian perubahan di [`CHANGELOG.md`](CHANGELOG.md).
-- **Rencana Arsitektur Multi-Kamera 4 Channel (4CH)**: Audit codebase dan rencana peningkatan dari 1–2 kamera ke **4 kamera sekaligus** (**2 kamera `IN`**: Approach + Gate, **2 kamera `OUT`**: Approach + Gate, mode hybrid **IP Camera RTSP + USB Webcam WebRTC**, *motion gate*, *priority latest-frame queue* untuk PC CPU-only 4–8 core, serta *Controlled Cross-Lane Assist*) terdokumentasi lengkap di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
+- **Multi-Kamera 4 Channel (4CH) & Pengaturan Kamera UI (`/camera` & `/cameras/settings`)**: Mendukung 1–4 slot kamera fleksibel (**2 kamera `IN`**: `cam_in_approach` + `cam_in_gate`, **2 kamera `OUT`**: `cam_out_approach` + `cam_out_gate`) dalam mode hybrid **IP Camera RTSP + USB Webcam WebRTC**, kalibrasi ROI visual per kamera, *Test Stream*, *hot-reload* worker, *motion gate*, *Latest-Frame-Only Priority Queue* (`GATE > APPROACH > ASSIST`), *cross-direction cooldown*, dan *Controlled Cross-Lane Assist* pasif. Detail arsitektur di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
 
 ---
 
@@ -180,12 +180,17 @@ Detail lengkap hasil pengecekan menyeluruh terhadap efisiensi CPU/RAM, akurasi p
 | `SGS_REQUIRE_SIGNED_STICKER` | `1` | Wajibkan QR stiker bertanda tangan HMAC-SHA256 (`SGS1.*`) |
 | `SGS_STICKER_SIGNING_KEY` | `(kosong)` | Kunci rahasia HMAC (minimal 32 byte) untuk verifikasi & pembuatan QR stiker |
 | `SGS_LOG_COOLDOWN_SECONDS` | `60` | Jendela deduplikasi log untuk nomor plat yang sama |
+| `SGS_CAMERA_MODE` | `hybrid` | Mode ingest 4 kamera (`hybrid`, `rtsp`, `webcam`) |
+| `SGS_MOTION_GATE_ENABLED` | `1` | Aktifkan deteksi gerak ringan pada ROI sebelum inferensi RTSP |
+| `SGS_ENABLE_CROSS_LANE_ASSIST` | `0` | Aktifkan bantuan baca lintas-kamera pasif saat sesi primer gagal/ragu |
+| `SGS_CROSS_DIR_COOLDOWN_SECONDS` | `15` | Cooldown minimum antar arah (`IN` ↔ `OUT`) untuk plat sama |
+| `SGS_INFER_FRAME_TTL_SECONDS` | `1.5` | Batas usia frame di *Latest-Frame-Only Priority Queue* sebelum dibuang |
 
 ---
 
 ## Pengujian & Evaluasi
 
-Jalankan suite pemeriksaan mandiri (**170 pemeriksaan** regresi utama di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
+Jalankan suite pemeriksaan mandiri (**197 pemeriksaan** regresi utama & 4CH di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
 
 ```powershell
 cd "Tugas Citra Digital/prototype"

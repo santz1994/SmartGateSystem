@@ -28,6 +28,9 @@ _DIAGNOSTIC_LAST_SAVED: tuple[float, str] | None = None
 class FrameResult:
     label: str
     cctv_role: str | None
+    device_id: int | None = None
+    camera_code: str | None = None
+    is_assist: bool = False
     image_path: str | None = None
     plate_text: str | None = None
     plate_confidence: float = 0.0
@@ -71,6 +74,9 @@ class EvaluationResult:
     plate_enabled: bool = True
     sticker_enabled: bool = True
     log_deduped: bool = False
+    lane_id: str | None = None
+    primary_device_id: int | None = None
+    assist_used: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -98,11 +104,17 @@ class EvaluationResult:
             "db_available": self.db_available,
             "plate_enabled": self.plate_enabled,
             "sticker_enabled": self.sticker_enabled,
+            "lane_id": self.lane_id,
+            "primary_device_id": self.primary_device_id,
+            "assist_used": self.assist_used,
             "thresholds": self.thresholds,
             "frames": [
                 {
                     "label": f.label,
                     "cctv_role": f.cctv_role,
+                    "device_id": f.device_id,
+                    "camera_code": f.camera_code,
+                    "is_assist": f.is_assist,
                     "image_path": f.image_path,
                     "plate_text": f.plate_text,
                     "plate_confidence": f.plate_confidence,
@@ -160,22 +172,115 @@ MAX_SNAPSHOT_SESSIONS = 200
 # memperlambat (thread pool penuh) — antre lebih cepat daripada berbagi CPU.
 _INFERENCE_SLOTS = threading.Semaphore(int(os.getenv("SGS_MAX_CONCURRENT_INFER", "1")))
 
+# Prioritas antrean 4CH: GATE (1) > APPROACH (2) > ASSIST (3).
+ROLE_PRIORITIES: dict[str, int] = {"gate": 1, "approach": 2, "assist": 3}
+
+
+@dataclass
+class QueuedFrameJob:
+    camera_code: str
+    role: str
+    priority: int
+    created_at: float
+    payload: Any
+
+
+class LatestFramePriorityQueue:
+    """Antrean inferensi 4CH berbatas 1 slot per kamera (latest-frame-only) + TTL.
+
+    Frame baru dari kamera yang sama menimpa frame tertunda sebelumnya agar tidak
+    pernah terjadi *queue buildup*. Saat diambil, prioritas tertinggi
+    (GATE > APPROACH > ASSIST) didahulukan dan frame usang (> ttl_seconds) dibuang.
+    """
+
+    def __init__(self, ttl_seconds: float | None = None) -> None:
+        self._ttl = config.INFER_FRAME_TTL_SECONDS if ttl_seconds is None else float(ttl_seconds)
+        self._lock = threading.Lock()
+        self._slots: dict[str, QueuedFrameJob] = {}
+
+    def put(
+        self,
+        camera_code: str,
+        payload: Any,
+        *,
+        role: str = "approach",
+        priority: int | None = None,
+        now: float | None = None,
+    ) -> None:
+        prio = int(priority) if priority is not None else ROLE_PRIORITIES.get(role, 2)
+        ts = time.monotonic() if now is None else float(now)
+        with self._lock:
+            self._slots[camera_code] = QueuedFrameJob(
+                camera_code=camera_code,
+                role=role,
+                priority=prio,
+                created_at=ts,
+                payload=payload,
+            )
+
+    def pop_next(self, now: float | None = None) -> QueuedFrameJob | None:
+        ts = time.monotonic() if now is None else float(now)
+        with self._lock:
+            stale_keys = [
+                code
+                for code, job in self._slots.items()
+                if ts - job.created_at > self._ttl
+            ]
+            for code in stale_keys:
+                del self._slots[code]
+            if not self._slots:
+                return None
+            best_code = min(
+                self._slots,
+                key=lambda c: (self._slots[c].priority, -self._slots[c].created_at),
+            )
+            return self._slots.pop(best_code)
+
+    def size(self) -> int:
+        with self._lock:
+            return len(self._slots)
+
+
+INFERENCE_QUEUE = LatestFramePriorityQueue()
+
 # Debounce log: plat sama dalam jendela ini tidak dicatat ganda — satu
 # kendaraan = satu kejadian (sliding window: selama plat terus muncul, duplikat
 # terus ditahan). Override: env SGS_LOG_COOLDOWN_SECONDS.
 LOG_COOLDOWN_SECONDS = float(os.getenv("SGS_LOG_COOLDOWN_SECONDS", "60"))
 _recent_log_plates: dict[str, float] = {}
 
-def _plate_log_duplicate(plate_text: str | None, direction: str = "IN") -> bool:
-    """Catat kemunculan plat per arah; True bila plat + arah sama sudah dicatat dalam cooldown."""
+
+def _plate_log_duplicate(
+    plate_text: str | None,
+    direction: str = "IN",
+    cross_dir_cooldown: float | None = None,
+) -> bool:
+    """Catat kemunculan plat per arah + cek cross-direction cooldown.
+
+    Mengembalikan True bila:
+    1) plat + arah sama sudah dicatat dalam LOG_COOLDOWN_SECONDS, ATAU
+    2) plat sama baru saja tercatat pada arah berlawanan dalam cross_dir_cooldown
+       (mencegah ekor kendaraan yang baru IN memicu log OUT palsu).
+    """
     key = (plate_text or "").strip().upper()
     if not key:
         return False
-    scoped_key = f"{direction.upper()}:{key}"
+    norm_dir = "OUT" if direction.upper() == "OUT" else "IN"
+    other_dir = "IN" if norm_dir == "OUT" else "OUT"
+    scoped_key = f"{norm_dir}:{key}"
+    opposite_key = f"{other_dir}:{key}"
+    cross_cd = (
+        config.CROSS_DIR_COOLDOWN_SECONDS
+        if cross_dir_cooldown is None
+        else max(0.0, float(cross_dir_cooldown))
+    )
     now = time.monotonic()
     for text, seen in list(_recent_log_plates.items()):
-        if now - seen > LOG_COOLDOWN_SECONDS:
+        if now - seen > max(LOG_COOLDOWN_SECONDS, cross_cd):
             del _recent_log_plates[text]
+    last_opposite = _recent_log_plates.get(opposite_key)
+    if cross_cd > 0 and last_opposite is not None and now - last_opposite <= cross_cd:
+        return True
     last = _recent_log_plates.get(scoped_key)
     _recent_log_plates[scoped_key] = now
     return last is not None and now - last <= LOG_COOLDOWN_SECONDS
@@ -300,6 +405,10 @@ def _process_frame(
     plate_enabled: bool = True,
     sticker_enabled: bool = True,
     fast: bool = False,
+    roi: tuple[float, float, float, float] | None = None,
+    device_id: int | None = None,
+    camera_code: str | None = None,
+    is_assist: bool = False,
 ) -> FrameResult:
     # PERF-3: Lewati bilateralFilter + CLAHE frame penuh pada jalur normal;
     # tahap penuh hanya dihitung bila SGS_SAVE_PIPELINE_STAGES=1 diaktifkan.
@@ -314,14 +423,14 @@ def _process_frame(
     # Sisanya cukup 3 kandidat teratas: OCR itu mahal (~0,5 s per bacaan).
     plates: list[pipeline.Detection] = []
     if plate_enabled:
-        plates = pipeline.filter_gate_zone(pipeline.detect_plates(image), image.shape)
+        plates = pipeline.filter_gate_zone(pipeline.detect_plates(image, roi=roi), image.shape)
         plates = pipeline.drop_swallowed(plates)
         # Kualitas kandidat (bingkai + struktur plat) didahulukan, kedekatan
         # gerbang pemecah seri — blob teks/video besar tidak boleh mengambil
         # slot OCR dari plat asli.
         plates = sorted(plates, key=lambda d: pipeline.candidate_score(d, image.shape), reverse=True)[: (1 if fast else 3)]
         if not plates:
-            rescue = pipeline.frame_text_candidate(image)
+            rescue = pipeline.frame_text_candidate(image, roi=roi)
             if rescue is not None:
                 plates.append(rescue)
     stickers = pipeline.detect_stickers(image) if sticker_enabled and not fast else []
@@ -329,7 +438,15 @@ def _process_frame(
     # terdekode agar kotak deteksi tidak "sibuk" menempel pada distraktor.
     stickers = [s for s in stickers if sticker.decode_sticker(s)[0]]
 
-    result = FrameResult(label=label, cctv_role=cctv_role, sharpness=sharpness, stages=stages)
+    result = FrameResult(
+        label=label,
+        cctv_role=cctv_role,
+        device_id=device_id,
+        camera_code=camera_code,
+        is_assist=is_assist,
+        sharpness=sharpness,
+        stages=stages,
+    )
 
     if plate_enabled and plates:
         # Evaluasi semua kandidat terbatas dengan anggaran keras OCR per frame
@@ -412,7 +529,7 @@ def _process_frame(
             and not any(ocr._looks_like_plate(r[1]) for r in readings)
             and not any(d.meta.get("rescue") for d in plates)
         ):
-            rescue = pipeline.frame_text_candidate(image)
+            rescue = pipeline.frame_text_candidate(image, roi=roi)
             if rescue is not None:
                 plates.append(rescue)
                 eval_candidate(len(plates) - 1, rescue)
@@ -497,19 +614,41 @@ def evaluate(
     fast: bool = False,
     direction: str = "IN",
     metadata: dict[str, Any] | None = None,
+    device_id: int | None = None,
+    camera_code: str | None = None,
+    lane_id: str | None = None,
+    roi: tuple[float, float, float, float] | None = None,
+    assist_frames: Iterable[tuple[str, Any, str | None]] | None = None,
 ) -> EvaluationResult:
     """Proses semua citra satu sesi dan hasilkan keputusan.
 
     ``images`` berisi tuple ``(label, np.ndarray BGR, cctv_role)``.
+    Mendukung isolasi jalur (``lane_id``), ROI spesifik per kamera, serta
+    *Controlled Cross-Lane Assist* pasif saat sesi primer gagal/ragu.
     """
     session_id = session_id or uuid.uuid4().hex[:12]
     norm_direction = "OUT" if str(direction or "IN").strip().upper() == "OUT" else "IN"
+    norm_lane = lane_id or ("LANE_OUT" if norm_direction == "OUT" else "LANE_IN")
     db_available = True
     try:
         thresholds = db.settings()
     except sqlite3.Error:
         db_available = False
         thresholds = dict(config.DEFAULTS)
+
+    resolved_device: dict[str, Any] | None = None
+    if db_available and (device_id is not None or camera_code):
+        try:
+            dev_row = db.get_device(device_id) if device_id is not None else db.get_device_by_code(camera_code or "")
+            if dev_row is not None:
+                resolved_device = db.serialize_device(dev_row, mask_credentials=True)
+                device_id = int(resolved_device["id"])
+                camera_code = resolved_device.get("code")
+                norm_lane = lane_id or resolved_device.get("lane_id") or norm_lane
+                if roi is None:
+                    roi = tuple(resolved_device["roi"])  # type: ignore[assignment]
+        except sqlite3.Error:
+            resolved_device = None
 
     with _INFERENCE_SLOTS:
         frames = [
@@ -521,6 +660,10 @@ def evaluate(
                 plate_enabled=plate_enabled,
                 sticker_enabled=sticker_enabled,
                 fast=fast,
+                roi=roi,
+                device_id=device_id,
+                camera_code=camera_code,
+                is_assist=False,
             )
             for label, image, role in images
         ]
@@ -528,46 +671,125 @@ def evaluate(
         raise ValueError("Tidak ada citra untuk diproses")
     _mark_best_frames(frames)
 
-    plate_confs = [f.plate_confidence for f in frames if f.plate_confidence > 0]
-    sticker_confs = [f.sticker_confidence for f in frames if f.sticker_confidence > 0]
-    sources = len({f.cctv_role or f.label for f in frames})
-    scores = fusion.fuse_scores(
-        plate_confs, sticker_confs, sources, thresholds.get("multi_camera_bonus", 0.05)
-    )
+    def _score_and_match(
+        frame_list: list[FrameResult],
+    ) -> tuple[fusion.FusionResult, str | None, float, str | None, float, Any, Any, Any, str, str]:
+        nonlocal db_available
+        plate_confs = [f.plate_confidence for f in frame_list if f.plate_confidence > 0]
+        sticker_confs = [f.sticker_confidence for f in frame_list if f.sticker_confidence > 0]
+        primary_sources = len({f.cctv_role or f.label for f in frame_list if not f.is_assist}) or 1
+        sc = fusion.fuse_scores(
+            plate_confs, sticker_confs, primary_sources, thresholds.get("multi_camera_bonus", 0.05)
+        )
+        p_text, p_conf = fusion.vote_plate(
+            [(f.plate_text, f.plate_confidence, "assist" if f.is_assist else f.cctv_role) for f in frame_list]
+        )
+        s_code, s_conf = fusion.vote_sticker(
+            [(f.sticker_code, f.sticker_confidence) for f in frame_list]
+        )
+        m = bk = vbk = None
+        if db_available:
+            try:
+                m = db.find_vehicle(p_text, s_code)
+                if m is not None and not fusion.evidence_matches_vehicle(m, p_text, s_code):
+                    m = None
+                    bk = None
+                if p_text:
+                    vbk = db.active_vehicle_booking(p_text)
+                if m is not None and m["requires_booking"] and p_text:
+                    bk = db.active_booking(p_text)
+            except sqlite3.Error:
+                db_available = False
+                m = bk = vbk = None
+        dec, rsn = fusion.decide(
+            plate_text=p_text,
+            plate_confidence=p_conf,
+            sticker_code=s_code,
+            sticker_confidence=s_conf,
+            fused_score=sc.fused_score,
+            match=m,
+            thresholds=thresholds,
+        )
+        return sc, p_text, p_conf, s_code, s_conf, m, bk, vbk, dec, rsn
 
-    # Voting mayoritas antar-frame: menahan 1 frame buram yang salah baca.
-    plate_text, plate_confidence = fusion.vote_plate(
-        [(f.plate_text, f.plate_confidence, f.cctv_role) for f in frames]
-    )
-    sticker_code, sticker_confidence = fusion.vote_sticker(
-        [(f.sticker_code, f.sticker_confidence) for f in frames]
-    )
+    (
+        scores,
+        plate_text,
+        plate_confidence,
+        sticker_code,
+        sticker_confidence,
+        match,
+        booking,
+        vbooking,
+        decision,
+        reason,
+    ) = _score_and_match(frames)
 
-    # --- Pencocokan database (fail-safe: error DB => tidak auto-open) ---
-    match = booking = vbooking = None
-    if db_available:
-        try:
-            match = db.find_vehicle(plate_text, sticker_code)
-            if match is not None and not fusion.evidence_matches_vehicle(match, plate_text, sticker_code):
-                match = None
-                booking = None
-            if plate_text:
-                vbooking = db.active_vehicle_booking(plate_text)
-            if match is not None and match["requires_booking"] and plate_text:
-                booking = db.active_booking(plate_text)
-        except sqlite3.Error:
-            db_available = False
-            match = booking = vbooking = None
+    # --- Controlled Cross-Lane Assist (opsional, pasif, fallback-only) ---
+    assist_used = False
+    primary_had_valid_plate = bool(plate_text)
+    assist_enabled = bool(thresholds.get("cross_lane_assist_enabled", 0.0) >= 0.5)
+    if decision in (fusion.OCR_FAILED, fusion.LOW_CONFIDENCE) and (
+        assist_frames is not None or (assist_enabled and resolved_device and resolved_device.get("assist_source_code"))
+    ):
+        cand_assist: list[tuple[str, Any, str | None, int | None, str | None]] = []
+        if assist_frames is not None:
+            for lbl, img, _role in assist_frames:
+                cand_assist.append((lbl, img, "assist", None, "cross_lane_assist"))
+        elif resolved_device and resolved_device.get("assist_source_code"):
+            from . import camera_manager
 
-    decision, reason = fusion.decide(
-        plate_text=plate_text,
-        plate_confidence=plate_confidence,
-        sticker_code=sticker_code,
-        sticker_confidence=sticker_confidence,
-        fused_score=scores.fused_score,
-        match=match,
-        thresholds=thresholds,
-    )
+            src_code = str(resolved_device["assist_source_code"])
+            src_dev = db.get_device_by_code(src_code) if db_available else None
+            src_id = int(src_dev["id"]) if src_dev is not None else None
+            for idx, (_ts, frm) in enumerate(
+                camera_manager.manager.get_recent_frames(src_code, max_age_seconds=5.0, limit=2), start=1
+            ):
+                cand_assist.append((f"{src_code}_assist{idx}", frm, "assist", src_id, src_code))
+
+        if cand_assist:
+            with _INFERENCE_SLOTS:
+                extra_frames = [
+                    _process_frame(
+                        lbl,
+                        img,
+                        "assist",
+                        session_id,
+                        plate_enabled=plate_enabled,
+                        sticker_enabled=False,
+                        fast=fast,
+                        roi=None,
+                        device_id=a_dev_id,
+                        camera_code=a_code,
+                        is_assist=True,
+                    )
+                    for lbl, img, _r, a_dev_id, a_code in cand_assist
+                ]
+            if extra_frames:
+                assist_used = True
+                frames.extend(extra_frames)
+                _mark_best_frames(frames)
+                (
+                    scores,
+                    plate_text,
+                    plate_confidence,
+                    sticker_code,
+                    sticker_confidence,
+                    match,
+                    booking,
+                    vbooking,
+                    decision,
+                    reason,
+                ) = _score_and_match(frames)
+                if not primary_had_valid_plate and decision == fusion.AUTO_OPEN:
+                    decision = fusion.LOW_CONFIDENCE
+                    reason = (
+                        f"Plat {plate_text} terbaca lewat bantuan lintas-kamera (assist) — "
+                        "perlu konfirmasi satpam (fail-safe)"
+                    )
+
+    sources = len({f.cctv_role or f.label for f in frames if not f.is_assist}) or 1
+
     if (
         decision == fusion.AUTO_OPEN
         and match is not None
@@ -596,13 +818,17 @@ def evaluate(
                 frame.stages["original"], frame.detections, f"{frame.label}{' [BEST]' if frame.is_best_frame else ''}"
             )
             frame.image_path = _save(annotated, f"{session_id}/{frame.label}.jpg")
-            if frame.is_best_frame and snapshot_url is None:
+            if frame.is_best_frame and snapshot_url is None and not frame.is_assist:
                 snapshot_url = frame.image_path
             _save_stages(frame, session_id)
             db.insert_detection_event(
                 session_id=session_id,
                 source=source,
+                device_id=frame.device_id,
+                camera_code=frame.camera_code,
+                direction=norm_direction,
                 cctv_role=frame.cctv_role,
+                is_assist=int(frame.is_assist),
                 image_path=frame.image_path,
                 plate_text=frame.plate_text,
                 plate_confidence=frame.plate_confidence,
@@ -614,8 +840,10 @@ def evaluate(
                 ocr_backend=frame.ocr_backend,
                 vehicle_class=frame.vehicle_class,
             )
-        if _plate_log_duplicate(plate_text, direction=norm_direction):
-            # Plat sama pada arah sama baru saja dicatat — 1 kendaraan = 1 kejadian.
+        if snapshot_url is None and frames:
+            snapshot_url = frames[0].image_path
+        cross_cd = thresholds.get("cross_dir_cooldown_seconds", config.CROSS_DIR_COOLDOWN_SECONDS)
+        if _plate_log_duplicate(plate_text, direction=norm_direction, cross_dir_cooldown=cross_cd):
             log_deduped = True
         else:
             log_id = db.insert_gate_log(
@@ -629,6 +857,9 @@ def evaluate(
                 snapshot_url=snapshot_url,
                 reason=reason,
                 direction=norm_direction,
+                primary_device_id=device_id,
+                lane_id=norm_lane,
+                assist_used=int(assist_used),
                 **visit_meta,
             )
         _prune_snapshots()
@@ -659,6 +890,9 @@ def evaluate(
         db_available=db_available,
         plate_enabled=plate_enabled,
         sticker_enabled=sticker_enabled,
+        lane_id=norm_lane,
+        primary_device_id=device_id,
+        assist_used=assist_used,
     )
 
 

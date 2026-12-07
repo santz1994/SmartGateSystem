@@ -504,10 +504,13 @@ Payload JSON terstruktur untuk `bypass` (`MANUAL_OVERRIDE`), `reject` (`REJECTED
 ### 9.4 `GET /bookings`, `POST /bookings/save`, `POST /bookings/<id>/status` *(role: `admin`, `hrga`)*
 Manajemen jadwal/izin kendaraan operasional, tamu, dan kargo pada tabel `vehicle_bookings`. Akses dari `satpam` dan `beacukai` ditolak dengan `HTTP 403`.
 
-### 9.5 Rencana Kontrak Endpoint Multi-Kamera 4 Channel (Fase Implementasi 4CH)
-Sesuai [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md), fase implementasi 4 kamera (`cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate`) akan menambahkan/memperluas endpoint prototipe berikut:
-- `GET /api/cameras` *(role: terautentikasi)* — mengembalikan status 4 perangkat kamera dari `gate_devices` (`code`, `lane_id`, `direction`, `cctv_role`, `source_type`, `status`, `last_seen_at`, `roi_json`).
-- `POST /api/cameras/<id>/config` *(role: `admin`)* — memperbarui sumber kamera (`rtsp`/`webcam`), URL RTSP main/sub-stream, `roi_json`, `assist_source_code`, dan status aktif.
-- `GET /api/cameras/<code_or_id>/stream` & `GET /api/cameras/<code_or_id>/snapshot` *(role: `admin`, `satpam`)* — *live preview* MJPEG ringan / snapshot terbaru dari sub-stream RTSP server.
+### 9.5 Endpoint Multi-Kamera 4 Channel & Pengaturan Kamera UI (Terimplementasi di `app/web.py`)
+Sesuai [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md), prototipe Flask kini menyediakan endpoint 4 kamera (`cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate`) berikut:
+- `GET /cameras/settings` *(role: `admin` — role lain ditolak HTTP 403)* — halaman UI pengaturan 1–4 slot kamera, kalibrasi ROI visual, *Test Stream*, dan pengaturan global 4CH.
+- `GET /api/cameras` *(role: terautentikasi)* — mengembalikan status 4 perangkat kamera dari `gate_devices` (`code`, `lane_id`, `direction`, `cctv_role`, `source_type`, `live_status`, `fps`, `roi`, dengan password RTSP tersamar `********`) beserta pengaturan global 4CH.
+- `POST /api/cameras/<id>/config` *(role: `admin`, wajib CSRF)* — memperbarui sumber kamera (`rtsp`/`webcam`/`manual`), URL RTSP main/sub-stream (dengan preservasi password tersamar), `roi`, `assist_source_code`, `priority`, dan `is_active`, lalu melakukan *hot-reload* worker otomatis.
+- `POST /api/cameras/global` *(role: `admin`, wajib CSRF)* — memperbarui `motion_gate_enabled`, `cross_lane_assist_enabled`, dan `cross_dir_cooldown_seconds`.
+- `POST /api/cameras/<id>/test` *(role: `admin`, wajib CSRF)* — menguji koneksi RTSP dan mengembalikan 1 frame JPEG (`image_data_url`) untuk kalibrasi ROI sebelum disimpan.
+- `GET /api/cameras/<code_or_id>/stream` & `GET /api/cameras/<code_or_id>/snapshot` *(role: `admin`, `satpam`)* — *live preview* MJPEG ringan / snapshot terbaru dari ring buffer kamera server.
 - Perluasan `POST /api/evaluate` — menerima parameter opsional `camera_code` / `device_id` dan `cctv_role` (`approach`, `gate`, `assist`) selain `direction` (`IN`/`OUT`).
-- Perluasan `POST /api/simulate` — mendukung mode simulasi `2ch` maupun `4ch` (`IN` + `OUT` serta skenario *Controlled Cross-Lane Assist*).
+- Perluasan `POST /api/simulate` — mendukung mode simulasi `4ch`, `2ch`, dan `assist` (*Controlled Cross-Lane Assist*).

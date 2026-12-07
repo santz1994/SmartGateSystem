@@ -70,7 +70,13 @@ def vote_plate(
         role = reading[2] if len(reading) > 2 else None
         # Kamera gate lebih dekat sehingga detail karakter lebih tinggi.
         # Bobot dipakai untuk voting, bukan untuk menaikkan confidence mentah.
-        weight = 2.0 if role == "gate" else 1.0
+        # Kamera assist bersifat pasif (0.75) agar tidak mengalahkan bukti primer.
+        if role == "gate":
+            weight = 2.0
+        elif role == "assist":
+            weight = 0.75
+        else:
+            weight = 1.0
         key = normalize_evidence_text(text)
         if key:
             from .ocr import normalize_plate, _looks_like_plate

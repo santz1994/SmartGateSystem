@@ -1,62 +1,95 @@
 {% extends "base.html" %}
-{% block title %}Kamera — Smart Gate{% endblock %}
+{% block title %}Kamera 4CH — Smart Gate{% endblock %}
 
 {% block content %}
-<section class="grid">
-  <div class="card">
-    <h2>Kamera &amp; Auto Scan Plat</h2>
-    <p class="muted">
-      Aktifkan kamera (webcam / CCTV yang dikenali browser), pilih arah gerbang,
-      lalu pindai plat nomor secara manual atau otomatis.
-    </p>
-    <div class="dir-switch" role="group" aria-label="Arah Gerbang Kamera">
-      <button type="button" class="dir-btn active" data-dir-target="cam-direction" data-dir="IN">Gerbang Masuk (IN)</button>
-      <button type="button" class="dir-btn" data-dir-target="cam-direction" data-dir="OUT">Gerbang Keluar (OUT)</button>
-    </div>
-    <input type="hidden" id="cam-direction" value="IN">
-
-    <div class="cam-stage">
-      <video id="cam-video" autoplay playsinline muted class="snapshot"></video>
-      <canvas id="cam-overlay"></canvas>
-    </div>
-    <canvas id="cam-canvas" hidden></canvas>
-    <p class="actions">
-      <button id="cam-start" type="button">Aktifkan Kamera</button>
-      <button id="cam-stop" type="button">Matikan</button>
-      <button id="cam-scan" type="button" class="ok">Scan &amp; Simpan Log</button>
-    </p>
-    <p>
-      <label>Kamera
-        <select id="cam-device">
-          <option value="">Otomatis</option>
-        </select>
-      </label>
-    </p>
-    <p class="actions">
+<section class="card" id="cam-toolbar">
+  <div class="card-head">
+    <h2>Live Multi-Kamera 4 Channel (2 IN + 2 OUT)</h2>
+    <div class="actions">
+      <button id="cam-start-all" type="button">Aktifkan Semua</button>
+      <button id="cam-stop-all" type="button">Matikan Semua</button>
       <button id="cam-plate-toggle" type="button" aria-pressed="true">Plat: Aktif</button>
       <button id="cam-sticker-toggle" type="button" aria-pressed="true">Stiker: Aktif</button>
-    </p>
-    <p>
-      <label class="check"><input type="checkbox" id="cam-auto"> Auto scan</label>
-      <label>Interval
-        <select id="cam-interval">
-          <option value="1500" selected>1,5 detik (cepat)</option>
-          <option value="2000">2 detik</option>
-          <option value="3000">3 detik</option>
-          <option value="5000">5 detik</option>
-        </select>
-      </label>
-    </p>
-    <p class="muted small">
-      Auto scan tidak menulis log (hanya preview). Gunakan
-      <strong>Scan &amp; Simpan Log</strong> untuk mencatat kejadian resmi + foto (dan memasangkan log <code>OUT</code> ke log <code>IN</code> otomatis).
-    </p>
-    <p class="muted">Status: <strong id="cam-status">Kamera belum aktif.</strong></p>
+      {% if auth.current_role() == 'admin' %}
+        <a class="btn small" href="{{ url_for('camera_settings_page') }}">Pengaturan Kamera</a>
+      {% endif %}
+    </div>
   </div>
+  <div class="cam-controls-row">
+    <label class="check"><input type="checkbox" id="cam-auto"> Auto scan round-robin (4 slot, preview tanpa tulis log)</label>
+    <label>Interval siklus
+      <select id="cam-interval">
+        <option value="1500" selected>1,5 detik (cepat)</option>
+        <option value="2000">2 detik</option>
+        <option value="3000">3 detik</option>
+        <option value="5000">5 detik</option>
+      </select>
+    </label>
+  </div>
+  <p class="muted small">
+    Mode <strong>Webcam</strong> menggunakan WebRTC browser secara bergilir (<em>round-robin</em>) agar CPU tetap ringan; mode <strong>RTSP</strong> menampilkan stream langsung dari worker server.
+    Status global: <strong id="cam-status">Siap.</strong>
+  </p>
+</section>
 
-  <div class="card">
-    <h2>Hasil Scan</h2>
-    <div id="cam-result"><p class="muted">Belum ada hasil.</p></div>
-  </div>
+<section class="cam-grid-4ch" id="cam-grid">
+  {% for cam in cameras %}
+  <article class="card cam-slot {% if not cam.is_active %}cam-slot-disabled{% endif %}"
+           data-device-id="{{ cam.id }}"
+           data-camera-code="{{ cam.code }}"
+           data-direction="{{ cam.direction }}"
+           data-role="{{ cam.cctv_role }}"
+           data-source="{{ cam.source_type }}"
+           data-active="{{ '1' if cam.is_active else '0' }}"
+           data-roi="{{ cam.roi_json }}"
+           data-webcam-id="{{ cam.webcam_device_id or '' }}">
+    <div class="card-head">
+      <div>
+        <h2>{{ cam.name }}</h2>
+        <div class="badge-row">
+          <span class="badge dir-{{ cam.direction }}">{{ cam.direction }}</span>
+          <span class="badge">{{ cam.cctv_role|upper }}</span>
+          <span class="badge">{{ cam.source_type|upper }}</span>
+          <span class="badge cam-{{ cam.live_status }} slot-status-badge">{{ cam.live_status }}</span>
+        </div>
+      </div>
+      <code class="small">{{ cam.code }}</code>
+    </div>
+
+    <div class="cam-stage">
+      {% if cam.source_type == 'rtsp' and cam.is_active %}
+        <img class="slot-rtsp-img snapshot" src="{{ url_for('api_camera_stream', camera_ref=cam.code) }}" alt="Stream {{ cam.code }}">
+        <video class="slot-video snapshot is-hidden" autoplay playsinline muted></video>
+      {% else %}
+        <img class="slot-rtsp-img snapshot is-hidden" alt="Stream {{ cam.code }}">
+        <video class="slot-video snapshot" autoplay playsinline muted></video>
+      {% endif %}
+      <canvas class="cam-overlay slot-overlay"></canvas>
+    </div>
+    <canvas class="slot-canvas" hidden></canvas>
+
+    {% if cam.source_type == 'webcam' %}
+    <label class="mt-sm">Perangkat Kamera
+      <select class="slot-device">
+        <option value="">Otomatis</option>
+      </select>
+    </label>
+    {% endif %}
+
+    <div class="actions">
+      {% if cam.source_type == 'webcam' %}
+        <button type="button" class="slot-start" {% if not cam.is_active %}disabled{% endif %}>Aktifkan</button>
+        <button type="button" class="slot-stop" {% if not cam.is_active %}disabled{% endif %}>Matikan</button>
+      {% endif %}
+      <button type="button" class="slot-scan ok" {% if not cam.is_active %}disabled{% endif %}>Scan &amp; Simpan Log</button>
+    </div>
+    <p class="muted small slot-status">{{ 'Slot dinonaktifkan di Pengaturan Kamera.' if not cam.is_active else 'Siap.' }}</p>
+  </article>
+  {% endfor %}
+</section>
+
+<section class="card">
+  <h2>Hasil Scan Terbaru</h2>
+  <div id="cam-result"><p class="muted">Belum ada hasil scan.</p></div>
 </section>
 {% endblock %}

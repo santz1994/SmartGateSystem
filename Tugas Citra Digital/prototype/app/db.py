@@ -7,11 +7,13 @@ migrasi ke PostgreSQL nanti hanya soal DDL, bukan refactor kode.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Iterator
+from urllib.parse import urlsplit, urlunsplit
 
 from . import config
 
@@ -20,6 +22,11 @@ DIRECTIONS = ("IN", "OUT")
 VISIT_CATEGORIES = ("COMPANY_CAR", "EMPLOYEE", "CARGO_LOGISTIC", "GUEST")
 BC_DOC_TYPES = ("NONE", "BC 2.3", "BC 2.5", "BC 2.7", "BC 4.0", "BC 4.1", "SURAT_JALAN")
 BOOKING_STATUSES = ("ACTIVE", "USED", "EXPIRED", "CANCELLED")
+CAMERA_SOURCE_TYPES = ("rtsp", "webcam", "manual")
+CAMERA_ROLES = ("approach", "gate")
+CAMERA_LANES = ("LANE_IN", "LANE_OUT")
+CAMERA_STATUSES = ("ONLINE", "OFFLINE", "DEGRADED", "DISABLED")
+RTSP_PASSWORD_MASK = "********"
 
 VISIT_CATEGORY_LABELS = {
     "COMPANY_CAR": "Mobil Perusahaan",
@@ -42,12 +49,23 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS gate_devices (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT NOT NULL,
-    direction   TEXT NOT NULL CHECK (direction IN ('in', 'out')),
-    cctv_role   TEXT NOT NULL CHECK (cctv_role IN ('approach', 'gate')),
-    rtsp_url    TEXT,
-    is_active   INTEGER NOT NULL DEFAULT 1
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    code               TEXT UNIQUE,
+    name               TEXT NOT NULL,
+    lane_id            TEXT NOT NULL DEFAULT 'LANE_IN',
+    direction          TEXT NOT NULL CHECK (direction IN ('in', 'out', 'IN', 'OUT')),
+    cctv_role          TEXT NOT NULL CHECK (cctv_role IN ('approach', 'gate')),
+    source_type        TEXT NOT NULL DEFAULT 'webcam'
+                       CHECK (source_type IN ('rtsp', 'webcam', 'manual')),
+    rtsp_url           TEXT,
+    sub_rtsp_url       TEXT,
+    webcam_device_id   TEXT,
+    roi_json           TEXT NOT NULL DEFAULT '[0.05,0.35,0.95,1.0]',
+    priority           INTEGER NOT NULL DEFAULT 2,
+    assist_source_code TEXT,
+    status             TEXT NOT NULL DEFAULT 'OFFLINE',
+    last_seen_at       TEXT,
+    is_active          INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS master_vehicles (
@@ -95,7 +113,11 @@ CREATE TABLE IF NOT EXISTS detection_events (
     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id         TEXT NOT NULL,
     source             TEXT NOT NULL CHECK (source IN ('cctv', 'manual')),
+    device_id          INTEGER REFERENCES gate_devices(id),
+    camera_code        TEXT,
+    direction          TEXT,
     cctv_role          TEXT,
+    is_assist          INTEGER NOT NULL DEFAULT 0,
     image_path         TEXT,
     plate_text         TEXT,
     plate_confidence   REAL NOT NULL DEFAULT 0,
@@ -138,6 +160,9 @@ CREATE TABLE IF NOT EXISTS gate_logs (
                            CHECK (bc_doc_type IN ('NONE', 'BC 2.3', 'BC 2.5', 'BC 2.7', 'BC 4.0', 'BC 4.1', 'SURAT_JALAN')),
     bc_doc_number          TEXT NOT NULL DEFAULT '',
     seal_number            TEXT NOT NULL DEFAULT '',
+    primary_device_id      INTEGER REFERENCES gate_devices(id),
+    lane_id                TEXT,
+    assist_used            INTEGER NOT NULL DEFAULT 0,
     created_at             TEXT NOT NULL DEFAULT (datetime('now')),
     -- Audit wajib: bypass tanpa jejak tidak boleh masuk DB.
     CHECK (decision <> 'MANUAL_OVERRIDE'
@@ -172,8 +197,66 @@ SEED_PASSWORDS = {
 }
 
 SEED_DEVICES = [
-    ("CCTV 1 - Zona Pendekatan", "in", "approach", "rtsp://192.168.1.11:554/stream1"),
-    ("CCTV 2 - Zona Gate", "in", "gate", "rtsp://192.168.1.12:554/stream1"),
+    (
+        "cam_in_approach",
+        "CCTV 1 - Pendekatan Masuk",
+        "LANE_IN",
+        "in",
+        "approach",
+        "rtsp" if config.DEFAULT_CAMERA_RTSP["cam_in_approach"] else "webcam",
+        config.DEFAULT_CAMERA_RTSP["cam_in_approach"] or "rtsp://192.168.10.11:554/stream1",
+        "",
+        "",
+        "[0.05,0.35,0.95,1.0]",
+        2,
+        None,
+        1,
+    ),
+    (
+        "cam_in_gate",
+        "CCTV 2 - Gate Masuk",
+        "LANE_IN",
+        "in",
+        "gate",
+        "rtsp" if config.DEFAULT_CAMERA_RTSP["cam_in_gate"] else "webcam",
+        config.DEFAULT_CAMERA_RTSP["cam_in_gate"] or "rtsp://192.168.10.12:554/stream1",
+        "",
+        "",
+        "[0.05,0.35,0.95,1.0]",
+        1,
+        None,
+        1,
+    ),
+    (
+        "cam_out_approach",
+        "CCTV 3 - Pendekatan Keluar",
+        "LANE_OUT",
+        "out",
+        "approach",
+        "rtsp" if config.DEFAULT_CAMERA_RTSP["cam_out_approach"] else "webcam",
+        config.DEFAULT_CAMERA_RTSP["cam_out_approach"] or "rtsp://192.168.10.13:554/stream1",
+        "",
+        "",
+        "[0.05,0.35,0.95,1.0]",
+        2,
+        None,
+        1,
+    ),
+    (
+        "cam_out_gate",
+        "CCTV 4 - Gate Keluar",
+        "LANE_OUT",
+        "out",
+        "gate",
+        "rtsp" if config.DEFAULT_CAMERA_RTSP["cam_out_gate"] else "webcam",
+        config.DEFAULT_CAMERA_RTSP["cam_out_gate"] or "rtsp://192.168.10.14:554/stream1",
+        "",
+        "",
+        "[0.05,0.35,0.95,1.0]",
+        1,
+        None,
+        1,
+    ),
 ]
 
 SEED_VEHICLES = [
@@ -213,6 +296,29 @@ _GATE_LOG_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("bc_doc_type", "TEXT NOT NULL DEFAULT 'NONE'"),
     ("bc_doc_number", "TEXT NOT NULL DEFAULT ''"),
     ("seal_number", "TEXT NOT NULL DEFAULT ''"),
+    ("primary_device_id", "INTEGER"),
+    ("lane_id", "TEXT"),
+    ("assist_used", "INTEGER NOT NULL DEFAULT 0"),
+)
+
+_GATE_DEVICE_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("code", "TEXT"),
+    ("lane_id", "TEXT NOT NULL DEFAULT 'LANE_IN'"),
+    ("source_type", "TEXT NOT NULL DEFAULT 'webcam'"),
+    ("sub_rtsp_url", "TEXT"),
+    ("webcam_device_id", "TEXT"),
+    ("roi_json", "TEXT NOT NULL DEFAULT '[0.05,0.35,0.95,1.0]'"),
+    ("priority", "INTEGER NOT NULL DEFAULT 2"),
+    ("assist_source_code", "TEXT"),
+    ("status", "TEXT NOT NULL DEFAULT 'OFFLINE'"),
+    ("last_seen_at", "TEXT"),
+)
+
+_DETECTION_EVENT_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("device_id", "INTEGER"),
+    ("camera_code", "TEXT"),
+    ("direction", "TEXT"),
+    ("is_assist", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -278,6 +384,39 @@ def _migrate(conn: sqlite3.Connection) -> None:
     existing = {row["name"] for row in conn.execute("PRAGMA table_info(detection_events)")}
     if "vehicle_class" not in existing:
         conn.execute("ALTER TABLE detection_events ADD COLUMN vehicle_class TEXT")
+    for col_name, col_def in _DETECTION_EVENT_MIGRATIONS:
+        if col_name not in existing:
+            conn.execute(f"ALTER TABLE detection_events ADD COLUMN {col_name} {col_def}")
+
+    dev_cols = {row["name"] for row in conn.execute("PRAGMA table_info(gate_devices)")}
+    for col_name, col_def in _GATE_DEVICE_MIGRATIONS:
+        if col_name not in dev_cols:
+            conn.execute(f"ALTER TABLE gate_devices ADD COLUMN {col_name} {col_def}")
+
+    # Backfill kode & lane perangkat lama (skema 2 CCTV IN) sebelum seed 4CH.
+    conn.execute(
+        "UPDATE gate_devices SET code = 'cam_in_approach', lane_id = 'LANE_IN', priority = 2 "
+        "WHERE code IS NULL AND LOWER(direction) = 'in' AND cctv_role = 'approach'"
+    )
+    conn.execute(
+        "UPDATE gate_devices SET code = 'cam_in_gate', lane_id = 'LANE_IN', priority = 1 "
+        "WHERE code IS NULL AND LOWER(direction) = 'in' AND cctv_role = 'gate'"
+    )
+    conn.execute(
+        "UPDATE gate_devices SET code = 'cam_out_approach', lane_id = 'LANE_OUT', priority = 2 "
+        "WHERE code IS NULL AND LOWER(direction) = 'out' AND cctv_role = 'approach'"
+    )
+    conn.execute(
+        "UPDATE gate_devices SET code = 'cam_out_gate', lane_id = 'LANE_OUT', priority = 1 "
+        "WHERE code IS NULL AND LOWER(direction) = 'out' AND cctv_role = 'gate'"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_gate_devices_code "
+        "ON gate_devices(code) WHERE code IS NOT NULL"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_detection_device ON detection_events(device_id)"
+    )
 
     _migrate_users_roles(conn)
     users_cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
@@ -317,10 +456,6 @@ def init_db(force: bool = False) -> None:
                 [(u, n, r, hash_password(SEED_PASSWORDS[u])) for u, n, r in SEED_USERS],
             )
             conn.executemany(
-                "INSERT INTO gate_devices (name, direction, cctv_role, rtsp_url) VALUES (?,?,?,?)",
-                SEED_DEVICES,
-            )
-            conn.executemany(
                 "INSERT INTO master_vehicles "
                 "(plate_number, sticker_code, owner_name, owner_type, vehicle_type, requires_booking, valid_until) "
                 "VALUES (?,?,?,?,?,?,?)",
@@ -336,6 +471,20 @@ def init_db(force: bool = False) -> None:
                 conn.execute(
                     "INSERT OR IGNORE INTO users (username, full_name, role, password_hash) VALUES (?,?,?,?)",
                     (u, n, r, hash_password(SEED_PASSWORDS[u])),
+                )
+
+        # Pastikan 4 slot kamera default (2 IN + 2 OUT) selalu tersedia secara idempoten.
+        for dev in SEED_DEVICES:
+            exists = conn.execute(
+                "SELECT 1 FROM gate_devices WHERE code = ?", (dev[0],)
+            ).fetchone()
+            if not exists:
+                conn.execute(
+                    "INSERT INTO gate_devices "
+                    "(code, name, lane_id, direction, cctv_role, source_type, rtsp_url, "
+                    "sub_rtsp_url, webcam_device_id, roi_json, priority, assist_source_code, is_active) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    dev,
                 )
 
         if conn.execute("SELECT COUNT(*) FROM vehicle_bookings").fetchone()[0] == 0:
@@ -791,3 +940,151 @@ def update_gate_log_metadata(log_id: int, metadata: dict[str, Any]) -> bool:
         if row and row["direction"] == "OUT" and row["plate_text"] and row["paired_log_id"] is None:
             _pair_exit_in_tx(conn, log_id, row["plate_text"], row["created_at"])
         return True
+
+
+# --- Perangkat Kamera 4CH (gate_devices) -------------------------------------
+
+def mask_rtsp_url(url: str | None) -> str:
+    """Samarkan password pada URL ``rtsp://user:pass@host/...`` sebelum dikirim ke UI/API."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return raw
+    if not parts.password:
+        return raw
+    host = parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    port = f":{parts.port}" if parts.port else ""
+    user = parts.username or ""
+    netloc = f"{user}:{RTSP_PASSWORD_MASK}@{host}{port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def preserve_masked_rtsp(new_url: str | None, existing_url: str | None) -> str:
+    """Pertahankan password RTSP asli bila UI mengirim ulang placeholder masker."""
+    cleaned = (new_url or "").strip()
+    if not cleaned:
+        return ""
+    if RTSP_PASSWORD_MASK not in cleaned or not existing_url:
+        return cleaned
+    try:
+        new_parts = urlsplit(cleaned)
+        old_parts = urlsplit(existing_url.strip())
+    except ValueError:
+        return cleaned
+    if new_parts.password != RTSP_PASSWORD_MASK or not old_parts.password:
+        return cleaned
+    host = new_parts.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    port = f":{new_parts.port}" if new_parts.port else ""
+    user = new_parts.username or old_parts.username or ""
+    netloc = f"{user}:{old_parts.password}@{host}{port}"
+    return urlunsplit((new_parts.scheme, netloc, new_parts.path, new_parts.query, new_parts.fragment))
+
+
+def parse_roi(raw: str | list[float] | tuple[float, ...] | None) -> tuple[float, float, float, float]:
+    """Parse & validasi ROI ``(x1, y1, x2, y2)`` dalam rentang 0..1."""
+    default = tuple(float(v) for v in config.DETECTION_ROI)
+    if raw is None or raw == "":
+        return default  # type: ignore[return-value]
+    try:
+        vals = json.loads(raw) if isinstance(raw, str) else list(raw)
+        if not isinstance(vals, (list, tuple)) or len(vals) != 4:
+            return default  # type: ignore[return-value]
+        x1, y1, x2, y2 = (max(0.0, min(1.0, float(v))) for v in vals)
+        if x2 - x1 < 0.05 or y2 - y1 < 0.05:
+            return default  # type: ignore[return-value]
+        return (round(x1, 4), round(y1, 4), round(x2, 4), round(y2, 4))
+    except (ValueError, TypeError):
+        return default  # type: ignore[return-value]
+
+
+def serialize_device(row: sqlite3.Row | dict[str, Any], *, mask_credentials: bool = True) -> dict[str, Any]:
+    """Konversi baris ``gate_devices`` menjadi dict aman untuk API/template."""
+    d = dict(row)
+    d["direction"] = str(d.get("direction") or "in").upper()
+    d["lane_id"] = d.get("lane_id") or ("LANE_OUT" if d["direction"] == "OUT" else "LANE_IN")
+    d["source_type"] = d.get("source_type") or "webcam"
+    d["is_active"] = bool(d.get("is_active", 1))
+    d["priority"] = int(d.get("priority") or (1 if d.get("cctv_role") == "gate" else 2))
+    d["roi"] = list(parse_roi(d.get("roi_json")))
+    d["roi_json"] = json.dumps(d["roi"])
+    d["status"] = "DISABLED" if not d["is_active"] else (d.get("status") or "OFFLINE")
+    if mask_credentials:
+        d["rtsp_url"] = mask_rtsp_url(d.get("rtsp_url"))
+        d["sub_rtsp_url"] = mask_rtsp_url(d.get("sub_rtsp_url"))
+    return d
+
+
+def list_devices(active_only: bool = False) -> list[sqlite3.Row]:
+    sql = "SELECT * FROM gate_devices"
+    if active_only:
+        sql += " WHERE is_active = 1"
+    sql += " ORDER BY CASE WHEN UPPER(direction) = 'IN' THEN 0 ELSE 1 END, CASE WHEN cctv_role = 'approach' THEN 0 ELSE 1 END, id"
+    with session() as conn:
+        return conn.execute(sql).fetchall()
+
+
+def get_device(device_id: int) -> sqlite3.Row | None:
+    with session() as conn:
+        return conn.execute("SELECT * FROM gate_devices WHERE id = ?", (device_id,)).fetchone()
+
+
+def get_device_by_code(code: str) -> sqlite3.Row | None:
+    key = (code or "").strip()
+    if not key:
+        return None
+    with session() as conn:
+        return conn.execute("SELECT * FROM gate_devices WHERE code = ?", (key,)).fetchone()
+
+
+def update_device(device_id: int, **fields: Any) -> bool:
+    allowed = {
+        "name",
+        "lane_id",
+        "direction",
+        "cctv_role",
+        "source_type",
+        "rtsp_url",
+        "sub_rtsp_url",
+        "webcam_device_id",
+        "roi_json",
+        "priority",
+        "assist_source_code",
+        "status",
+        "last_seen_at",
+        "is_active",
+    }
+    clean = {k: v for k, v in fields.items() if k in allowed}
+    if not clean:
+        return False
+    assigns = ", ".join(f"{col} = ?" for col in clean)
+    with session() as conn:
+        cur = conn.execute(
+            f"UPDATE gate_devices SET {assigns} WHERE id = ?",
+            [*clean.values(), device_id],
+        )
+        return cur.rowcount > 0
+
+
+def touch_device_status(code_or_id: int | str, status: str) -> bool:
+    norm_status = str(status or "OFFLINE").upper()
+    if norm_status not in CAMERA_STATUSES:
+        norm_status = "OFFLINE"
+    with session() as conn:
+        if isinstance(code_or_id, int):
+            cur = conn.execute(
+                "UPDATE gate_devices SET status = ?, last_seen_at = datetime('now') WHERE id = ?",
+                (norm_status, code_or_id),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE gate_devices SET status = ?, last_seen_at = datetime('now') WHERE code = ?",
+                (norm_status, str(code_or_id)),
+            )
+        return cur.rowcount > 0

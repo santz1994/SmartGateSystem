@@ -134,6 +134,7 @@ if (simButton) {
         sticker: $('#sim-sticker').value,
         hard: $('#sim-hard').checked,
         direction: $('#sim-direction') ? $('#sim-direction').value : 'IN',
+        mode: $('#sim-mode') ? $('#sim-mode').value : '4ch',
       });
       if (!ok) throw new Error(data.error || 'Gagal');
       window.location.href = `/logs/${data.log_id}`;
@@ -233,41 +234,62 @@ document.querySelectorAll('button[data-action]').forEach((button) => {
   });
 });
 
-/* --- Kamera + auto scan plat --- */
-const camVideo = $('#cam-video');
-if (camVideo) {
-  const canvas = $('#cam-canvas');
-  const overlay = $('#cam-overlay');
+/* --- Multi-Kamera 4CH Grid (2 IN + 2 OUT, Hybrid RTSP + Webcam Round-Robin) --- */
+const camGrid = $('#cam-grid');
+if (camGrid) {
   const resultBox = $('#cam-result');
-  const statusEl = $('#cam-status');
-  let stream = null;
-  let timer = null;
-  let busy = false;
+  const globalStatus = $('#cam-status');
+  const slotEls = Array.from(camGrid.querySelectorAll('.cam-slot'));
+  const slots = new Map();
   let plateEnabled = true;
   let stickerEnabled = true;
+  let globalBusy = false;
+  let autoTimer = null;
+  let rrIndex = 0;
+  let lastScanMs = 0;
 
-  function drawDetections(data) {
-    /* Kotak area pembacaan (ROI) + kotak deteksi plat/stiker di atas video. */
-    overlay.width = camVideo.clientWidth;
-    overlay.height = camVideo.clientHeight;
-    const ctx = overlay.getContext('2d');
-    const sx = overlay.width / camVideo.videoWidth;
-    const sy = overlay.height / camVideo.videoHeight;
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
+  function parseRoiAttr(raw) {
+    try {
+      const arr = JSON.parse(raw || '[0.05,0.35,0.95,1.0]');
+      if (Array.isArray(arr) && arr.length === 4) return arr.map(Number);
+    } catch { /* fallback default */ }
+    return [0.05, 0.35, 0.95, 1.0];
+  }
 
-    // ROI zona gerbang (konvensi sama dengan pipeline.filter_gate_zone).
+  function updateToggle(button, enabled, label) {
+    button.setAttribute('aria-pressed', String(enabled));
+    button.textContent = `${label}: ${enabled ? 'Aktif' : 'Nonaktif'}`;
+  }
+
+  function drawSlotDetections(slot, data) {
+    const media = slot.source === 'rtsp' ? slot.rtspImg : slot.video;
+    const natW = slot.source === 'rtsp' ? (media?.naturalWidth || 0) : (media?.videoWidth || 0);
+    const natH = slot.source === 'rtsp' ? (media?.naturalHeight || 0) : (media?.videoHeight || 0);
+    if (!media || !media.clientWidth || !media.clientHeight) return;
+    slot.overlay.width = media.clientWidth;
+    slot.overlay.height = media.clientHeight;
+    const ctx = slot.overlay.getContext('2d');
+    ctx.clearRect(0, 0, slot.overlay.width, slot.overlay.height);
+
+    const [rx1, ry1, rx2, ry2] = slot.roi;
     ctx.strokeStyle = 'rgba(0, 229, 255, 0.65)';
     ctx.setLineDash([10, 8]);
     ctx.lineWidth = 2;
-    ctx.strokeRect(0.10 * overlay.width, 0.25 * overlay.height, 0.80 * overlay.width, 0.75 * overlay.height);
+    ctx.strokeRect(
+      rx1 * slot.overlay.width,
+      ry1 * slot.overlay.height,
+      (rx2 - rx1) * slot.overlay.width,
+      (ry2 - ry1) * slot.overlay.height
+    );
     ctx.setLineDash([]);
 
+    if (!data || !natW || !natH) return;
+    const sx = slot.overlay.width / natW;
+    const sy = slot.overlay.height / natH;
     const colors = { plate: '#22e06a', sticker: '#ffb020' };
     for (const frame of data.frames || []) {
       for (const det of frame.detections || []) {
         const [x1, y1, x2, y2] = det.bbox;
-        // Kotak utama terang + label; kandidat sekunder tipis transparan saja
-        // agar tampilan tidak "sibuk" saat latar ramai objek mirip plat.
         if (!det.primary) {
           ctx.strokeStyle = 'rgba(255,255,255,0.30)';
           ctx.lineWidth = 1;
@@ -277,64 +299,72 @@ if (camVideo) {
         ctx.strokeStyle = colors[det.kind] || '#ffffff';
         ctx.lineWidth = 3;
         ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
-        ctx.font = '16px sans-serif';
+        ctx.font = '14px sans-serif';
         const tag = `${det.kind} ${det.confidence.toFixed(2)}`;
         ctx.fillStyle = colors[det.kind] || '#ffffff';
-        ctx.fillRect(x1 * sx, y1 * sy - 20, ctx.measureText(tag).width + 10, 20);
+        ctx.fillRect(x1 * sx, y1 * sy - 18, ctx.measureText(tag).width + 8, 18);
         ctx.fillStyle = '#000';
-        ctx.fillText(tag, x1 * sx + 5, y1 * sy - 5);
+        ctx.fillText(tag, x1 * sx + 4, y1 * sy - 4);
       }
     }
     if (data.plate_text) {
-      ctx.font = 'bold 22px sans-serif';
+      ctx.font = 'bold 18px sans-serif';
       ctx.fillStyle = '#22e06a';
-      ctx.fillText(`${data.plate_text} (${data.plate_confidence.toFixed(2)})`, 12, overlay.height - 16);
+      ctx.fillText(`${data.plate_text} (${data.plate_confidence.toFixed(2)})`, 10, slot.overlay.height - 12);
     }
   }
 
-  const snapBlob = () =>
-    new Promise((resolve) => {
-      const maxWidth = 960;
-      const scale = Math.min(1, maxWidth / camVideo.videoWidth);
-      canvas.width = Math.round(camVideo.videoWidth * scale);
-      canvas.height = Math.round(camVideo.videoHeight * scale);
-      canvas.getContext('2d').drawImage(camVideo, 0, 0);
-      canvas.toBlob(resolve, 'image/jpeg', 0.78);
-    });
-
-  let lastScanMs = 0;
-
-  async function scan(persist) {
-    if (busy) {
-      if (persist) {
-        statusEl.textContent = 'Scan sedang berjalan — tunggu selesai, lalu ulangi.';
+  function snapSlotBlob(slot) {
+    if (slot.source === 'rtsp') {
+      return fetch(`/api/cameras/${encodeURIComponent(slot.code)}/snapshot`).then((res) => {
+        if (!res.ok) throw new Error('Frame RTSP belum tersedia.');
+        return res.blob();
+      });
+    }
+    return new Promise((resolve, reject) => {
+      if (!slot.stream || !slot.video.videoWidth) {
+        reject(new Error('Webcam belum aktif.'));
+        return;
       }
+      const maxWidth = 960;
+      const scale = Math.min(1, maxWidth / slot.video.videoWidth);
+      slot.canvas.width = Math.round(slot.video.videoWidth * scale);
+      slot.canvas.height = Math.round(slot.video.videoHeight * scale);
+      slot.canvas.getContext('2d').drawImage(slot.video, 0, 0, slot.canvas.width, slot.canvas.height);
+      slot.canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Gagal capture frame.'))), 'image/jpeg', 0.78);
+    });
+  }
+
+  async function scanSlot(slot, persist) {
+    if (!slot.active) return;
+    if (globalBusy) {
+      if (persist) slot.statusEl.textContent = 'Antrean scan sedang berjalan — tunggu sebentar.';
       return;
     }
-    if (!stream || !camVideo.videoWidth) {
-      if (persist) statusEl.textContent = 'Kamera belum siap — klik Aktifkan Kamera dulu.';
-      // Video belum siap: jangan matikan loop auto scan, coba lagi interval berikut.
-      if ($('#cam-auto').checked && stream) scheduleNext();
+    if (slot.source === 'webcam' && (!slot.stream || !slot.video.videoWidth)) {
+      if (persist) slot.statusEl.textContent = 'Kamera belum aktif — klik Aktifkan dulu.';
       return;
     }
-    busy = true;
-    statusEl.textContent = 'Memindai…';
-    const startedAt = performance.now();    try {
+    globalBusy = true;
+    slot.statusEl.textContent = 'Memindai…';
+    if (globalStatus) globalStatus.textContent = `Memindai ${slot.code}…`;
+    const startedAt = performance.now();
+    try {
       const form = new FormData();
-      // Scan simpan-log memotret beberapa frame berurutan: bila satu frame gagal
-      // dibaca (silau/kabur), voting antar-frame pada sesi yang sama tetap bisa
-      // menyelamatkan hasil — "capture ulang" sebelum menyerah.
       const shots = persist ? 3 : 1;
       for (let i = 0; i < shots; i += 1) {
         if (i) await new Promise((resolve) => setTimeout(resolve, 150));
-        form.append('images', await snapBlob(), `camera${i + 1}.jpg`);
+        form.append('images', await snapSlotBlob(slot), `${slot.code}_${i + 1}.jpg`);
       }
       const params = new URLSearchParams({
         persist: persist ? '1' : '0',
         plate: plateEnabled ? '1' : '0',
         sticker: persist && stickerEnabled ? '1' : '0',
         fast: persist ? '0' : '1',
-        direction: $('#cam-direction') ? $('#cam-direction').value : 'IN',
+        direction: slot.direction,
+        device_id: String(slot.deviceId),
+        camera_code: slot.code,
+        cctv_role: slot.role,
       });
       const res = await fetch(`/api/evaluate?${params.toString()}`, {
         method: 'POST',
@@ -344,120 +374,286 @@ if (camVideo) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal memindai');
       resultBox.innerHTML = renderResult(data);
-      drawDetections(data);
+      drawSlotDetections(slot, data);
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       resultBox.insertAdjacentHTML(
         'afterbegin',
-        `<p class="muted small">Waktu baca: ${elapsed} dtk${persist ? ' (3 frame, jalur penuh)' : ' (jalur cepat)'}</p>`
+        `<p class="muted small">Sumber: <code>${esc(slot.code)}</code> (${esc(slot.direction)} / ${esc(slot.role)}) · Waktu baca: ${elapsed} dtk${persist ? ' (3 frame, jalur penuh)' : ' (jalur cepat)'}</p>`
       );
-      statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${data.plate_confidence.toFixed(2)}) — ${data.decision_label} · ${elapsed} dtk`;
+      slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${data.plate_confidence.toFixed(2)}) — ${data.decision_label} · ${elapsed} dtk`;
+      if (globalStatus) globalStatus.textContent = `Terakhir: ${slot.code} → ${data.plate_text || '—'} (${elapsed} dtk)`;
     } catch (err) {
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
-      statusEl.textContent = `Gagal: ${err.message} (${elapsed} dtk)`;
+      slot.statusEl.textContent = `Gagal: ${err.message} (${elapsed} dtk)`;
     } finally {
-      busy = false;
+      globalBusy = false;
       lastScanMs = performance.now() - startedAt;
-      if ($('#cam-auto').checked && stream) scheduleNext();
+      if ($('#cam-auto')?.checked) scheduleRoundRobin();
     }
   }
 
-  // Pemilih kamera: laptop sering punya webcam bawaan + webcam eksternal
-  // (mis. Logitech C920 untuk demo) — tanpa pilihan ini browser bisa memakai
-  // kamera yang salah. Label perangkat baru muncul setelah izin kamera diberikan.
-  const camDevice = $('#cam-device');
-  async function fillCamDevices() {
+  async function fillAllSlotWebcams() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    const cams = (await navigator.mediaDevices.enumerateDevices())
-      .filter((device) => device.kind === 'videoinput');
-    const picked = camDevice.value;
-    camDevice.textContent = '';
-    const auto = document.createElement('option');
-    auto.value = '';
-    auto.textContent = 'Otomatis';
-    camDevice.append(auto);
-    cams.forEach((cam, index) => {
-      const option = document.createElement('option');
-      option.value = cam.deviceId;
-      option.textContent = cam.label || `Kamera ${index + 1}`;
-      camDevice.append(option);
-    });
-    camDevice.value = picked;
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    for (const slot of slots.values()) {
+      if (!slot.deviceSelect) continue;
+      const picked = slot.deviceSelect.value || slot.savedWebcamId || '';
+      slot.deviceSelect.textContent = '';
+      const autoOpt = document.createElement('option');
+      autoOpt.value = '';
+      autoOpt.textContent = 'Otomatis';
+      slot.deviceSelect.append(autoOpt);
+      cams.forEach((cam, idx) => {
+        const opt = document.createElement('option');
+        opt.value = cam.deviceId;
+        opt.textContent = cam.label || `Kamera ${idx + 1}`;
+        slot.deviceSelect.append(opt);
+      });
+      slot.deviceSelect.value = picked;
+    }
   }
-  fillCamDevices();
 
-  $('#cam-start').addEventListener('click', async () => {
+  async function startSlot(slot) {
+    if (!slot.active || slot.source !== 'webcam') return;
     try {
-      const deviceId = camDevice.value;
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: deviceId
-          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 } }
-          : { facingMode: 'environment', width: { ideal: 1280 } },
+      const devId = slot.deviceSelect?.value || slot.savedWebcamId || '';
+      slot.stream = await navigator.mediaDevices.getUserMedia({
+        video: devId ? { deviceId: { exact: devId }, width: { ideal: 1280 } } : { facingMode: 'environment', width: { ideal: 1280 } },
         audio: false,
       });
-      camVideo.srcObject = stream;
-      statusEl.textContent = 'Kamera aktif.';
-      fillCamDevices();
-      if ($('#cam-auto').checked) scheduleNext(true);
+      slot.video.srcObject = slot.stream;
+      slot.statusEl.textContent = 'Webcam aktif.';
+      if (slot.statusBadge) {
+        slot.statusBadge.textContent = 'ONLINE';
+        slot.statusBadge.className = 'badge cam-ONLINE slot-status-badge';
+      }
+      fillAllSlotWebcams();
     } catch (err) {
-      statusEl.textContent = `Kamera gagal: ${err.message}`;
+      slot.statusEl.textContent = `Kamera gagal: ${err.message}`;
     }
-  });
-
-  $('#cam-stop').addEventListener('click', () => {
-    if (stream) stream.getTracks().forEach((track) => track.stop());
-    stream = null;
-    camVideo.srcObject = null;
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-    $('#cam-auto').checked = false;
-    const ctx = overlay.getContext('2d');
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
-    statusEl.textContent = 'Kamera dimatikan.';
-  });
-
-  $('#cam-scan').addEventListener('click', () => scan(true));
-  function updateToggle(button, enabled, label) {
-    button.setAttribute('aria-pressed', String(enabled));
-    button.textContent = `${label}: ${enabled ? 'Aktif' : 'Nonaktif'}`;
   }
-  $('#cam-plate-toggle').addEventListener('click', (event) => {
-    plateEnabled = !plateEnabled;
-    updateToggle(event.currentTarget, plateEnabled, 'Plat');
-    statusEl.textContent = plateEnabled
-      ? 'Deteksi plat aktif.'
-      : 'Deteksi plat nonaktif — nomor plat tidak akan dibaca.';
-  });
-  $('#cam-sticker-toggle').addEventListener('click', (event) => {
-    stickerEnabled = !stickerEnabled;
-    updateToggle(event.currentTarget, stickerEnabled, 'Stiker');
-    statusEl.textContent = stickerEnabled
-      ? 'Deteksi stiker aktif.'
-      : 'Deteksi stiker nonaktif — stiker tidak akan dibaca.';
-  });
-  $('#cam-auto').addEventListener('change', (event) => {
-    if (event.target.checked) {
-      statusEl.textContent = 'Auto scan cepat aktif (preview plat, tanpa simpan log).';
-      scheduleNext(true);
-    } else if (timer) {
-      clearTimeout(timer);
-      timer = null;
-      statusEl.textContent = 'Auto scan berhenti.';
-    }
-  });
 
-  function scheduleNext(immediate = false) {
-    if (timer) clearTimeout(timer);
-    const interval = Number($('#cam-interval').value) || 1000;
-    // Jeda dikurangi durasi proses terakhir agar siklus nyata ≈ interval
-    // (tanpa ini, siklus = interval + durasi proses dan terasa "tidak cepat").
-    const ms = immediate ? 0 : Math.max(250, interval - (lastScanMs || 0));
-    timer = setTimeout(() => {
-      timer = null;
-      scan(false);
+  function stopSlot(slot) {
+    if (slot.stream) slot.stream.getTracks().forEach((t) => t.stop());
+    slot.stream = null;
+    if (slot.video) slot.video.srcObject = null;
+    if (slot.overlay) {
+      const ctx = slot.overlay.getContext('2d');
+      ctx.clearRect(0, 0, slot.overlay.width, slot.overlay.height);
+    }
+    if (slot.source === 'webcam') {
+      slot.statusEl.textContent = 'Kamera dimatikan.';
+      if (slot.statusBadge) {
+        slot.statusBadge.textContent = 'READY';
+        slot.statusBadge.className = 'badge cam-READY slot-status-badge';
+      }
+    }
+  }
+
+  function readySlots() {
+    return Array.from(slots.values()).filter(
+      (s) => s.active && (s.source === 'rtsp' || (s.source === 'webcam' && s.stream && s.video.videoWidth))
+    );
+  }
+
+  function scheduleRoundRobin(immediate = false) {
+    if (autoTimer) clearTimeout(autoTimer);
+    const interval = Number($('#cam-interval')?.value) || 1500;
+    const ms = immediate ? 0 : Math.max(300, interval - (lastScanMs || 0));
+    autoTimer = setTimeout(() => {
+      autoTimer = null;
+      const list = readySlots();
+      if (!list.length) {
+        if ($('#cam-auto')?.checked) scheduleRoundRobin(false);
+        return;
+      }
+      const target = list[rrIndex % list.length];
+      rrIndex = (rrIndex + 1) % list.length;
+      scanSlot(target, false);
     }, ms);
   }
+
+  slotEls.forEach((el) => {
+    const slot = {
+      el,
+      deviceId: Number(el.dataset.deviceId),
+      code: el.dataset.cameraCode || '',
+      direction: el.dataset.direction || 'IN',
+      role: el.dataset.role || 'approach',
+      source: el.dataset.source || 'webcam',
+      active: el.dataset.active === '1',
+      roi: parseRoiAttr(el.dataset.roi),
+      savedWebcamId: el.dataset.webcamId || '',
+      video: el.querySelector('.slot-video'),
+      rtspImg: el.querySelector('.slot-rtsp-img'),
+      overlay: el.querySelector('.slot-overlay'),
+      canvas: el.querySelector('.slot-canvas'),
+      deviceSelect: el.querySelector('.slot-device'),
+      statusEl: el.querySelector('.slot-status'),
+      statusBadge: el.querySelector('.slot-status-badge'),
+      stream: null,
+    };
+    slots.set(slot.code, slot);
+    el.querySelector('.slot-start')?.addEventListener('click', () => startSlot(slot));
+    el.querySelector('.slot-stop')?.addEventListener('click', () => stopSlot(slot));
+    el.querySelector('.slot-scan')?.addEventListener('click', () => scanSlot(slot, true));
+  });
+
+  fillAllSlotWebcams();
+
+  $('#cam-start-all')?.addEventListener('click', async () => {
+    for (const slot of slots.values()) {
+      if (slot.active && slot.source === 'webcam') await startSlot(slot);
+    }
+  });
+  $('#cam-stop-all')?.addEventListener('click', () => {
+    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    if ($('#cam-auto')) $('#cam-auto').checked = false;
+    for (const slot of slots.values()) stopSlot(slot);
+    if (globalStatus) globalStatus.textContent = 'Semua webcam dimatikan.';
+  });
+  $('#cam-plate-toggle')?.addEventListener('click', (ev) => {
+    plateEnabled = !plateEnabled;
+    updateToggle(ev.currentTarget, plateEnabled, 'Plat');
+  });
+  $('#cam-sticker-toggle')?.addEventListener('click', (ev) => {
+    stickerEnabled = !stickerEnabled;
+    updateToggle(ev.currentTarget, stickerEnabled, 'Stiker');
+  });
+  $('#cam-auto')?.addEventListener('change', (ev) => {
+    if (ev.target.checked) {
+      if (globalStatus) globalStatus.textContent = 'Auto scan round-robin aktif (4 slot).';
+      scheduleRoundRobin(true);
+    } else if (autoTimer) {
+      clearTimeout(autoTimer);
+      autoTimer = null;
+      if (globalStatus) globalStatus.textContent = 'Auto scan berhenti.';
+    }
+  });
+}
+
+/* --- Halaman Pengaturan Kamera 4CH (/cameras/settings, khusus admin) --- */
+const camSettingsList = $('#cam-settings-list');
+if (camSettingsList) {
+  function drawRoiPreview(card) {
+    const canvas = card.querySelector('.roi-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const x1 = Math.max(0, Math.min(0.95, Number(card.querySelector('.cs-roi-x1')?.value) || 0));
+    const y1 = Math.max(0, Math.min(0.95, Number(card.querySelector('.cs-roi-y1')?.value) || 0));
+    const x2 = Math.max(x1 + 0.05, Math.min(1, Number(card.querySelector('.cs-roi-x2')?.value) || 1));
+    const y2 = Math.max(y1 + 0.05, Math.min(1, Number(card.querySelector('.cs-roi-y2')?.value) || 1));
+
+    ctx.fillStyle = 'rgba(0, 229, 255, 0.14)';
+    ctx.fillRect(x1 * w, y1 * h, (x2 - x1) * w, (y2 - y1) * h);
+    ctx.strokeStyle = '#00e5ff';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.strokeRect(x1 * w, y1 * h, (x2 - x1) * w, (y2 - y1) * h);
+    ctx.setLineDash([]);
+    ctx.font = '12px sans-serif';
+    ctx.fillStyle = '#00e5ff';
+    ctx.fillText(`ROI [${x1.toFixed(2)}, ${y1.toFixed(2)}, ${x2.toFixed(2)}, ${y2.toFixed(2)}]`, 8, 18);
+  }
+
+  async function populateSettingsWebcams() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+      camSettingsList.querySelectorAll('.cs-webcam').forEach((sel) => {
+        const saved = sel.dataset.selected || '';
+        sel.textContent = '';
+        const autoOpt = document.createElement('option');
+        autoOpt.value = '';
+        autoOpt.textContent = 'Otomatis';
+        sel.append(autoOpt);
+        cams.forEach((cam, idx) => {
+          const opt = document.createElement('option');
+          opt.value = cam.deviceId;
+          opt.textContent = cam.label || `Kamera ${idx + 1}`;
+          sel.append(opt);
+        });
+        sel.value = saved;
+      });
+    } catch { /* izin kamera belum diberikan */ }
+  }
+  populateSettingsWebcams();
+
+  $('#g-cam-save')?.addEventListener('click', async () => {
+    const msg = $('#g-cam-msg');
+    msg.textContent = 'Menyimpan pengaturan global…';
+    const { ok, data } = await postJSON('/api/cameras/global', {
+      motion_gate_enabled: Boolean($('#g-motion-gate')?.checked),
+      cross_lane_assist_enabled: Boolean($('#g-cross-assist')?.checked),
+      cross_dir_cooldown_seconds: Number($('#g-cross-cooldown')?.value) || 15,
+    });
+    msg.textContent = ok ? 'Pengaturan global 4CH tersimpan & worker di-reload.' : (data.error || 'Gagal menyimpan.');
+  });
+
+  camSettingsList.querySelectorAll('.cam-setting-card').forEach((card) => {
+    const deviceId = Number(card.dataset.deviceId);
+    const sourceSel = card.querySelector('.cs-source');
+    const rtspBox = card.querySelector('.cs-rtsp-box');
+    const webcamBox = card.querySelector('.cs-webcam-box');
+    const msgEl = card.querySelector('.cs-msg');
+    const previewImg = card.querySelector('.roi-preview-img');
+
+    drawRoiPreview(card);
+    card.querySelectorAll('.cs-roi-x1, .cs-roi-y1, .cs-roi-x2, .cs-roi-y2').forEach((inp) => {
+      inp.addEventListener('input', () => drawRoiPreview(card));
+    });
+
+    sourceSel?.addEventListener('change', () => {
+      const mode = sourceSel.value;
+      rtspBox?.classList.toggle('is-hidden', mode !== 'rtsp');
+      webcamBox?.classList.toggle('is-hidden', mode !== 'webcam');
+    });
+
+    card.querySelector('.cs-test')?.addEventListener('click', async () => {
+      msgEl.textContent = 'Menguji koneksi stream kamera…';
+      const { ok, data } = await postJSON(`/api/cameras/${deviceId}/test`, {
+        rtsp_url: card.querySelector('.cs-rtsp')?.value || '',
+      });
+      msgEl.textContent = data.message || data.error || '';
+      if (ok && data.image_data_url && previewImg) {
+        previewImg.src = data.image_data_url;
+        previewImg.classList.remove('is-hidden');
+        drawRoiPreview(card);
+      }
+    });
+
+    card.querySelector('.cs-save')?.addEventListener('click', async () => {
+      msgEl.textContent = 'Menyimpan konfigurasi & hot-reload…';
+      const payload = {
+        name: card.querySelector('.cs-name')?.value || '',
+        is_active: Boolean(card.querySelector('.cs-active')?.checked),
+        source_type: sourceSel?.value || 'webcam',
+        direction: card.querySelector('.cs-direction')?.value || 'IN',
+        lane_id: card.querySelector('.cs-lane')?.value || 'LANE_IN',
+        cctv_role: card.querySelector('.cs-role')?.value || 'approach',
+        priority: Number(card.querySelector('.cs-priority')?.value) || 2,
+        rtsp_url: card.querySelector('.cs-rtsp')?.value || '',
+        sub_rtsp_url: card.querySelector('.cs-sub-rtsp')?.value || '',
+        webcam_device_id: card.querySelector('.cs-webcam')?.value || '',
+        assist_source_code: card.querySelector('.cs-assist')?.value || '',
+        roi: [
+          Number(card.querySelector('.cs-roi-x1')?.value) || 0,
+          Number(card.querySelector('.cs-roi-y1')?.value) || 0,
+          Number(card.querySelector('.cs-roi-x2')?.value) || 1,
+          Number(card.querySelector('.cs-roi-y2')?.value) || 1,
+        ],
+      };
+      const { ok, data } = await postJSON(`/api/cameras/${deviceId}/config`, payload);
+      msgEl.textContent = ok
+        ? 'Konfigurasi tersimpan & worker berhasil di-hot-reload.'
+        : (data.error || 'Gagal menyimpan konfigurasi kamera.');
+      if (ok) setTimeout(() => window.location.reload(), 650);
+    });
+  });
 }
 
 /* --- Ganti model deteksi aktif (halaman /training) --- */
@@ -485,7 +681,7 @@ if (document.querySelector('meta[name="sgs-poll"]')) {
   const refreshPanels = async () => {
     const res = await fetch('/');
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
-    for (const sel of ['#kpi-strip', '#pending-list', '#stats-table', '#log-table-body']) {
+    for (const sel of ['#kpi-strip', '#cam-health-strip', '#pending-list', '#stats-table', '#log-table-body']) {
       const fresh = doc.querySelector(sel);
       const current = document.querySelector(sel);
       if (fresh && current) current.replaceChildren(...fresh.childNodes);

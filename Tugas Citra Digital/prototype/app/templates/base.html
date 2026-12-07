@@ -31,6 +31,7 @@
         <a href="{{ url_for('bookings_page') }}" {% if ep == 'bookings_page' %}aria-current="page"{% endif %}>Jadwal / Izin</a>
       {% endif %}
       {% if role == 'admin' %}
+        <a href="{{ url_for('camera_settings_page') }}" {% if ep == 'camera_settings_page' %}aria-current="page"{% endif %}>Pengaturan Kamera</a>
         <a href="{{ url_for('training_page') }}" {% if ep == 'training_page' %}aria-current="page"{% endif %}>Training</a>
       {% endif %}
       <a href="{{ url_for('logs_page') }}" {% if ep in ('logs_page', 'log_detail') %}aria-current="page"{% endif %}>{{ 'Log Bea Cukai' if role == 'beacukai' else 'Log Audit' }}</a>

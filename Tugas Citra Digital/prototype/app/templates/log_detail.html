@@ -9,10 +9,12 @@
       <span class="badge {{ alerts[log.decision] }}">{{ labels[log.decision] }}</span>
       <span class="badge dir-{{ log.direction }}">{{ 'MASUK (IN)' if log.direction == 'IN' else 'KELUAR (OUT)' }}</span>
       <span class="badge cat-{{ log.visit_category }}">{{ visit_category_labels.get(log.visit_category, log.visit_category) }}</span>
+      {% if log.assist_used %}<span class="badge ASSIST">Cross-Lane Assist</span>{% endif %}
     </p>
     <table class="kv">
       <tr><td>Session</td><td><code>{{ log.session_id }}</code></td></tr>
       <tr><td>Waktu</td><td>{{ log.created_at }}</td></tr>
+      <tr><td>Jalur / Kamera</td><td><code>{{ log.lane_id or ('LANE_OUT' if log.direction == 'OUT' else 'LANE_IN') }}</code>{% if primary_device %} · {{ primary_device.name }} (<code>{{ primary_device.code }}</code>){% endif %}</td></tr>
       <tr><td>Plat terbaca</td><td><code>{{ log.plate_text or '—' }}</code></td></tr>
       <tr><td>Stiker</td><td><code>{{ log.sticker_code or '—' }}</code></td></tr>
       <tr><td>Skor fusi</td><td>{{ '%.2f'|format(log.fused_score) }}</td></tr>
@@ -173,7 +175,10 @@
       {% for e in events %}
       <tr>
         <td>{{ e.id }}</td>
-        <td>{{ e.cctv_role or e.source }}</td>
+        <td>
+          {{ e.camera_code or e.cctv_role or e.source }}
+          {% if e.is_assist %}<span class="badge ASSIST">ASSIST</span>{% endif %}
+        </td>
         <td><code>{{ e.plate_text or '—' }}</code></td>
         <td>{{ '%.2f'|format(e.plate_confidence) }}</td>
         <td><code>{{ e.sticker_code or '—' }}</code></td>

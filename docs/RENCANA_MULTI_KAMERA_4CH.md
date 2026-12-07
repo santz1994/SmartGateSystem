@@ -1,7 +1,7 @@
 # Laporan Audit & Rencana Arsitektur Multi-Kamera 4 Channel (4CH) — Smart Gate System
 
 **Tanggal:** 7 Desember 2026  
-**Status:** Fase Audit, Perencanaan & Dokumentasi *(Belum mengubah kode inti `.py`, `.js`, `.html`, `.css`)*  
+**Status:** **SELESAI DIIMPLEMENTASIKAN (Fase 1–4)** — `tests/test_pipeline.py` (**197 pemeriksaan lulus**)  
 **Target Topologi:** 4 Kamera (`2 IN`: Approach + Gate, `2 OUT`: Approach + Gate) dengan opsi *Controlled Cross-Lane Assist*  
 **Sumber Video:** Hybrid — **IP Camera RTSP** (produksi) + **USB Webcam / Browser WebRTC** (demo/prototipe)  
 **Target Hardware:** PC/Laptop **CPU-only** (4–8 Core, RAM 8–16 GB, ONNX Runtime + PaddleOCR)
@@ -198,21 +198,33 @@ Migrasi idempoten di `app/db.py` (SQLite prototipe) dan sinkronisasi dengan `doc
    - Perluas `POST /api/evaluate` agar menerima `camera_code` / `device_id` dan `cctv_role` (selain `direction`).
    - Perluas `POST /api/simulate` agar mendukung mode simulasi 2 kamera (`IN`/`OUT`) maupun 4 kamera (*dual-lane* + uji *cross-lane assist*).
 
-### Fase 3 — Penyesuaian UI `camera.html`, `dashboard.html` & `app.js`
-1. **Halaman `/camera` (`camera.html` & `app.js`) — Grid Multi-Kamera 2×2 (4 Slot)**:
+### Fase 3 — Penyesuaian UI `/cameras/settings`, `camera.html`, `dashboard.html` & `app.js`
+1. **Halaman Pengaturan Kamera 4CH (`/cameras/settings`, Khusus Role `admin`)**:
+   - **Manajemen 1–4 Slot Fleksibel**: Setiap slot (`cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate`) dapat diaktifkan atau dinonaktifkan secara independen tanpa memicu error bila kamera di lapangan belum terpasang lengkap (mis. baru 1–2 kamera).
+   - **Pemilihan Sumber Hybrid per Slot**: Admin dapat memilih `source_type` per slot antara **IP Camera RTSP** (`rtsp_url` main-stream + `sub_rtsp_url` opsional) atau **USB Webcam WebRTC** (`webcam_device_id` dari enumerasi perangkat browser).
+   - **Pengaturan Arah, Jalur, Peran & Prioritas**: Input terstruktur untuk `direction` (`IN`/`OUT`), `lane_id` (`LANE_IN`/`LANE_OUT`), `cctv_role` (`approach`/`gate`), dan `priority` (`1`=Tinggi/Gate, `2`=Normal/Approach).
+   - **Kalibrasi ROI Visual Interaktif (`roi_json`: `[x1, y1, x2, y2]`)**: Kanvas interaktif di atas snapshot preview tiap kamera (slider/input koordinat ternormalisasi + kotak ROI *live* pada `<canvas>`) agar admin dapat mengkalibrasi zona baca plat tiap kamera secara visual.
+   - **Kontrol *Motion Gate* & *Cross-Lane Assist***: Toggle global/per-sistem untuk `motion_gate_enabled`, `cross_lane_assist_enabled`, `cross_dir_cooldown_seconds` (default `15` detik), serta pemilih `assist_source_code` per kamera.
+   - **Tombol *Test Stream* & *Hot-Reload***: Tombol **Uji Koneksi (Test Stream)** memanggil `POST /api/cameras/<id>/test` untuk memverifikasi stream RTSP dan menampilkan 1 frame uji (JPEG) sebelum disimpan. Saat konfigurasi disimpan (`POST /api/cameras/<id>/config`), perubahan ditulis ke `gate_devices` & `system_settings` lalu *camera worker* langsung di-*hot-reload* tanpa restart server.
+   - **Keamanan & Kepatuhan CSP**:
+     - Dilindungi `@auth.login_required` dan `@auth.admin_required` (role `satpam`, `hrga`, `beacukai` ditolak **`HTTP 403`**).
+     - Seluruh aksi mutasi wajib menyertakan token **CSRF** (`X-CSRF-Token` / field `csrf`).
+     - ***Credential Masking***: Kredensial di URL RTSP (`rtsp://user:pass@host/...`) disamarkan (`rtsp://user:****@host/...`) saat dikirim kembali ke UI/API; saat admin menyimpan tanpa mengubah password tersamar, password asli di DB tetap dipertahankan.
+     - Mematuhi CSP ketat (`style-src 'self'`, tanpa inline `style="..."` maupun `<script>` inline).
+2. **Halaman `/camera` (`camera.html` & `app.js`) — Grid Multi-Kamera 2×2 (4 Slot)**:
    - Ubah tampilan tunggal menjadi **Grid 2×2 responsif**:
      - Baris atas (Jalur Masuk `IN`): Slot 1 (`CAM 1 — IN Approach`) & Slot 2 (`CAM 2 — IN Gate`).
      - Baris bawah (Jalur Keluar `OUT`): Slot 3 (`CAM 3 — OUT Approach`) & Slot 4 (`CAM 4 — OUT Gate`).
    - Setiap slot memiliki:
-     - Badge arah (`IN` / `OUT`), peran (`Approach` / `Gate`), status (`ONLINE` / `OFFLINE` / `IDLE`), dan indikator sumber (`RTSP` vs `Webcam`).
+     - Badge arah (`IN` / `OUT`), peran (`Approach` / `Gate`), status (`ONLINE` / `OFFLINE` / `IDLE` / `NONAKTIF`), dan indikator sumber (`RTSP` vs `Webcam`).
      - Pemilih sumber per slot: pada mode **Webcam**, masing-masing slot bisa memilih `deviceId` berbeda dari `enumerateDevices()`; pada mode **RTSP**, menampilkan feed `<img>` MJPEG / polling snapshot dari server.
      - Canvas overlay ROI & bounding box independen per slot.
      - Tombol kontrol global (**Aktifkan Semua**, **Matikan Semua**, **Auto Scan Multi-Slot Terjadwal/Round-Robin**) serta tombol aksi per slot (**Scan & Simpan Log**).
-   - Pada mode **Browser WebRTC Auto Scan** (4 USB webcam): `app.js` menggunakan **penjadwalan bergilir (*round-robin*)** dengan antrean tunggal di klien atau memprioritaskan slot yang mendeteksi perubahan piksel (*client-side motion check* ringan di canvas), bukan menembak 4 request `/api/evaluate` serentak!
-2. **Halaman Dashboard (`dashboard.html`)**:
+   - Pada mode **Browser WebRTC Auto Scan** (4 USB webcam): `app.js` menggunakan **penjadwalan bergilir (*round-robin*)** dengan antrean tunggal di klien, bukan menembak 4 request `/api/evaluate` serentak.
+3. **Halaman Dashboard (`dashboard.html`) & Detail Log (`log_detail.html`)**:
    - Tambahkan **Camera Health Strip (4 Kartu Ringkas)**: status 4 kamera (`IN Approach`, `IN Gate`, `OUT Approach`, `OUT Gate`) yang diperbarui otomatis lewat `/api/alerts`.
    - Perbarui panel simulasi menjadi **Simulasi Multi-Kamera (2CH / 4CH — IN & OUT)** lengkap dengan opsi uji *Cross-Lane Assist*.
-   - Tambahkan kolom/badge sumber kamera (`camera_code` + penanda `Assist` bila dipakai) pada tampilan detail log (`log_detail.html`).
+   - Tambahkan informasi sumber kamera (`camera_code`, `lane_id`, dan badge `Cross-Lane Assist` bila `assist_used=1`) pada tampilan detail log (`log_detail.html`).
 
 ### Fase 4 — Pengujian & Validasi Kriteria Terima (Acceptance Criteria)
 1. **Unit & Integration Test (`tests/test_pipeline.py`)**:

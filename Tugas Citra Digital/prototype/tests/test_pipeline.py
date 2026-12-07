@@ -947,6 +947,208 @@ def test_integrated_logs_rbac_and_export() -> None:
             _db._settings_cache.clear()
 
 
+def test_multi_camera_4ch_and_settings() -> None:
+    print("multi-kamera 4CH, pengaturan UI, priority queue, motion gate & cross-lane assist")
+    import sqlite3
+    import tempfile
+    import numpy as np
+    from app import camera_manager, config, db, fusion, service, simulate, web
+
+    # 1. Masking & preservasi kredensial RTSP
+    raw_rtsp = "rtsp://admin:Rahasia123@192.168.10.11:554/stream1"
+    masked = db.mask_rtsp_url(raw_rtsp)
+    check("password RTSP disamarkan", "Rahasia123" not in masked and db.RTSP_PASSWORD_MASK in masked)
+    preserved = db.preserve_masked_rtsp(masked, raw_rtsp)
+    check("password RTSP asli dipertahankan bila UI kirim masker", preserved == raw_rtsp)
+
+    # 2. Validasi skema URL stream
+    check("URL rtsp:// valid diterima", camera_manager.validate_stream_url(raw_rtsp)[0])
+    check("URL file:// ditolak", not camera_manager.validate_stream_url("file:///etc/passwd")[0])
+
+    # 3. Latest-Frame-Only Priority Queue (GATE > APPROACH > ASSIST + TTL)
+    q = service.LatestFramePriorityQueue(ttl_seconds=1.5)
+    q.put("cam_in_approach", "frame_old", role="approach", now=10.0)
+    q.put("cam_in_approach", "frame_new", role="approach", now=10.2)
+    q.put("cam_in_gate", "gate_frame", role="gate", now=10.1)
+    q.put("cam_out_gate", "stale_frame", role="gate", now=8.0)
+    check("latest-frame-only menimpa frame lama dari kamera sama", q.size() == 3)
+    first = q.pop_next(now=10.5)
+    check("prioritas GATE diambil lebih dulu", first is not None and first.camera_code == "cam_in_gate")
+    second = q.pop_next(now=10.5)
+    check(
+        "frame terbaru APPROACH diambil & frame stale (>1.5s) dibuang",
+        second is not None and second.camera_code == "cam_in_approach" and second.payload == "frame_new",
+    )
+    check("antrean kosong setelah frame stale dibuang", q.pop_next(now=10.5) is None)
+
+    # 4. Motion gate
+    blank = np.zeros((360, 640, 3), dtype=np.uint8)
+    moved, prev = camera_manager.detect_motion(None, blank, (0.0, 0.0, 1.0, 1.0))
+    check("frame pertama motion gate selalu True", moved)
+    moved2, prev2 = camera_manager.detect_motion(prev, blank, (0.0, 0.0, 1.0, 1.0))
+    check("frame statis identik tidak memicu motion gate", not moved2)
+    changed = blank.copy()
+    changed[100:260, 150:490] = 220
+    moved3, _ = camera_manager.detect_motion(prev2, changed, (0.0, 0.0, 1.0, 1.0))
+    check("perubahan signifikan memicu motion gate", moved3)
+
+    # 5. Bobot voting assist (0.75) tidak mengalahkan bukti gate (2.0)
+    winner, _ = fusion.vote_plate(
+        [("B 1234 XYZ", 0.90, "gate"), ("D 5678 ABC", 0.95, "assist"), ("D 5678 ABC", 0.95, "assist")]
+    )
+    check("bobot gate (2.0) mengalahkan 2 suara assist (2x0.75=1.5)", winner == "B1234XYZ")
+
+    # 6. Cross-direction cooldown
+    service._recent_log_plates.clear()
+    check(
+        "log IN pertama diterima",
+        not service._plate_log_duplicate("B7777TST", direction="IN", cross_dir_cooldown=15.0),
+    )
+    check(
+        "log OUT dalam 15s ditahan cross-direction cooldown",
+        service._plate_log_duplicate("B7777TST", direction="OUT", cross_dir_cooldown=15.0),
+    )
+    service._recent_log_plates.clear()
+
+    # 7. Migrasi DB lama (2 CCTV IN) -> 4 slot kamera + RBAC /cameras/settings & /api/cameras* + Cross-Lane Assist
+    old_db = config.DB_PATH
+    old_snap = config.SNAPSHOT_DIR
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            config.DB_PATH = Path(tmp) / "test_4ch.db"
+            config.SNAPSHOT_DIR = Path(tmp) / "snaps"
+            db._settings_cache.clear()
+
+            conn = sqlite3.connect(config.DB_PATH)
+            conn.executescript(
+                """
+                CREATE TABLE gate_devices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+                    cctv_role TEXT NOT NULL CHECK (cctv_role IN ('approach', 'gate')),
+                    rtsp_url TEXT,
+                    is_active INTEGER NOT NULL DEFAULT 1
+                );
+                INSERT INTO gate_devices (name, direction, cctv_role, rtsp_url) VALUES
+                  ('CCTV 1 - Zona Pendekatan', 'in', 'approach', 'rtsp://192.168.1.11:554/stream1'),
+                  ('CCTV 2 - Zona Gate', 'in', 'gate', 'rtsp://192.168.1.12:554/stream1');
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            db.init_db()
+            devs = [db.serialize_device(r, mask_credentials=True) for r in db.list_devices()]
+            codes = [d["code"] for d in devs]
+            check("migrasi DB lama menghasilkan 4 slot kamera", len(devs) == 4, f"(aktual: {len(devs)})")
+            check(
+                "kode 4 slot kamera lengkap",
+                set(codes) == {"cam_in_approach", "cam_in_gate", "cam_out_approach", "cam_out_gate"},
+                f"({codes})",
+            )
+
+            # Uji Controlled Cross-Lane Assist fail-safe: frame primer kosong, assist jelas
+            dark = np.zeros((360, 640, 3), dtype=np.uint8)
+            assist = simulate.assist_frame("B 1234 XYZ", None)
+            res_assist = service.evaluate(
+                [("cam_in_gate_1", dark, "gate")],
+                source="cctv",
+                persist=True,
+                direction="IN",
+                camera_code="cam_in_gate",
+                assist_frames=[assist],
+            )
+            check("Cross-Lane Assist aktif saat frame primer OCR_FAILED", res_assist.assist_used)
+            check("fail-safe: assist-only tidak pernah AUTO_OPEN", res_assist.decision != fusion.AUTO_OPEN)
+
+            # Uji API & RBAC /cameras/settings & /api/cameras*
+            app = web.create_app()
+            client = app.test_client()
+
+            def _login(u: str, p: str) -> str:
+                client.post("/login", data={"username": u, "password": p})
+                client.get("/")
+                with client.session_transaction() as sess:
+                    return str(sess.get("csrf", ""))
+
+            # Satpam ditolak 403 di /cameras/settings & mutasi /api/cameras/*
+            csrf_s = _login("satpam1", config.SATPAM_PASSWORD)
+            check("satpam ditolak 403 di /cameras/settings", client.get("/cameras/settings").status_code == 403)
+            check(
+                "satpam ditolak 403 di POST /api/cameras/global",
+                client.post(
+                    "/api/cameras/global", json={"motion_gate_enabled": True}, headers={"X-CSRF-Token": csrf_s}
+                ).status_code
+                == 403,
+            )
+            check(
+                "satpam ditolak 403 di POST /api/cameras/<id>/config",
+                client.post(
+                    f"/api/cameras/{devs[0]['id']}/config",
+                    json={"is_active": False},
+                    headers={"X-CSRF-Token": csrf_s},
+                ).status_code
+                == 403,
+            )
+            r_cam = client.get("/camera")
+            check(
+                "/camera 200 & bebas inline style (CSP-safe)",
+                r_cam.status_code == 200 and 'style="' not in r_cam.get_data(as_text=True),
+            )
+            client.post("/logout", data={"csrf": csrf_s})
+
+            # Admin penuh: GET /cameras/settings, update config + password masking, nonaktifkan 1 slot
+            csrf_a = _login("admin", config.ADMIN_PASSWORD)
+            r_set = client.get("/cameras/settings")
+            check(
+                "/cameras/settings 200 & bebas inline style (CSP-safe)",
+                r_set.status_code == 200 and 'style="' not in r_set.get_data(as_text=True),
+            )
+            r_cfg = client.post(
+                f"/api/cameras/{devs[0]['id']}/config",
+                json={
+                    "name": "CCTV 1 - Masuk Uji",
+                    "source_type": "rtsp",
+                    "rtsp_url": raw_rtsp,
+                    "direction": "IN",
+                    "lane_id": "LANE_IN",
+                    "cctv_role": "approach",
+                    "priority": 2,
+                    "roi": [0.1, 0.3, 0.9, 0.95],
+                    "is_active": False,
+                },
+                headers={"X-CSRF-Token": csrf_a},
+            )
+            check("admin berhasil simpan konfigurasi kamera + nonaktifkan slot", r_cfg.status_code == 200)
+            cfg_json = r_cfg.get_json()
+            check(
+                "response API /api/cameras/<id>/config menyamarkan password RTSP",
+                "Rahasia123" not in cfg_json["camera"]["rtsp_url"]
+                and db.RTSP_PASSWORD_MASK in cfg_json["camera"]["rtsp_url"],
+            )
+            r_list = client.get("/api/cameras")
+            check(
+                "GET /api/cameras mengembalikan 4 slot",
+                r_list.status_code == 200 and len(r_list.get_json()["cameras"]) == 4,
+            )
+            r_glob = client.post(
+                "/api/cameras/global",
+                json={"motion_gate_enabled": True, "cross_lane_assist_enabled": True, "cross_dir_cooldown_seconds": 20},
+                headers={"X-CSRF-Token": csrf_a},
+            )
+            check(
+                "POST /api/cameras/global menyimpan pengaturan global 4CH",
+                r_glob.status_code == 200 and r_glob.get_json()["global"]["cross_dir_cooldown_seconds"] == 20.0,
+            )
+            camera_manager.manager.stop_all()
+    finally:
+        config.DB_PATH = old_db
+        config.SNAPSHOT_DIR = old_snap
+        db._settings_cache.clear()
+        service._recent_log_plates.clear()
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -965,6 +1167,7 @@ def main() -> int:
         test_kfold_stratified_group_cv,
         test_security_and_cleanup_polish,
         test_integrated_logs_rbac_and_export,
+        test_multi_camera_4ch_and_settings,
         test_real_plat_nomor_dataset,
         test_signed_sticker_token,
         test_read_plate_robust,

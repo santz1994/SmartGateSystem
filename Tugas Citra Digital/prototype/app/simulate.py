@@ -336,3 +336,45 @@ def cctv_pair(
             angle=1.5, seed=seed + 1, rows=rows, vehicle=vehicle,
         )
     return [("cctv1_approach", approach, "approach"), ("cctv2_gate", gate, "gate")]
+
+
+def cctv_quad(
+    plate_text: str,
+    sticker_payload: str | None = None,
+    *,
+    direction: str = "IN",
+    seed: int = 0,
+    hard: bool = False,
+    vehicle: str = "car",
+) -> list[tuple[str, Any, str]]:
+    """Sepasang frame untuk jalur IN atau OUT sesuai kode 4CH (cam_in_* / cam_out_*)."""
+    prefix = "cam_out" if str(direction).upper() == "OUT" else "cam_in"
+    pair = cctv_pair(plate_text, sticker_payload, seed=seed, hard=hard, vehicle=vehicle)
+    return [
+        (f"{prefix}_approach", pair[0][1], "approach"),
+        (f"{prefix}_gate", pair[1][1], "gate"),
+    ]
+
+
+def assist_frame(
+    plate_text: str,
+    sticker_payload: str | None = None,
+    *,
+    seed: int = 7,
+    vehicle: str = "car",
+) -> tuple[str, Any, str]:
+    """Satu frame bantuan lintas-kamera (plat belakang jelas) untuk uji Controlled Cross-Lane Assist."""
+    rows = vehicle_rows(vehicle)
+    img = render_scene(
+        plate_text,
+        sticker_payload,
+        scale=0.42,
+        brightness=1.0,
+        blur=0,
+        noise=4,
+        angle=1.0,
+        seed=seed,
+        rows=rows,
+        vehicle=vehicle,
+    )
+    return ("cross_lane_assist", img, "assist")

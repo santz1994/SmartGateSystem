@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Pengaturan Kamera 4CH — Smart Gate{% endblock %}
+
+{% block content %}
+<section class="card" id="cam-global-card">
+  <div class="card-head">
+    <h2>Pengaturan Global Multi-Kamera 4 Channel</h2>
+    <a class="btn small" href="{{ url_for('camera_page') }}">Buka Live Grid 4CH</a>
+  </div>
+  <p class="muted small">
+    Konfigurasi 1–4 slot kamera secara fleksibel (IP Camera RTSP maupun USB Webcam WebRTC).
+    Perubahan disimpan permanen ke database dan langsung melakukan <em>hot-reload</em> worker kamera tanpa restart server.
+  </p>
+  <div class="global-cam-grid">
+    <label class="check">
+      <input type="checkbox" id="g-motion-gate" {% if settings.get('motion_gate_enabled', 1.0) >= 0.5 %}checked{% endif %}>
+      Aktifkan Motion Gate (hemat CPU saat jalur kosong)
+    </label>
+    <label class="check">
+      <input type="checkbox" id="g-cross-assist" {% if settings.get('cross_lane_assist_enabled', 0.0) >= 0.5 %}checked{% endif %}>
+      Aktifkan Controlled Cross-Lane Assist (pasif saat OCR_FAILED / LOW_CONFIDENCE)
+    </label>
+    <label>Cross-Direction Cooldown (detik)
+      <input type="number" id="g-cross-cooldown" min="0" max="300" step="1" value="{{ settings.get('cross_dir_cooldown_seconds', 15)|int }}">
+    </label>
+    <div class="actions">
+      <button type="button" id="g-cam-save" class="ok">Simpan Pengaturan Global</button>
+    </div>
+  </div>
+  <p id="g-cam-msg" class="muted small"></p>
+</section>
+
+<section class="cam-settings-grid" id="cam-settings-list">
+  {% for cam in cameras %}
+  <article class="card cam-setting-card" data-device-id="{{ cam.id }}" data-camera-code="{{ cam.code }}">
+    <div class="card-head">
+      <div>
+        <h2>{{ cam.name }}</h2>
+        <div class="badge-row">
+          <code>{{ cam.code }}</code>
+          <span class="badge dir-{{ cam.direction }}">{{ cam.direction }}</span>
+          <span class="badge">{{ cam.cctv_role|upper }}</span>
+          <span class="badge cam-{{ cam.live_status }}">{{ cam.live_status }}</span>
+        </div>
+      </div>
+      <label class="check">
+        <input type="checkbox" class="cs-active" {% if cam.is_active %}checked{% endif %}>
+        Slot Aktif
+      </label>
+    </div>
+
+    <div class="cam-form-grid">
+      <label>Nama Perangkat
+        <input type="text" class="cs-name" maxlength="120" value="{{ cam.name }}">
+      </label>
+      <label>Sumber Video (Hybrid)
+        <select class="cs-source">
+          <option value="rtsp" {% if cam.source_type == 'rtsp' %}selected{% endif %}>IP Camera (RTSP)</option>
+          <option value="webcam" {% if cam.source_type == 'webcam' %}selected{% endif %}>USB Webcam (Browser WebRTC)</option>
+          <option value="manual" {% if cam.source_type == 'manual' %}selected{% endif %}>Manual / Upload</option>
+        </select>
+      </label>
+      <label>Arah Gerbang
+        <select class="cs-direction">
+          <option value="IN" {% if cam.direction == 'IN' %}selected{% endif %}>Masuk (IN)</option>
+          <option value="OUT" {% if cam.direction == 'OUT' %}selected{% endif %}>Keluar (OUT)</option>
+        </select>
+      </label>
+      <label>Jalur (Lane)
+        <select class="cs-lane">
+          <option value="LANE_IN" {% if cam.lane_id == 'LANE_IN' %}selected{% endif %}>LANE_IN</option>
+          <option value="LANE_OUT" {% if cam.lane_id == 'LANE_OUT' %}selected{% endif %}>LANE_OUT</option>
+        </select>
+      </label>
+      <label>Peran Kamera
+        <select class="cs-role">
+          <option value="approach" {% if cam.cctv_role == 'approach' %}selected{% endif %}>Approach (Pendekatan 8–12 m)</option>
+          <option value="gate" {% if cam.cctv_role == 'gate' %}selected{% endif %}>Gate (Dekat Palang 2–3 m)</option>
+        </select>
+      </label>
+      <label>Prioritas Antrean Inferensi
+        <select class="cs-priority">
+          <option value="1" {% if cam.priority == 1 %}selected{% endif %}>1 — Tinggi (Gate)</option>
+          <option value="2" {% if cam.priority == 2 %}selected{% endif %}>2 — Normal (Approach)</option>
+          <option value="3" {% if cam.priority == 3 %}selected{% endif %}>3 — Rendah (Assist)</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="cs-rtsp-box {% if cam.source_type != 'rtsp' %}is-hidden{% endif %}">
+      <label>RTSP URL Main-Stream (password otomatis disamarkan)
+        <input type="text" class="cs-rtsp" value="{{ cam.rtsp_url or '' }}" placeholder="rtsp://user:pass@192.168.10.11:554/stream1">
+      </label>
+      <label>RTSP URL Sub-Stream (opsional, hemat CPU untuk preview &amp; motion gate)
+        <input type="text" class="cs-sub-rtsp" value="{{ cam.sub_rtsp_url or '' }}" placeholder="rtsp://user:pass@192.168.10.11:554/stream2">
+      </label>
+    </div>
+
+    <div class="cs-webcam-box {% if cam.source_type != 'webcam' %}is-hidden{% endif %}">
+      <label>Perangkat Webcam Browser
+        <select class="cs-webcam" data-selected="{{ cam.webcam_device_id or '' }}">
+          <option value="">Otomatis</option>
+        </select>
+      </label>
+    </div>
+
+    <label>Kamera Pendukung Cross-Lane Assist (opsional, pasif)
+      <select class="cs-assist">
+        <option value="">Tidak ada (isolasi jalur penuh)</option>
+        {% for other in cameras %}
+          {% if other.code != cam.code %}
+            <option value="{{ other.code }}" {% if cam.assist_source_code == other.code %}selected{% endif %}>
+              {{ other.code }} — {{ other.name }} ({{ other.direction }})
+            </option>
+          {% endif %}
+        {% endfor %}
+      </select>
+    </label>
+
+    <div class="roi-box">
+      <p class="muted small"><strong>Kalibrasi ROI Visual</strong> (koordinat ternormalisasi <code>x1, y1, x2, y2</code> rentang <code>0.00–1.00</code>)</p>
+      <div class="roi-stage">
+        <img class="roi-preview-img is-hidden" alt="Preview uji {{ cam.code }}">
+        <canvas class="roi-canvas" width="480" height="270"></canvas>
+      </div>
+      <div class="roi-grid">
+        <label>X1 <input type="number" class="cs-roi-x1" min="0" max="0.95" step="0.01" value="{{ '%.2f'|format(cam.roi[0]) }}"></label>
+        <label>Y1 <input type="number" class="cs-roi-y1" min="0" max="0.95" step="0.01" value="{{ '%.2f'|format(cam.roi[1]) }}"></label>
+        <label>X2 <input type="number" class="cs-roi-x2" min="0.05" max="1" step="0.01" value="{{ '%.2f'|format(cam.roi[2]) }}"></label>
+        <label>Y2 <input type="number" class="cs-roi-y2" min="0.05" max="1" step="0.01" value="{{ '%.2f'|format(cam.roi[3]) }}"></label>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="cs-test">Uji Koneksi (Test Stream)</button>
+      <button type="button" class="cs-save ok">Simpan &amp; Hot-Reload</button>
+    </div>
+    <p class="cs-msg muted small"></p>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}
