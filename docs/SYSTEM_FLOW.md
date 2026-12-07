@@ -4,7 +4,7 @@
 > **rencana pengembangan mendatang / bahan skripsi**. Lingkup prototipe saat ini:
 > pengenalan plat nomor (YOLOv8 + aturan NRKB + keputusan fail-safe).
 
-Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TECHNICAL.md](TECHNICAL.md)
+Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TECHNICAL.md](TECHNICAL.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
 
 ---
 
@@ -214,12 +214,13 @@ sequenceDiagram
 
 ---
 
-## 9. Skema Prioritas Arah (IN/OUT)
+## 9. Skema Prioritas Arah (IN/OUT — Arsitektur 4 Kamera)
 
-| Arah | CCTV aktif | Aturan |
+| Arah / Jalur | CCTV aktif | Aturan & Korelasi |
 | :--- | :--- | :--- |
-| `IN` | CCTV 1 (approach masuk) + CCTV 2 (gate masuk) | Wajib match di `master_vehicles`; kendaraan operasional wajib booking aktif |
-| `OUT` | CCTV gate keluar | Match di `master_vehicles` cukup untuk membuka; booking diverifikasi sebagai penutup sesi kendaraan operasional |
+| `IN` (`LANE_IN`) | **CCTV 1** (`cam_in_approach`, 8–12 m, bobot `1.0`) + **CCTV 2** (`cam_in_gate`, 2–3 m, bobot `2.0`, prioritas tinggi) | Wajib match di `master_vehicles`; kendaraan operasional wajib booking aktif (`vehicle_bookings` / `car_bookings`). Log tercatat sebagai `UNCLOSED_IN` sampai kendaraan keluar. |
+| `OUT` (`LANE_OUT`) | **CCTV 3** (`cam_out_approach`, 8–12 m, bobot `1.0`) + **CCTV 4** (`cam_out_gate`, 2–3 m, bobot `2.0`, prioritas tinggi) | Match di `master_vehicles` membuka gate keluar dan otomatis memicu *pairing* ke log `IN` terbuka terbaru untuk menghitung `dwell_minutes`. |
+| *Cross-Lane Assist* (Opsional, Pasif) | Kamera sisi seberang (`assist_source_code`, bobot `0.75`, flag `is_assist=1`) | **Hanya aktif sebagai fallback** bila sesi primer menghasilkan `OCR_FAILED` atau `LOW_CONFIDENCE`. Dilarang membuat sesi/log arah baru; dilindungi *cross-direction cooldown* (`SGS_CROSS_DIR_COOLDOWN_SECONDS=15`) agar ekor kendaraan yang baru masuk tidak memicu log `OUT` palsu. Detail lengkap di [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md). |
 
 ---
 

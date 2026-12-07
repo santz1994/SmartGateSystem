@@ -4,7 +4,7 @@
 > **rencana pengembangan mendatang / bahan skripsi**. Lingkup prototipe saat ini:
 > pengenalan plat nomor (YOLOv8 + aturan NRKB + keputusan fail-safe).
 
-Referensi: [PRD.md](PRD.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [API.md](API.md) · [TECHNICAL.md](TECHNICAL.md)
+Referensi: [PRD.md](PRD.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [API.md](API.md) · [TECHNICAL.md](TECHNICAL.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
 
 DBMS: **PostgreSQL 16** (+ ekstensi `pgcrypto` untuk `gen_random_uuid()`, `pg_trgm` untuk pencarian plat mirip).
 
@@ -297,9 +297,12 @@ INSERT INTO system_settings (key, value, description) VALUES
   ('log_retention_days',            '365',  'Retensi baris gate_logs');
 
 INSERT INTO gate_devices (code, name, device_type, direction, mqtt_topic) VALUES
-  ('cam_gate_masuk_1', 'CCTV 1 - Pendekatan Masuk', 'CCTV_APPROACH', 'IN',  NULL),
-  ('cam_gate_masuk_2', 'CCTV 2 - Gate Masuk',       'CCTV_GATE',     'IN',  NULL),
-  ('gate_in_motor',    'Motor Gate Masuk',          'GATE_MOTOR',    'IN',  'gate/in/motor/cmd');
+  ('cam_in_approach',  'CCTV 1 - Pendekatan Masuk',  'CCTV_APPROACH', 'IN',  NULL),
+  ('cam_in_gate',      'CCTV 2 - Gate Masuk',        'CCTV_GATE',     'IN',  NULL),
+  ('cam_out_approach', 'CCTV 3 - Pendekatan Keluar', 'CCTV_APPROACH', 'OUT', NULL),
+  ('cam_out_gate',     'CCTV 4 - Gate Keluar',       'CCTV_GATE',     'OUT', NULL),
+  ('gate_in_motor',    'Motor Gate Masuk',           'GATE_MOTOR',    'IN',  'gate/in/motor/cmd'),
+  ('gate_out_motor',   'Motor Gate Keluar',          'GATE_MOTOR',    'OUT', 'gate/out/motor/cmd');
 ```
 
 ---
@@ -383,3 +386,9 @@ CREATE INDEX IF NOT EXISTS idx_vehicle_bookings_plate_status ON vehicle_bookings
 
 ### 7.3 Mekanisme Pairing `IN` ↔ `OUT`
 Ketika log baru disimpan dengan `direction='OUT'` (atau log diperbarui menjadi `direction='OUT'`), fungsi `_pair_exit_in_tx()` mencari log `direction='IN'` terbaru dengan `paired_log_id IS NULL` dan nomor plat (tanpa spasi, *case-insensitive*) yang cocok, menghubungkan kedua baris secara timbal balik (`paired_log_id`), serta menghitung `dwell_minutes = max(0, round((t_out - t_in) / 60))`.
+
+### 7.4 Rencana Ekstensi Skema Multi-Kamera 4 Channel (Fase Implementasi 4CH)
+Untuk mendukung 4 kamera simultan (`2 IN + 2 OUT`) dalam mode hybrid RTSP + USB Webcam serta *Controlled Cross-Lane Assist* (detail lengkap di [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)), skema SQLite prototipe (`app/db.py`) direncanakan diperluas secara idempoten dengan:
+- **`gate_devices`**: penambahan kolom `code` (`UNIQUE`), `lane_id` (`LANE_IN` / `LANE_OUT`), `source_type` (`rtsp` / `webcam` / `manual`), `sub_rtsp_url`, `webcam_device_id`, `roi_json`, `priority` (`1`=gate, `2`=approach), `assist_source_code`, `status`, dan `last_seen_at`, serta seed default 4 kamera (`cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate`).
+- **`detection_events`**: penambahan kolom `device_id` (FK ke `gate_devices`), `camera_code`, `direction`, dan `is_assist` (`0`/`1`).
+- **`gate_logs`**: penambahan kolom `primary_device_id` (FK ke `gate_devices`), `lane_id`, dan `assist_used` (`0`/`1`).

@@ -3,6 +3,20 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-07] — Audit & Perencanaan Arsitektur Multi-Kamera 4 Channel (4CH)
+
+### Added
+- **Laporan Audit & Rencana Multi-Kamera 4CH (`docs/RENCANA_MULTI_KAMERA_4CH.md`)**:
+  - Audit menyeluruh seluruh titik *hardcoded* 1–2 kamera pada prototipe (`app/config.py`, `app/db.py`, `app/service.py`, `app/web.py`, `app/fusion.py`, `app/simulate.py`, `camera.html`, `dashboard.html`, dan `app/static/app.js`).
+  - Analisis kapasitas CPU, RAM, dan mitigasi konflik antrean semaphore (`SGS_MAX_CONCURRENT_INFER`) pada target host **CPU-only PC/Laptop (4–8 core, RAM 8–16 GB)** melalui model singleton bersama, *motion gate* pra-inferensi, *Latest-Frame-Only Priority Queue* (`GATE > APPROACH > ASSIST`, TTL 1,5 detik), serta anggaran OCR keras (`MAX_OCR_CALLS_FAST=2`, `MAX_OCR_CALLS_FULL=6`).
+  - Spesifikasi topologi **4 kamera** (**2 `IN`**: `cam_in_approach` + `cam_in_gate` dan **2 `OUT`**: `cam_out_approach` + `cam_out_gate`), mode ingest **Hybrid (IP Camera RTSP + USB Webcam WebRTC)**, serta mekanisme ***Controlled Cross-Lane Assist*** (bantuan baca lintas-kamera pasif dengan `is_assist=1` dan *cross-direction cooldown* tanpa merusak deteksi arah maupun *pairing dwell time*).
+  - Rencana implementasi bertahap (Fase 0–4) untuk skema database, backend RTSP/WebRTC, dan UI grid 2×2.
+
+### Changed
+- Sinkronisasi seluruh dokumentasi arsitektur (`README.md`, `docs/PRD.md`, `docs/SYSTEM_FLOW.md`, `docs/TECHNICAL.md`, `docs/DATABASE.md`, dan `docs/API.md`) dari skema lama 2 CCTV (`IN` saja) ke arsitektur target **4 kamera (2 `IN` + 2 `OUT`)** + mode hybrid RTSP/WebRTC. *(Fase dokumentasi — belum mengubah kode inti aplikasi.)*
+
+---
+
 ## [2026-11-27] — Sistem Log Kendaraan Terpadu & Kepatuhan (Satpam, HRGA, Bea Cukai)
 
 ### Added

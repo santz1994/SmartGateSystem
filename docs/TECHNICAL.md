@@ -4,7 +4,7 @@
 > **rencana pengembangan mendatang / bahan skripsi**. Lingkup prototipe saat ini:
 > pengenalan plat nomor (YOLOv8 + aturan NRKB + keputusan fail-safe).
 
-Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [API.md](API.md)
+Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [API.md](API.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
 
 ---
 
@@ -12,11 +12,13 @@ Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [SYSTEM_FLOW.md](SY
 
 ```mermaid
 flowchart LR
-    subgraph EDGE["Edge / Lapangan"]
-        C1["CCTV 1 - Pendekatan"]
-        C2["CCTV 2 - Gate"]
-        ESP["ESP32 + Relay"]
-        MOT["Motor Gate"]
+    subgraph EDGE["Edge / Lapangan (4 Kamera: 2 IN + 2 OUT)"]
+        C1["CCTV 1 - IN Approach"]
+        C2["CCTV 2 - IN Gate"]
+        C3["CCTV 3 - OUT Approach"]
+        C4["CCTV 4 - OUT Gate"]
+        ESP["ESP32 + Relay (IN & OUT)"]
+        MOT["Motor Gate (IN & OUT)"]
         RD["RFID Reader (opsional)"]
     end
 
@@ -38,8 +40,10 @@ flowchart LR
         ADM["Panel Admin"]
     end
 
-    C1 -- RTSP --> AI
-    C2 -- RTSP --> AI
+    C1 -- RTSP / WebRTC --> AI
+    C2 -- RTSP / WebRTC --> AI
+    C3 -- RTSP / WebRTC --> AI
+    C4 -- RTSP / WebRTC --> AI
     RD -. MQTT .-> MQ
     AI -- HTTP push --> BE
     BE -- SQL --> DB
@@ -119,14 +123,16 @@ smart-gate-system/
 
 ## 4. Komponen & Tanggung Jawab
 
-### 4.1 AI Inference Worker
-- Membaca stream RTSP CCTV 1 & 2 secara paralel (`opencv-python` + buffer).
-- Deteksi kendaraan → buat/gunakan `session_id` saat kendaraan masuk zona.
+### 4.1 AI Inference Worker (Multi-Kamera 4CH — CPU-Only Friendly)
+- Membaca hingga **4 stream kamera paralel** (`cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate`) dalam mode **Hybrid**: RTSP server-side (`opencv-python`/FFmpeg dengan sub-stream 640×360 untuk preview & motion gate, main-stream 720p untuk inferensi) maupun USB Webcam WebRTC dari browser pada mode prototipe.
+- **Single-Process Shared Model**: Seluruh 4 kamera berbagi **1 instance model YOLO ONNX + 1 instance PaddleOCR** di memori proses bersama (RAM stabil ±1,5–1,8 GB pada PC CPU-only 8–16 GB, bukan 4 proses terpisah).
+- **Motion Gate & Latest-Frame-Only Priority Queue**: Hanya kamera yang mendeteksi gerakan pada ROI masing-masing (`roi_json` per perangkat di `gate_devices`) yang mengirim frame ke antrean inferensi berbatas (`maxsize=1` per kamera, TTL 1,5 detik, prioritas `GATE > APPROACH > ASSIST`) di depan `_INFERENCE_SLOTS` (`SGS_MAX_CONCURRENT_INFER=1` pada 4 core / `2` pada 8 core).
+- Deteksi kendaraan → buat/gunakan `session_id` terisolasi per jalur (`LANE_IN` vs `LANE_OUT`); opsi *Controlled Cross-Lane Assist* pasif (`is_assist=1`, bobot `0.75`) hanya dipanggil bila sesi primer `OCR_FAILED`/`LOW_CONFIDENCE`.
 - Segmentasi ROI: area plat dan area stiker.
 - Pengolahan citra: grayscale, CLAHE, *unsharp mask*, koreksi perspektif via 4 titik plat, *resize* ke tinggi tetap.
 - Pilih *best frame* berdasarkan skor ketajaman (Laplacian variance) × *confidence* deteksi.
-- Menjalankan OCR plat dan dekode stiker; mengirim hasil via `POST /detection/push`.
-- Memanggil `POST /detection/session/close` saat jendela berakhir.
+- Menjalankan OCR plat (anggaran keras `MAX_OCR_CALLS_FAST=2`, `MAX_OCR_CALLS_FULL=6`) dan dekode stiker; mengirim hasil via `POST /detection/push`.
+- Memanggil `POST /detection/session/close` saat jendela berakhir. Rencana implementasi 4CH lengkap ada di [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md).
 
 ### 4.2 Backend FastAPI
 - Menyimpan `detection_events` + menulis gambar ke NAS.
@@ -317,8 +323,15 @@ JWT_TTL_SECONDS=28800
 INTERNAL_API_KEY=change-me-too
 SNAPSHOT_ROOT=/snapshots
 NAS_BACKUP_ROOT=/backup
-CAMERA_1_RTSP=rtsp://user:pass@192.168.10.11/stream1
-CAMERA_2_RTSP=rtsp://user:pass@192.168.10.12/stream1
+CAMERA_1_RTSP=rtsp://user:pass@192.168.10.11/stream1  # cam_in_approach
+CAMERA_2_RTSP=rtsp://user:pass@192.168.10.12/stream1  # cam_in_gate
+CAMERA_3_RTSP=rtsp://user:pass@192.168.10.13/stream1  # cam_out_approach
+CAMERA_4_RTSP=rtsp://user:pass@192.168.10.14/stream1  # cam_out_gate
+SGS_CAMERA_MODE=hybrid
+SGS_MOTION_GATE_ENABLED=1
+SGS_ENABLE_CROSS_LANE_ASSIST=0
+SGS_CROSS_DIR_COOLDOWN_SECONDS=15
+SGS_INFER_FRAME_TTL_SECONDS=1.5
 PLAT_CONFIDENCE_THRESHOLD=0.85
 STICKER_CONFIDENCE_THRESHOLD=0.80
 SESSION_WINDOW_SECONDS=3

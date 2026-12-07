@@ -10,7 +10,7 @@ Hasil OCR yang melanggar tata bahasa plat Indonesia ditolak keras (dianggap tida
 
 | Path | Isi & Peran |
 | :--- | :--- |
-| [`docs/`](docs/) | Seluruh dokumentasi & laporan (`.md`) + daftar pustaka Mendeley: [PRD](docs/PRD.md), [TECHNICAL](docs/TECHNICAL.md), [SYSTEM_FLOW](docs/SYSTEM_FLOW.md), [API](docs/API.md), [DATABASE](docs/DATABASE.md), [PRESENTASI](docs/PRESENTASI.md), [LAPORAN_KP_TEMUAN](docs/LAPORAN_KP_TEMUAN.md), [TUGAS_PENGOLAHAN_CITRA_DIGITAL](docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md), [TRAINING_GUIDE](docs/TRAINING_GUIDE.md), [SmartGateSystem-audit-report](docs/SmartGateSystem-audit-report.md), [AUDIT_FULL_CODE_ML](docs/AUDIT_FULL_CODE_ML.md), dan [AUDIT_UI_UX_FRONTEND](docs/AUDIT_UI_UX_FRONTEND.md) |
+| [`docs/`](docs/) | Seluruh dokumentasi & laporan (`.md`) + daftar pustaka Mendeley: [PRD](docs/PRD.md), [TECHNICAL](docs/TECHNICAL.md), [SYSTEM_FLOW](docs/SYSTEM_FLOW.md), [API](docs/API.md), [DATABASE](docs/DATABASE.md), [RENCANA_MULTI_KAMERA_4CH](docs/RENCANA_MULTI_KAMERA_4CH.md), [PRESENTASI](docs/PRESENTASI.md), [LAPORAN_KP_TEMUAN](docs/LAPORAN_KP_TEMUAN.md), [TUGAS_PENGOLAHAN_CITRA_DIGITAL](docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md), [TRAINING_GUIDE](docs/TRAINING_GUIDE.md), [SmartGateSystem-audit-report](docs/SmartGateSystem-audit-report.md), [AUDIT_FULL_CODE_ML](docs/AUDIT_FULL_CODE_ML.md), dan [AUDIT_UI_UX_FRONTEND](docs/AUDIT_UI_UX_FRONTEND.md) |
 | [`Tugas Citra Digital/prototype/`](Tugas%20Citra%20Digital/prototype/) | **Aplikasi utama (Flask Prototype)**: pipeline pengolahan citra, detektor YOLO/OpenCV, engine OCR + normalisasi NRKB, dashboard satpam, kamera live, dan test suite |
 | `smartgate-artifacts-*/` | Artefak hasil training Colab/Kaggle (`best.pt`, `best.onnx`, `evaluation_summary.json`, `results.csv`, `confusion_matrix.png`) untuk YOLOv8n dan YOLOv11n |
 
@@ -49,6 +49,7 @@ Buka `http://localhost:5000` dan login terlebih dahulu (seluruh halaman dan endp
 - **Klasifikasi Kunjungan & Dokumen Pabean**: Mendukung kategori `COMPANY_CAR`, `EMPLOYEE`, `CARGO_LOGISTIC`, dan `GUEST`, lengkap dengan jenis dokumen (`BC 2.3`, `BC 2.5`, `BC 2.7`, `BC 4.0`, `BC 4.1`, `SURAT_JALAN`), nomor dokumen/aju, dan nomor segel (*seal*).
 - **Penjadwalan Kendaraan (`vehicle_bookings`)**: Jadwal aktif dari HRGA otomatis mengisi metadata kategori, tujuan/PIC, dan nomor dokumen BC ke `gate_logs` saat kendaraan dipindai di gerbang.
 - **Ekspor Laporan Excel-Ready**: Endpoint `GET /api/logs/export.csv` menghasilkan berkas CSV UTF-8 dengan BOM sesuai filter aktif (`q`, `direction`, `visit_category`, `status=UNCLOSED_IN`, `bc_doc_type`, `date_from`, `date_to`). Lihat rincian perubahan di [`CHANGELOG.md`](CHANGELOG.md).
+- **Rencana Arsitektur Multi-Kamera 4 Channel (4CH)**: Audit codebase dan rencana peningkatan dari 1–2 kamera ke **4 kamera sekaligus** (**2 kamera `IN`**: Approach + Gate, **2 kamera `OUT`**: Approach + Gate, mode hybrid **IP Camera RTSP + USB Webcam WebRTC**, *motion gate*, *priority latest-frame queue* untuk PC CPU-only 4–8 core, serta *Controlled Cross-Lane Assist*) terdokumentasi lengkap di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
 
 ---
 

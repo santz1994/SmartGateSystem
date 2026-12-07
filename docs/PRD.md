@@ -6,20 +6,20 @@
 
 ## 1. Ikhtisar Produk
 **Nama Produk:** Enterprise Smart Gate System
-**Tujuan Utama:** Mengotomatisasi akses gerbang dengan tingkat keberhasilan tinggi melalui fusi citra ganda (**CCTV 1 + CCTV 2**: OCR plat nomor & deteksi stiker khusus) serta menyediakan antarmuka *fallback* manual (*Dashboard* Satpam) yang terintegrasi dengan modul pemesanan kendaraan (Car Booking) dan master data warga/karyawan.
+**Tujuan Utama:** Mengotomatisasi akses gerbang masuk (`IN`) dan keluar (`OUT`) dengan tingkat keberhasilan tinggi melalui fusi citra multi-kamera (**4 CCTV — 2 Kamera `IN` [Approach + Gate] + 2 Kamera `OUT` [Approach + Gate]**, dengan opsi *Controlled Cross-Lane Assist* pasif: OCR plat nomor & deteksi stiker khusus) serta menyediakan antarmuka *fallback* manual (*Dashboard* Satpam) yang terintegrasi dengan modul pemesanan kendaraan (Car Booking), master data warga/karyawan, dan pengawasan kepatuhan (HRGA & Bea Cukai).
 
-**Ringkasan Alur:**
-1. **CCTV 1** (zona pendekatan) menangkap gambar kendaraan masuk → mencoba membaca **plat nomor** *dan* **stiker khusus**. Hasil keduanya dipakai sebagai penguat skor keberhasilan (*confidence fusion*).
-2. **CCTV 2** (dekat gate) menangkap gambar **plat nomor** dan/atau **stiker khusus** sebagai sumber kedua.
-3. Dua gambar atau lebih diproses melalui **pipeline pengolahan citra** (seleksi frame terbaik, pre-processing, OCR, dekode stiker, fusi skor).
+**Ringkasan Alur (per Jalur `IN` / `OUT`):**
+1. **Kamera Approach** (`CCTV 1 - IN Approach` pada jalur masuk / `CCTV 3 - OUT Approach` pada jalur keluar) menangkap gambar kendaraan mendekat (8–12 m) → mencoba membaca **plat nomor** *dan* **stiker khusus**. Hasil keduanya dipakai sebagai penguat skor keberhasilan (*confidence fusion*).
+2. **Kamera Gate** (`CCTV 2 - IN Gate` / `CCTV 4 - OUT Gate`, jarak 2–3 m) menangkap gambar detail **plat nomor** dan/atau **stiker khusus** sebagai sumber kedua dengan bobot voting lebih tinggi (`2.0×`).
+3. Dua gambar atau lebih pada jalur yang sama diproses melalui **pipeline pengolahan citra** (seleksi frame terbaik, pre-processing, OCR, dekode stiker, fusi skor). Bila sesi primer gagal/ragu (`OCR_FAILED`/`LOW_CONFIDENCE`), sistem dapat memanggil *Controlled Cross-Lane Assist* pasif (`is_assist=1`) tanpa membuat log arah baru.
 4. Jika plat nomor didapatkan dengan **akurasi tinggi** **ATAU** stiker sesuai → dilakukan **pencocokan ke database**.
-5. **Data cocok** → alert di control room/pos jaga: *"kendaraan warga/karyawan perusahaan"* → sistem mengirim perintah ke **motor** untuk membuka gerbang **otomatis**. Log menyertakan foto.
+5. **Data cocok** → alert di control room/pos jaga: *"kendaraan warga/karyawan perusahaan"* → sistem mengirim perintah ke **motor** untuk membuka gerbang **otomatis** (dan pada arah `OUT`, otomatis memasangkan log keluar dengan log masuk untuk menghitung durasi kunjungan/`dwell_minutes`). Log menyertakan foto.
 6. **Plat gagal didapat / data tidak cocok** → alert *"kendaraan tidak dikenal"* → satpam melakukan pengecekan. Jika dinilai aman, satpam dapat **bypass** membuka gate secara manual. Log tetap tersimpan di sistem beserta foto dan identitas satpam.
 
 ## 2. Requirements
 
 ### Functional Requirements (Kebutuhan Fungsional)
-1. **Multi-Camera Detection:** Sistem harus menerima dan mengkorelasikan input dari minimal **2 CCTV** (CCTV 1 pendekatan, CCTV 2 gate) dalam satu sesi deteksi yang sama (*session correlation window* ≤ 3 detik).
+1. **Multi-Camera Detection (4 Channel: 2 IN + 2 OUT):** Sistem harus mendukung hingga **4 kamera aktif sekaligus** secara terisolasi per jalur — **2 CCTV jalur `IN`** (`cam_in_approach`, `cam_in_gate`) dan **2 CCTV jalur `OUT`** (`cam_out_approach`, `cam_out_gate`) — dalam mode ingest **Hybrid** (IP Camera RTSP untuk produksi & USB Webcam WebRTC untuk prototipe/demo), dengan korelasi sesi per jalur (*session correlation window* ≤ 3 detik) serta opsi *Controlled Cross-Lane Assist* pasif saat sesi primer `OCR_FAILED`/`LOW_CONFIDENCE`. Detail rencana & audit tersedia di [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md).
 2. **Multi-Modal Recognition:** Setiap gambar diproses untuk dua target sekaligus:
    - **Plat Nomor (ALPR):** deteksi plat + OCR karakter, menghasilkan string dan *confidence*.
    - **Stiker Khusus:** deteksi & dekode ID stiker kendaraan (warga/karyawan), menghasilkan kode stiker dan *confidence*.
@@ -75,7 +75,7 @@ DDL lengkap, indeks, dan kebijakan retensi ada di [DATABASE.md](DATABASE.md). Ri
 | Tabel | Fungsi |
 | :--- | :--- |
 | `users` | Akun satpam/admin (pelaku `manual override`). |
-| `gate_devices` | Registry perangkat: CCTV 1, CCTV 2, motor/relay gate, reader RFID (opsional). |
+| `gate_devices` | Registry perangkat 4 kamera (`cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate`), konfigurasi sumber (`rtsp`/`webcam`), ROI per kamera, motor/relay gate, dan reader RFID (opsional). |
 | `master_vehicles` | Master kendaraan warga/karyawan/tamu beserta `plat_nomor` dan `sticker_code`. |
 | `car_bookings` | Jadwal pemesanan kendaraan operasional (integrasi modul GA). |
 | `detection_events` | Data mentah per frame/gambar dari tiap CCTV (hasil OCR & dekode stiker). |
@@ -176,6 +176,7 @@ Setiap `gate_logs` **wajib** menyimpan:
 | [SYSTEM_FLOW.md](SYSTEM_FLOW.md) | Diagram alur, *state machine*, tabel keputusan, urutan waktu |
 | [API.md](API.md) | Spesifikasi lengkap endpoint, payload, response, WebSocket |
 | [TECHNICAL.md](TECHNICAL.md) | Arsitektur, stack, deployment, model AI, keamanan, pengujian |
+| [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md) | Audit dukungan multi-kamera, analisis CPU/RAM, arsitektur 4 kamera (2 IN + 2 OUT), dan rencana implementasi bertahap |
 
 **Jurnal & referensi eksternal:**
 
