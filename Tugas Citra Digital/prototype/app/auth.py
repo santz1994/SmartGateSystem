@@ -69,7 +69,7 @@ def login_required(view: Callable[..., Any]) -> Callable[..., Any]:
         if current_user() is None:
             if request.path.startswith("/api/"):
                 return {"error": "UNAUTHENTICATED"}, 401
-            return redirect(url_for("login_page", next=request.path))
+            return redirect(url_for("auth.login_page", next=request.path))
         return view(*args, **kwargs)
 
     return wrapper

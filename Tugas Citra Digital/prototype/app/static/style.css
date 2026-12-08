@@ -469,3 +469,117 @@ input[type=date], input[type=datetime-local], input[type=number] {
   background: var(--panel);
   z-index: 2;
 }
+
+/* --- Fase 3: Ringkasan Laporan (REP-02), Paginasi (REP-01), Preset & Cetak (REP-03) --- */
+.report-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.summary-chip {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.summary-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+.summary-val {
+  font-size: 20px;
+  line-height: 1.15;
+}
+.summary-val.accent { color: var(--accent); }
+.summary-val.warn { color: var(--warn); }
+
+.date-presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.page-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #111111;
+    font-size: 11pt;
+  }
+  .topbar,
+  footer,
+  .no-print,
+  .toast-container,
+  dialog {
+    display: none !important;
+  }
+  main {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .card,
+  .summary-chip {
+    background: #ffffff;
+    color: #111111;
+    border: 1px solid #cccccc;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+  .report-summary {
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+  }
+  .summary-label,
+  .muted {
+    color: #444444;
+  }
+  .summary-val,
+  .summary-val.accent,
+  .summary-val.warn {
+    color: #111111;
+    font-size: 14pt;
+  }
+  table.data th,
+  table.data td {
+    border-bottom: 1px solid #cccccc;
+    color: #111111;
+    padding: 5px 6px;
+  }
+  table.data th {
+    color: #222222;
+    border-bottom: 2px solid #999999;
+  }
+  .badge {
+    border: 1px solid #999999;
+    background: transparent;
+    color: #111111;
+  }
+  .thumb {
+    width: 64px;
+    border-color: #999999;
+  }
+}

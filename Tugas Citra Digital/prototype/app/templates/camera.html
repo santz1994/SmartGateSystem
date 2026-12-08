@@ -13,7 +13,7 @@
         <button id="cam-sticker-toggle" type="button" aria-pressed="true">Stiker: Aktif</button>
       {% endif %}
       {% if auth.current_role() == 'admin' %}
-        <a class="btn small" href="{{ url_for('camera_settings_page') }}">Pengaturan Kamera</a>
+        <a class="btn small" href="{{ url_for('cameras.camera_settings_page') }}">Pengaturan Kamera</a>
       {% endif %}
     </div>
   </div>
@@ -63,7 +63,7 @@
 
     <div class="cam-stage">
       {% if cam.source_type == 'rtsp' %}
-        <img class="slot-rtsp-img snapshot" src="{{ url_for('api_camera_stream', camera_ref=cam.code) }}" alt="Stream {{ cam.code }}">
+        <img class="slot-rtsp-img snapshot" src="{{ url_for('cameras.api_camera_stream', camera_ref=cam.code) }}" alt="Stream {{ cam.code }}">
         <video class="slot-video snapshot is-hidden" autoplay playsinline muted></video>
       {% else %}
         <img class="slot-rtsp-img snapshot is-hidden" alt="Stream {{ cam.code }}">
@@ -97,7 +97,7 @@
   <h2>Tidak Ada Kamera Aktif</h2>
   <p class="muted">Semua slot kamera sedang dinonaktifkan. Aktifkan minimal 1 slot di halaman Pengaturan Kamera.</p>
   {% if auth.current_role() == 'admin' %}
-    <a class="btn" href="{{ url_for('camera_settings_page') }}">Buka Pengaturan Kamera</a>
+    <a class="btn" href="{{ url_for('cameras.camera_settings_page') }}">Buka Pengaturan Kamera</a>
   {% endif %}
 </section>
 {% endif %}
@@ -107,3 +107,4 @@
   <div id="cam-result"><p class="muted">Belum ada hasil scan.</p></div>
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/camera.js', v=app_version) }}"></script>{% endblock %}

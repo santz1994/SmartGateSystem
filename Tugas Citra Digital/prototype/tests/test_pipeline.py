@@ -1659,6 +1659,253 @@ def test_phase2_ui_ux_regression() -> None:
         db._settings_cache.clear()
 
 
+def test_phase3_reports_and_master_data() -> None:
+    """Regresi Fase 3 (REP-01 s.d. REP-05): paginasi /logs, ringkasan, preset/print, CSV, cari/edit master."""
+    import csv
+    import io
+    import tempfile
+    from datetime import datetime, timedelta
+    from app import camera_manager, config, db, web
+
+    old_db = config.DB_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            config.DB_PATH = Path(tmp) / "phase3_reg.db"
+            db._settings_cache.clear()
+            db.init_db(force=True)
+
+            # Seed 30 log (termasuk 1 pasang IN+OUT kargo untuk cek dwell_minutes & paginasi)
+            now_local = datetime.now()
+            t_in = (now_local - timedelta(minutes=90)).strftime("%Y-%m-%d %H:%M:%S")
+            t_out = (now_local - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+            db.insert_gate_log(
+                session_id="p3_crg_in",
+                decision="AUTO_OPEN",
+                plate_text="B 5001 CRG",
+                fused_score=0.95,
+                direction="IN",
+                visit_category="CARGO_LOGISTIC",
+                bc_doc_type="BC 4.0",
+                bc_doc_number="BC-5001",
+                lane_id="LANE_IN",
+                reason="Cocok master + booking aktif",
+                assist_used=1,
+                created_at=t_in,
+            )
+            db.insert_gate_log(
+                session_id="p3_crg_out",
+                decision="AUTO_OPEN",
+                plate_text="B 5001 CRG",
+                fused_score=0.96,
+                direction="OUT",
+                visit_category="CARGO_LOGISTIC",
+                bc_doc_type="BC 4.0",
+                bc_doc_number="BC-5001",
+                lane_id="LANE_OUT",
+                reason="Keluar gerbang normal",
+                assist_used=0,
+                created_at=t_out,
+            )
+            for idx in range(28):
+                db.insert_gate_log(
+                    session_id=f"p3_g_{idx}",
+                    decision="AUTO_OPEN",
+                    plate_text=f"B {6000 + idx} GST",
+                    fused_score=0.91,
+                    direction="IN",
+                    visit_category="GUEST",
+                )
+
+            # REP-01: count_gate_logs & offset pagination
+            total = db.count_gate_logs()
+            page1 = db.list_gate_logs(limit=25, offset=0)
+            page2 = db.list_gate_logs(limit=25, offset=25)
+            check("REP-01: count_gate_logs=30, page1=25, page2=5", total == 30 and len(page1) == 25 and len(page2) == 5)
+            check("REP-01: tidak ada ID duplikat antar halaman", not ({r["id"] for r in page1} & {r["id"] for r in page2}))
+
+            # REP-02: summarize_gate_logs akurat (termasuk avg_dwell_minutes)
+            summ_all = db.summarize_gate_logs()
+            check(
+                "REP-02: summarize_gate_logs hitung total=30, in=29, out=1, unclosed_in=28, cargo_bc=2, avg_dwell=60",
+                summ_all["total"] == 30
+                and summ_all["total_in"] == 29
+                and summ_all["total_out"] == 1
+                and summ_all["unclosed_in"] == 28
+                and summ_all["cargo_bc"] == 2
+                and summ_all["avg_dwell_minutes"] == 60,
+            )
+            summ_guest = db.summarize_gate_logs(visit_category="GUEST")
+            check("REP-02: avg_dwell_minutes=None bila belum ada pasangan", summ_guest["avg_dwell_minutes"] is None)
+
+            app = web.create_app()
+            client = app.test_client()
+            client.post("/login", data={"username": "admin", "password": config.ADMIN_PASSWORD})
+            client.get("/")
+            with client.session_transaction() as sess:
+                csrf_adm = str(sess.get("csrf", ""))
+
+            # REP-01 & REP-03: GET /logs?page=2&per_page=25 + preset tanggal + tombol cetak + CSP-safe
+            r_logs2 = client.get("/logs?page=2&per_page=25")
+            logs2_html = r_logs2.get_data(as_text=True)
+            check(
+                "REP-01: /logs?page=2&per_page=25 tampilkan range 26–30 dari 30 & tombol Sebelumnya",
+                r_logs2.status_code == 200 and "26–30" in logs2_html and "« Sebelumnya" in logs2_html,
+            )
+            check(
+                "REP-03: /logs memuat preset tanggal, tombol cetak & bebas inline style/onclick",
+                'data-date-preset="today"' in logs2_html
+                and 'data-date-preset="month"' in logs2_html
+                and 'id="logs-print-btn"' in logs2_html
+                and 'style="' not in logs2_html
+                and 'onclick="' not in logs2_html,
+            )
+
+            # REP-04: Export CSV dengan kolom baru, label Indonesia & header X-Export-Truncated
+            r_csv = client.get("/api/logs/export.csv?visit_category=CARGO_LOGISTIC")
+            check("REP-04: export CSV 200 & X-Export-Truncated=false", r_csv.status_code == 200 and r_csv.headers.get("X-Export-Truncated") == "false")
+            csv_text = r_csv.get_data(as_text=True).lstrip("\ufeff")
+            rows_csv = list(csv.reader(io.StringIO(csv_text)))
+            header = rows_csv[0]
+            check(
+                "REP-04: header CSV memuat Jalur (Lane), Alasan / Sumber Keputusan, Cross-Lane Assist",
+                {"Jalur (Lane)", "Alasan / Sumber Keputusan", "Cross-Lane Assist"}.issubset(set(header)),
+            )
+            idx_dir = header.index("Arah")
+            idx_cat = header.index("Kategori")
+            idx_assist = header.index("Cross-Lane Assist")
+            data_rows = rows_csv[1:]
+            check(
+                "REP-04: baris CSV memakai label Indonesia & Cross-Lane Assist Ya/Tidak",
+                any(r[idx_dir] == "Masuk (IN)" and r[idx_cat] == "Kargo / Logistik" and r[idx_assist] == "Ya" for r in data_rows)
+                and any(r[idx_dir] == "Keluar (OUT)" and r[idx_assist] == "Tidak" for r in data_rows),
+            )
+
+            # REP-05: Pencarian & filter status di /vehicles
+            db.insert_vehicle(
+                plate_number="L 7777 OFF",
+                sticker_code=None,
+                owner_name="Nonaktif Uji",
+                owner_type="tamu",
+                vehicle_type="car",
+                requires_booking=0,
+                valid_until=None,
+                is_active=0,
+            )
+            r_veh_q = client.get("/vehicles?q=Ahmad&status=active")
+            veh_q_html = r_veh_q.get_data(as_text=True)
+            check(
+                "REP-05: /vehicles?q=Ahmad&status=active menyaring hasil tepat & CSP-safe",
+                r_veh_q.status_code == 200 and "Ahmad Wijaya" in veh_q_html and "L 7777 OFF" not in veh_q_html and 'style="' not in veh_q_html,
+            )
+            r_veh_inact = client.get("/vehicles?status=inactive")
+            check(
+                "REP-05: /vehicles?status=inactive menampilkan kendaraan nonaktif",
+                r_veh_inact.status_code == 200 and "L 7777 OFF" in r_veh_inact.get_data(as_text=True),
+            )
+
+            # REP-05: Pencarian & Edit booking di /bookings + audit BOOKING_UPDATE
+            seed_b = db.list_vehicle_bookings()[0]
+            r_bk_q = client.get(f"/bookings?q=Mitra&edit={seed_b['id']}")
+            bk_q_html = r_bk_q.get_data(as_text=True)
+            check(
+                "REP-05: /bookings?q=Mitra&edit=<id> mengisi form edit & CSP-safe",
+                r_bk_q.status_code == 200 and "Ubah Jadwal / Izin Kendaraan" in bk_q_html and 'name="id"' in bk_q_html and 'style="' not in bk_q_html,
+            )
+            r_bk_upd = client.post(
+                "/bookings/save",
+                data={
+                    "csrf": csrf_adm,
+                    "id": str(seed_b["id"]),
+                    "plate_number": "B 9012 QWE",
+                    "visit_category": "CARGO_LOGISTIC",
+                    "driver_or_guest_name": "Hendra Updated",
+                    "company_or_vendor": "PT Mitra Logistik",
+                    "visit_purpose_or_host": "Gudang B",
+                    "bc_doc_type": "BC 4.0",
+                    "bc_doc_number": "000999-20261208",
+                    "valid_from": "2020-01-01T00:00",
+                    "valid_until": "2099-12-31T23:59",
+                },
+            )
+            updated_b = db.get_vehicle_booking(int(seed_b["id"]))
+            audit_actions = {r["action"] for r in db.list_audit_logs(limit=20)}
+            check(
+                "REP-05: POST /bookings/save dengan id memperbarui booking & mencatat BOOKING_UPDATE",
+                r_bk_upd.status_code == 302
+                and updated_b is not None
+                and updated_b["driver_or_guest_name"] == "Hendra Updated"
+                and "BOOKING_UPDATE" in audit_actions,
+            )
+            camera_manager.manager.stop_all()
+    finally:
+        config.DB_PATH = old_db
+        db._settings_cache.clear()
+
+
+def test_phase4_architecture_regression() -> None:
+    """Regresi Fase 4 (ARCH-01 s.d. ARCH-04): Blueprints, paket db/, isolasi worker, modular JS."""
+    import tempfile
+    import threading
+    from app import camera_manager, config, db, web
+
+    old_db = config.DB_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            config.DB_PATH = Path(tmp) / "phase4_reg.db"
+            db._settings_cache.clear()
+            camera_manager.manager.stop_all()
+
+            # ARCH-03: create_app(start_workers=False) tidak menyalakan thread RTSP/warmup
+            before_names = {t.name for t in threading.enumerate()}
+            app = web.create_app(start_workers=False)
+            after_names = {t.name for t in threading.enumerate()}
+            new_worker_threads = [
+                n for n in (after_names - before_names) if n.startswith("rtsp-") or n == "sgs-model-warmup"
+            ]
+            check("ARCH-03: create_app(start_workers=False) tidak menyalakan thread RTSP/warmup", not new_worker_threads)
+
+            # ARCH-01: 6 Blueprints terdaftar & app/web.py factory ringan (< 200 baris)
+            expected_bps = {"auth", "dashboard", "logs", "cameras", "vehicles", "admin"}
+            check("ARCH-01: 6 Flask Blueprints terdaftar", expected_bps.issubset(set(app.blueprints.keys())))
+            web_lines = len(Path(web.__file__).read_text(encoding="utf-8").splitlines())
+            check("ARCH-01: app/web.py factory ringan (< 200 baris)", web_lines < 200, f"({web_lines} baris)")
+
+            # ARCH-02: app.db adalah paket modular dengan re-export lengkap
+            check("ARCH-02: app.db merupakan paket app/db/__init__.py", Path(db.__file__).name == "__init__.py")
+            for sym in ("init_db", "list_gate_logs", "count_gate_logs", "summarize_gate_logs", "list_vehicles", "list_vehicle_bookings", "list_devices", "insert_audit_log"):
+                check(f"ARCH-02: db.{sym} tersedia", hasattr(db, sym))
+
+            # ARCH-04: Template memuat js/core.js + modul spesifik halaman tanpa inline script/style
+            client = app.test_client()
+            client.post("/login", data={"username": "admin", "password": config.ADMIN_PASSWORD})
+            log_id = db.insert_gate_log(session_id="arch4", decision="AUTO_OPEN", plate_text="B 4040 ARC", fused_score=0.95, direction="IN")
+            page_scripts = {
+                "/": "js/dashboard.js",
+                "/upload": "js/upload.js",
+                "/camera": "js/camera.js",
+                "/cameras/settings": "js/camera_settings.js",
+                "/logs": "js/logs.js",
+                f"/logs/{log_id}": "js/log_detail.js",
+                "/training": "js/training.js",
+                "/audit-logs": "js/audit_logs.js",
+            }
+            for path, script_ref in page_scripts.items():
+                resp = client.get(path)
+                html = resp.get_data(as_text=True)
+                check(
+                    f"ARCH-04: {path} muat js/core.js + {script_ref} (CSP-safe)",
+                    resp.status_code == 200
+                    and "js/core.js" in html
+                    and script_ref in html
+                    and "static/app.js" not in html
+                    and "<script>" not in html
+                    and 'style="' not in html,
+                )
+    finally:
+        config.DB_PATH = old_db
+        db._settings_cache.clear()
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -1681,6 +1928,8 @@ def main() -> int:
         test_logging_and_audit_trail,
         test_phase1_bugfixes_regression,
         test_phase2_ui_ux_regression,
+        test_phase3_reports_and_master_data,
+        test_phase4_architecture_regression,
         test_real_plat_nomor_dataset,
         test_signed_sticker_token,
         test_read_plate_robust,

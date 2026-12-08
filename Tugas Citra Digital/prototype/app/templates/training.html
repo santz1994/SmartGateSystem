@@ -6,7 +6,7 @@
 <section class="card">
   <div class="card-head">
     <h2>Proses Training {{ status.active_variant|upper }} — <code>{{ status.run_name }}</code></h2>
-    <a class="btn small" href="{{ url_for('training_page') }}">Refresh Status</a>
+    <a class="btn small" href="{{ url_for('admin.training_page') }}">Refresh Status</a>
   </div>
   <p class="muted">
     Halaman ini memantau metrik training dan model deteksi aktif.
@@ -97,9 +97,10 @@
   {% for plot in status.plots %}
   <div class="card">
     <h3>{{ plot }}</h3>
-    <img class="snapshot" src="{{ url_for('training_plot', name=plot) }}" alt="{{ plot }}">
+    <img class="snapshot" src="{{ url_for('admin.training_plot', name=plot) }}" alt="{{ plot }}">
   </div>
   {% endfor %}
 </section>
 
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/training.js', v=app_version) }}"></script>{% endblock %}

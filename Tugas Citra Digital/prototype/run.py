@@ -34,7 +34,7 @@ def main() -> None:
 
     from app.web import create_app
 
-    app = create_app()
+    app = create_app(start_workers=True)
     if args.prod:
         from waitress import serve
 

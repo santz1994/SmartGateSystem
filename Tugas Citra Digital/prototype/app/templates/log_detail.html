@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="breadcrumb-bar">
-  <a class="btn small" href="{{ url_for('logs_page') }}">← Kembali ke {{ 'Log Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan' }}</a>
+  <a class="btn small" href="{{ url_for('logs.logs_page') }}">← Kembali ke {{ 'Log Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan' }}</a>
 </div>
 <section class="grid">
   <div class="card">
@@ -47,7 +47,7 @@
         </p>
         <p>Durasi Kunjungan: <span class="badge GREEN">{{ dwell_label }}</span></p>
         <table class="kv">
-          <tr><td>Log Pasangan</td><td><a class="btn small" href="{{ url_for('log_detail', log_id=paired_log.id) }}">Lihat Log #{{ paired_log.id }}</a></td></tr>
+          <tr><td>Log Pasangan</td><td><a class="btn small" href="{{ url_for('logs.log_detail', log_id=paired_log.id) }}">Lihat Log #{{ paired_log.id }}</a></td></tr>
           <tr><td>Waktu {{ paired_log.direction }}</td><td>{{ paired_log.created_at }}</td></tr>
           <tr><td>Plat</td><td><code>{{ paired_log.plate_text or '—' }}</code></td></tr>
         </table>
@@ -61,7 +61,7 @@
 
     <h2 class="mt">Snapshot Bukti</h2>
     {% if log.snapshot_url %}
-      <img class="snapshot" src="{{ url_for('snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot">
+      <img class="snapshot" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot">
     {% else %}
       <p class="muted">Tidak ada snapshot.</p>
     {% endif %}
@@ -190,7 +190,7 @@
         <td>{{ '%.0f'|format(e.sharpness) }}</td>
         <td>{{ '%.2f'|format(e.fused_score) }}</td>
         <td>{% if e.is_best_frame %}<span class="badge GREEN">BEST</span>{% endif %}</td>
-        <td>{% if e.image_path %}<img class="thumb" src="{{ url_for('snapshot', relative=e.image_path.replace('snapshots/','')) }}" alt="frame" data-caption="Frame #{{ e.id }} · {{ e.plate_text or '—' }}">{% endif %}</td>
+        <td>{% if e.image_path %}<img class="thumb" src="{{ url_for('dashboard.snapshot', relative=e.image_path.replace('snapshots/','')) }}" alt="frame" data-caption="Frame #{{ e.id }} · {{ e.plate_text or '—' }}">{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -204,7 +204,7 @@
   <div class="stages">
     {% for s in stages %}
       <figure>
-        <img src="{{ url_for('snapshot', relative=s.url.replace('snapshots/','')) }}" alt="{{ s.name }}">
+        <img src="{{ url_for('dashboard.snapshot', relative=s.url.replace('snapshots/','')) }}" alt="{{ s.name }}">
         <figcaption>{{ s.name }}</figcaption>
       </figure>
     {% endfor %}
@@ -212,3 +212,4 @@
 </section>
 {% endif %}
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/log_detail.js', v=app_version) }}"></script>{% endblock %}

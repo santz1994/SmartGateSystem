@@ -2,12 +2,12 @@
 {% block title %}Log Kendaraan — Smart Gate{% endblock %}
 
 {% block content %}
-<section class="card">
+<section class="card no-print">
   <div class="card-head">
     <h2>{{ 'Kargo Sedang di Dalam Area' if auth.current_role() == 'beacukai' else 'Kendaraan Sedang di Dalam Area' }} ({{ inside_vehicles|length }})</h2>
     <div class="actions">
-      <a class="btn small" href="{{ url_for('logs_page', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Filter di Tabel Utama</a>
-      <a class="btn small ok" href="{{ url_for('api_export_logs_csv', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Export CSV Di Dalam</a>
+      <a class="btn small" href="{{ url_for('logs.logs_page', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Filter di Tabel Utama</a>
+      <a class="btn small ok" href="{{ url_for('logs.api_export_logs_csv', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Export CSV Di Dalam</a>
     </div>
   </div>
   {% if inside_vehicles %}
@@ -52,8 +52,8 @@
               {% if v.seal_number %}<span class="muted">Segel: <code>{{ v.seal_number }}</code></span>{% endif %}
             </div>
           </td>
-          <td>{% if v.snapshot_url %}<img class="thumb" src="{{ url_for('snapshot', relative=v.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Di Dalam · #{{ v.id }} · {{ v.plate_text or '—' }} · Masuk {{ v.created_at }}">{% else %}—{% endif %}</td>
-          <td><a class="btn small" href="{{ url_for('log_detail', log_id=v.id) }}">Detail</a></td>
+          <td>{% if v.snapshot_url %}<img class="thumb" src="{{ url_for('dashboard.snapshot', relative=v.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Di Dalam · #{{ v.id }} · {{ v.plate_text or '—' }} · Masuk {{ v.created_at }}">{% else %}—{% endif %}</td>
+          <td><a class="btn small" href="{{ url_for('logs.log_detail', log_id=v.id) }}">Detail</a></td>
         </tr>
         {% endfor %}
       </tbody>
@@ -67,21 +67,51 @@
 
 <section class="card">
   <div class="card-head">
-    <h2>{{ 'Log Pengawasan Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan Terpadu' }} ({{ logs|length }})</h2>
-    <a class="btn ok"
-       href="{{ url_for('api_export_logs_csv',
-                        q=filters.q or None,
-                        direction=filters.direction or None,
-                        visit_category=filters.visit_category or None,
-                        status=filters.status or None,
-                        bc_doc_type=filters.bc_doc_type or None,
-                        date_from=filters.date_from or None,
-                        date_to=filters.date_to or None) }}">
-      Export CSV (HRGA / Bea Cukai)
-    </a>
+    <h2>{{ 'Log Pengawasan Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan Terpadu' }} ({{ pagination.total_count }})</h2>
+    <div class="actions no-print">
+      <button type="button" id="logs-print-btn" class="small">Cetak Laporan</button>
+      <a class="btn ok"
+         href="{{ url_for('logs.api_export_logs_csv',
+                          q=filters.q or None,
+                          direction=filters.direction or None,
+                          visit_category=filters.visit_category or None,
+                          status=filters.status or None,
+                          bc_doc_type=filters.bc_doc_type or None,
+                          date_from=filters.date_from or None,
+                          date_to=filters.date_to or None) }}">
+        Export CSV (HRGA / Bea Cukai)
+      </a>
+    </div>
   </div>
 
-  <form method="get" class="filter-bar">
+  <div class="report-summary" aria-label="Ringkasan Laporan">
+    <div class="summary-chip">
+      <span class="summary-label">Total Pergerakan</span>
+      <strong class="summary-val">{{ summary.total }}</strong>
+    </div>
+    <div class="summary-chip">
+      <span class="summary-label">Total IN</span>
+      <strong class="summary-val">{{ summary.total_in }}</strong>
+    </div>
+    <div class="summary-chip">
+      <span class="summary-label">Total OUT</span>
+      <strong class="summary-val">{{ summary.total_out }}</strong>
+    </div>
+    <div class="summary-chip">
+      <span class="summary-label">Masih di Dalam</span>
+      <strong class="summary-val warn">{{ summary.unclosed_in }}</strong>
+    </div>
+    <div class="summary-chip">
+      <span class="summary-label">Kargo / Dok. BC</span>
+      <strong class="summary-val accent">{{ summary.cargo_bc }}</strong>
+    </div>
+    <div class="summary-chip">
+      <span class="summary-label">Rata-rata Dwell</span>
+      <strong class="summary-val">{{ format_dwell(summary.avg_dwell_minutes) }}</strong>
+    </div>
+  </div>
+
+  <form method="get" id="logs-filter-form" class="filter-bar no-print">
     <label>Cari (Plat / Nama / Vendor / No. BC)
       <input type="text" name="q" value="{{ filters.q }}" placeholder="mis. B9012, BC 4.0, Mitra">
     </label>
@@ -120,14 +150,27 @@
       </select>
     </label>
     <label>Dari Tanggal
-      <input type="date" name="date_from" value="{{ filters.date_from }}">
+      <input type="date" id="logs-date-from" name="date_from" value="{{ filters.date_from }}">
     </label>
     <label>Sampai Tanggal
-      <input type="date" name="date_to" value="{{ filters.date_to }}">
+      <input type="date" id="logs-date-to" name="date_to" value="{{ filters.date_to }}">
+    </label>
+    <label>Baris / Halaman
+      <select name="per_page">
+        {% for opt in per_page_choices %}
+          <option value="{{ opt }}" {% if pagination.per_page == opt %}selected{% endif %}>{{ opt }}</option>
+        {% endfor %}
+      </select>
     </label>
     <div class="filter-actions">
       <button type="submit">Terapkan Filter</button>
-      <a class="btn" href="{{ url_for('logs_page') }}">Reset</a>
+      <a class="btn" href="{{ url_for('logs.logs_page') }}">Reset</a>
+      <span class="date-presets" role="group" aria-label="Preset Tanggal Cepat">
+        <button type="button" class="btn small" data-date-preset="today">Hari Ini</button>
+        <button type="button" class="btn small" data-date-preset="yesterday">Kemarin</button>
+        <button type="button" class="btn small" data-date-preset="7d">7 Hari Terakhir</button>
+        <button type="button" class="btn small" data-date-preset="month">Bulan Ini</button>
+      </span>
     </div>
   </form>
 
@@ -143,7 +186,7 @@
         <th>Dokumen BC &amp; Segel</th>
         <th>Keputusan &amp; Durasi</th>
         <th>Foto</th>
-        <th></th>
+        <th class="no-print"></th>
       </tr>
     </thead>
     <tbody>
@@ -186,8 +229,8 @@
             {% endif %}
           </div>
         </td>
-        <td>{% if log.snapshot_url %}<img class="thumb" src="{{ url_for('snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">{% else %}—{% endif %}</td>
-        <td><a class="btn small" href="{{ url_for('log_detail', log_id=log.id) }}">Detail</a></td>
+        <td>{% if log.snapshot_url %}<img class="thumb" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">{% else %}—{% endif %}</td>
+        <td class="no-print"><a class="btn small" href="{{ url_for('logs.log_detail', log_id=log.id) }}">Detail</a></td>
       </tr>
       {% else %}
       <tr><td colspan="9" class="muted">Tidak ada log yang cocok dengan filter.</td></tr>
@@ -195,5 +238,30 @@
     </tbody>
   </table>
   </div>
+
+  <div class="pagination-bar no-print">
+    <span class="muted small">
+      Menampilkan <strong>{{ pagination.start }}–{{ pagination.end }}</strong> dari <strong>{{ pagination.total_count }}</strong> log
+      (Halaman {{ pagination.page }} / {{ pagination.total_pages }})
+    </span>
+    <div class="page-links">
+      {% if pagination.has_prev %}
+        <a class="btn small" href="{{ url_for('logs.logs_page', page=pagination.page - 1, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">« Sebelumnya</a>
+      {% endif %}
+      {% set p_start = [1, pagination.page - 2]|max %}
+      {% set p_end = [pagination.total_pages, pagination.page + 2]|min %}
+      {% for p in range(p_start, p_end + 1) %}
+        {% if p == pagination.page %}
+          <span class="badge GREEN">{{ p }}</span>
+        {% else %}
+          <a class="btn small" href="{{ url_for('logs.logs_page', page=p, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">{{ p }}</a>
+        {% endif %}
+      {% endfor %}
+      {% if pagination.has_next %}
+        <a class="btn small" href="{{ url_for('logs.logs_page', page=pagination.page + 1, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">Berikutnya »</a>
+      {% endif %}
+    </div>
+  </div>
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/logs.js', v=app_version) }}"></script>{% endblock %}

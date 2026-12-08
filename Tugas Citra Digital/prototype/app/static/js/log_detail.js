@@ -1,0 +1,92 @@
+/* Halaman Detail Log (/logs/<id>): panel kategori dinamis & aksi satpam. */
+
+(() => {
+  const { $, postJSON, showToast } = window.SGS;
+
+  const logCatInput = $('#log-category');
+  function syncCategoryPanels(category) {
+    document.querySelectorAll('.cat-panel[data-cat-panel]').forEach((panel) => {
+      const cats = (panel.dataset.catPanel || '').split(/\s+/);
+      const visible = cats.includes(category);
+      panel.classList.toggle('is-hidden', !visible);
+      panel.setAttribute('aria-hidden', String(!visible));
+    });
+    document.querySelectorAll('button.cat-btn[data-cat]').forEach((btn) => {
+      const active = btn.dataset.cat === category;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+  if (logCatInput) {
+    syncCategoryPanels(logCatInput.value || 'GUEST');
+    document.querySelectorAll('button.cat-btn[data-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        logCatInput.value = btn.dataset.cat;
+        syncCategoryPanels(btn.dataset.cat);
+      });
+    });
+  }
+
+  function collectVisitPayload() {
+    const direction = $('#log-direction') ? $('#log-direction').value : 'IN';
+    const visit_category = $('#log-category') ? $('#log-category').value : 'GUEST';
+    const base = {
+      direction,
+      visit_category,
+      driver_or_guest_name: '',
+      company_or_vendor: '',
+      visit_purpose_or_host: '',
+      bc_doc_type: 'NONE',
+      bc_doc_number: '',
+      seal_number: '',
+    };
+    if (visit_category === 'GUEST') {
+      base.driver_or_guest_name = ($('#f-guest-name')?.value || '').trim();
+      base.company_or_vendor = ($('#f-guest-company')?.value || '').trim();
+      base.visit_purpose_or_host = ($('#f-guest-host')?.value || '').trim();
+    } else if (visit_category === 'CARGO_LOGISTIC') {
+      base.company_or_vendor = ($('#f-cargo-company')?.value || '').trim();
+      base.driver_or_guest_name = ($('#f-cargo-driver')?.value || '').trim();
+      base.visit_purpose_or_host = ($('#f-cargo-purpose')?.value || '').trim();
+      base.bc_doc_type = $('#f-bc-type')?.value || 'NONE';
+      base.bc_doc_number = ($('#f-bc-number')?.value || '').trim();
+      base.seal_number = ($('#f-seal-number')?.value || '').trim();
+    } else {
+      base.driver_or_guest_name = ($('#f-emp-driver')?.value || '').trim();
+      base.company_or_vendor = ($('#f-emp-company')?.value || '').trim();
+      base.visit_purpose_or_host = ($('#f-emp-purpose')?.value || '').trim();
+    }
+    return base;
+  }
+
+  const actionButtons = Array.from(document.querySelectorAll('button[data-action]'));
+  actionButtons.forEach((button) => {
+    button.addEventListener('click', async () => {
+      const action = button.dataset.action;
+      const note = ($('#guard-note')?.value || '').trim();
+      if (action === 'bypass' && !note) {
+        $('#guard-msg').textContent = 'Catatan wajib diisi untuk Bypass (buka pintu manual).';
+        showToast('Catatan wajib diisi untuk Bypass.', 'warn');
+        return;
+      }
+      const body = action === 'reject'
+        ? { action, note }
+        : { action, note, ...collectVisitPayload() };
+      actionButtons.forEach((b) => { b.disabled = true; });
+      try {
+        const { ok, data } = await postJSON(`/api/logs/${button.dataset.log}/action`, body);
+        const msg = data.message || data.error || '';
+        $('#guard-msg').textContent = msg;
+        if (msg) showToast(msg, ok ? 'ok' : 'bad');
+        if (ok) {
+          setTimeout(() => window.location.reload(), 650);
+        } else {
+          actionButtons.forEach((b) => { b.disabled = false; });
+        }
+      } catch (err) {
+        showToast(`Gagal mengirim aksi: ${err.message}`, 'bad');
+        actionButtons.forEach((b) => { b.disabled = false; });
+      }
+    });
+  });
+})();

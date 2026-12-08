@@ -8,7 +8,7 @@
   <div class="card">
     <h2>{{ 'Ubah Data Kendaraan' if edit and edit.id else 'Tambah Kendaraan' }}</h2>
     {% if error %}<p class="badge RED">{{ error }}</p>{% endif %}
-    <form method="post" action="{{ url_for('vehicles_save') }}">
+    <form method="post" action="{{ url_for('vehicles.vehicles_save') }}">
       {{ csrf_input(csrf_token) }}
       {% if edit and edit.id %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
       <p><label>Plat nomor
@@ -42,13 +42,29 @@
       <p><label><input type="checkbox" name="is_active"
         {% if not edit or edit.is_active %}checked{% endif %}> Aktif</label></p>
       <button type="submit">Simpan</button>
-      {% if edit and edit.id %}<a class="btn" href="{{ url_for('vehicles_page') }}">Batal</a>{% endif %}
+      {% if edit and edit.id %}<a class="btn" href="{{ url_for('vehicles.vehicles_page') }}">Batal</a>{% endif %}
     </form>
   </div>
   {% endif %}
 
   <div class="card">
     <h2>Daftar Kendaraan ({{ rows|length }})</h2>
+    <form method="get" class="filter-bar">
+      <label>Cari (Plat / Pemilik{% if show_sticker_ui %} / Stiker{% endif %})
+        <input type="text" name="q" value="{{ q }}" placeholder="mis. B1234, Ahmad">
+      </label>
+      <label>Status
+        <select name="status">
+          <option value="all" {% if status_filter == 'all' %}selected{% endif %}>Semua</option>
+          <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Aktif</option>
+          <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Nonaktif</option>
+        </select>
+      </label>
+      <div class="filter-actions">
+        <button type="submit">Cari</button>
+        <a class="btn" href="{{ url_for('vehicles.vehicles_page') }}">Reset</a>
+      </div>
+    </form>
     <div class="table-scroll">
     <table class="data">
       <thead>
@@ -67,8 +83,8 @@
           <td><span class="badge {{ 'GREEN' if row.is_active else 'RED' }}">{{ 'Aktif' if row.is_active else 'Nonaktif' }}</span></td>
           <td>
             {% if can_edit %}
-            <a class="btn small" href="{{ url_for('vehicles_page', edit=row.id) }}">Ubah</a>
-            <form method="post" action="{{ url_for('vehicles_delete', vehicle_id=row.id) }}" class="inline-form">
+            <a class="btn small" href="{{ url_for('vehicles.vehicles_page', edit=row.id) }}">Ubah</a>
+            <form method="post" action="{{ url_for('vehicles.vehicles_delete', vehicle_id=row.id) }}" class="inline-form">
               {{ csrf_input(csrf_token) }}
               <button class="small" type="submit" data-confirm="Hapus kendaraan {{ row.plate_number|e }}?">Hapus</button>
             </form>

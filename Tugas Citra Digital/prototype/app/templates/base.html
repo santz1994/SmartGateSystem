@@ -18,29 +18,29 @@
       <span class="muted">Sistem Log Kendaraan Terpadu</span>
     </div>
     {% set role = auth.current_role() %}
-    {% set ep = request.endpoint or '' %}
+    {% set ep = (request.endpoint or '').split('.')[-1] %}
     {% if role %}
     <nav aria-label="Navigasi Utama">
-      <a href="{{ url_for('dashboard') }}" {% if ep == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
+      <a href="{{ url_for('dashboard.dashboard') }}" {% if ep == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
       {% if role in ('admin', 'satpam') %}
-        <a href="{{ url_for('upload_page') }}" {% if ep == 'upload_page' %}aria-current="page"{% endif %}>Foto Manual</a>
-        <a href="{{ url_for('camera_page') }}" {% if ep == 'camera_page' %}aria-current="page"{% endif %}>Kamera</a>
+        <a href="{{ url_for('dashboard.upload_page') }}" {% if ep == 'upload_page' %}aria-current="page"{% endif %}>Foto Manual</a>
+        <a href="{{ url_for('cameras.camera_page') }}" {% if ep == 'camera_page' %}aria-current="page"{% endif %}>Kamera</a>
       {% endif %}
       {% if role in ('admin', 'satpam', 'hrga') %}
-        <a href="{{ url_for('vehicles_page') }}" {% if ep == 'vehicles_page' %}aria-current="page"{% endif %}>Kendaraan</a>
+        <a href="{{ url_for('vehicles.vehicles_page') }}" {% if ep == 'vehicles_page' %}aria-current="page"{% endif %}>Kendaraan</a>
       {% endif %}
       {% if role in ('admin', 'hrga') %}
-        <a href="{{ url_for('bookings_page') }}" {% if ep == 'bookings_page' %}aria-current="page"{% endif %}>Jadwal / Izin</a>
+        <a href="{{ url_for('vehicles.bookings_page') }}" {% if ep == 'bookings_page' %}aria-current="page"{% endif %}>Jadwal / Izin</a>
       {% endif %}
-      <a href="{{ url_for('logs_page') }}" {% if ep in ('logs_page', 'log_detail') %}aria-current="page"{% endif %}>{{ 'Log Bea Cukai' if role == 'beacukai' else 'Log Kendaraan' }}</a>
+      <a href="{{ url_for('logs.logs_page') }}" {% if ep in ('logs_page', 'log_detail') %}aria-current="page"{% endif %}>{{ 'Log Bea Cukai' if role == 'beacukai' else 'Log Kendaraan' }}</a>
       {% if role == 'admin' %}
       <details class="nav-dropdown">
         <summary {% if ep in ('camera_settings_page', 'audit_logs_page', 'training_page') %}aria-current="page"{% endif %}>Sistem ▾</summary>
         <div class="nav-dropdown-menu">
-          <a href="{{ url_for('camera_settings_page') }}" {% if ep == 'camera_settings_page' %}aria-current="page"{% endif %}>Pengaturan Kamera</a>
-          <a href="{{ url_for('audit_logs_page') }}" {% if ep == 'audit_logs_page' %}aria-current="page"{% endif %}>Audit Operator</a>
-          <a href="{{ url_for('training_page') }}" {% if ep == 'training_page' %}aria-current="page"{% endif %}>Training</a>
-          <a href="{{ url_for('api_health') }}" target="_blank">Health</a>
+          <a href="{{ url_for('cameras.camera_settings_page') }}" {% if ep == 'camera_settings_page' %}aria-current="page"{% endif %}>Pengaturan Kamera</a>
+          <a href="{{ url_for('admin.audit_logs_page') }}" {% if ep == 'audit_logs_page' %}aria-current="page"{% endif %}>Audit Operator</a>
+          <a href="{{ url_for('admin.training_page') }}" {% if ep == 'training_page' %}aria-current="page"{% endif %}>Training</a>
+          <a href="{{ url_for('dashboard.api_health') }}" target="_blank">Health</a>
         </div>
       </details>
       {% endif %}
@@ -48,7 +48,7 @@
     <div class="userbar muted">
       <span>{{ auth.current_user() }}</span>
       <span class="badge role-{{ role }}">{{ role_labels.get(role, role) }}</span>
-      <form method="post" action="{{ url_for('logout') }}" class="inline-form">
+      <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
         {{ csrf_input(csrf_token) }}
         <button class="small" type="submit">Keluar</button>
       </form>
@@ -78,7 +78,7 @@
     </div>
     <img id="lightbox-img" src="" alt="Pratinjau foto bukti">
   </dialog>
-  <script src="{{ url_for('static', filename='app.js', v=app_version) }}"></script>
+  <script src="{{ url_for('static', filename='js/core.js', v=app_version) }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

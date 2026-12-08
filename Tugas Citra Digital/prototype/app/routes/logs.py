@@ -1,0 +1,304 @@
+"""Blueprint log kendaraan, detail log, API log, ekspor CSV, dan aksi satpam."""
+
+from __future__ import annotations
+
+import csv
+import io
+from datetime import datetime
+from typing import Any
+
+from flask import Blueprint, Response, abort, jsonify, render_template, request
+
+from .. import auth, config, db, fusion, ocr, service
+from .common import record_audit
+
+bp = Blueprint("logs", __name__)
+
+
+def _csv_safe(value: Any) -> str:
+    """Cegah CSV formula injection saat berkas dibuka di Microsoft Excel."""
+    text = "" if value is None else str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
+def _extract_log_filters(args: Any, role: str | None) -> dict[str, str]:
+    """Ambil & normalisasi parameter filter log dari query string."""
+    visit_category = (args.get("visit_category") or "").strip().upper()
+    if role == "beacukai" and not visit_category and "visit_category" not in args:
+        visit_category = "CARGO_LOGISTIC"
+    return {
+        "q": (args.get("q") or "").strip(),
+        "direction": (args.get("direction") or "").strip().upper(),
+        "visit_category": visit_category,
+        "status": (args.get("status") or args.get("decision") or "").strip().upper(),
+        "bc_doc_type": (args.get("bc_doc_type") or "").strip().upper(),
+        "date_from": (args.get("date_from") or "").strip(),
+        "date_to": (args.get("date_to") or "").strip(),
+    }
+
+
+def _query_logs_from_filters(filters: dict[str, str], limit: int = 200, offset: int = 0) -> list[Any]:
+    return db.list_gate_logs(
+        limit=limit,
+        offset=offset,
+        q=filters["q"] or None,
+        direction=filters["direction"] or None,
+        visit_category=filters["visit_category"] or None,
+        status=filters["status"] or None,
+        bc_doc_type=filters["bc_doc_type"] or None,
+        date_from=filters["date_from"] or None,
+        date_to=filters["date_to"] or None,
+    )
+
+
+def _count_logs_from_filters(filters: dict[str, str]) -> int:
+    return db.count_gate_logs(
+        q=filters["q"] or None,
+        direction=filters["direction"] or None,
+        visit_category=filters["visit_category"] or None,
+        status=filters["status"] or None,
+        bc_doc_type=filters["bc_doc_type"] or None,
+        date_from=filters["date_from"] or None,
+        date_to=filters["date_to"] or None,
+    )
+
+
+def _summarize_logs_from_filters(filters: dict[str, str]) -> dict[str, Any]:
+    return db.summarize_gate_logs(
+        q=filters["q"] or None,
+        direction=filters["direction"] or None,
+        visit_category=filters["visit_category"] or None,
+        status=filters["status"] or None,
+        bc_doc_type=filters["bc_doc_type"] or None,
+        date_from=filters["date_from"] or None,
+        date_to=filters["date_to"] or None,
+    )
+
+
+def _stage_files(session_id: str) -> list[dict[str, str]]:
+    """Daftar gambar tahap pipeline untuk halaman detail log."""
+    folder = config.SNAPSHOT_DIR / session_id / "stages"
+    if not folder.is_dir():
+        return []
+    order = ["original", "clahe", "denoise", "gray", "plate_raw", "plate_crop", "plate_enhanced", "sticker_crop"]
+    files = sorted(folder.glob("*.png"))
+    files.sort(key=lambda p: (order.index(p.stem.split("_")[-1]) if p.stem.split("_")[-1] in order else 99, p.name))
+    return [{"name": p.stem, "url": f"snapshots/{session_id}/stages/{p.name}"} for p in files]
+
+
+@bp.get("/logs")
+@auth.login_required
+def logs_page() -> str:
+    role = auth.current_role()
+    filters = _extract_log_filters(request.args, role)
+    per_page_choices = (25, 50, 100)
+    per_page = request.args.get("per_page", default=50, type=int) or 50
+    if per_page not in per_page_choices:
+        per_page = 50
+    page = max(1, request.args.get("page", default=1, type=int) or 1)
+    total_count = _count_logs_from_filters(filters)
+    total_pages = max(1, (total_count + per_page - 1) // per_page)
+    page = min(page, total_pages)
+    offset = (page - 1) * per_page
+
+    rows = _query_logs_from_filters(filters, limit=per_page, offset=offset)
+    summary = _summarize_logs_from_filters(filters)
+    inside_vehicles = db.list_inside_vehicles(
+        visit_category="CARGO_LOGISTIC" if role == "beacukai" else None,
+        limit=100,
+    )
+    pagination = {
+        "page": page,
+        "per_page": per_page,
+        "total_count": total_count,
+        "total_pages": total_pages,
+        "start": offset + 1 if total_count > 0 else 0,
+        "end": min(offset + len(rows), total_count),
+        "has_prev": page > 1,
+        "has_next": page < total_pages,
+    }
+    return render_template(
+        "logs.html",
+        logs=rows,
+        inside_vehicles=inside_vehicles,
+        summary=summary,
+        pagination=pagination,
+        per_page_choices=per_page_choices,
+        labels=fusion.DECISION_LABEL,
+        alerts=fusion.DECISION_ALERT,
+        filters=filters,
+        visit_categories=db.VISIT_CATEGORIES,
+        bc_doc_types=db.BC_DOC_TYPES,
+        backend=ocr.active_backend(),
+    )
+
+
+@bp.get("/logs/<int:log_id>")
+@auth.login_required
+def log_detail(log_id: int) -> str:
+    row = db.get_gate_log(log_id)
+    if row is None:
+        abort(404)
+    log_dict = dict(row)
+    paired_row = db.get_gate_log(log_dict["paired_log_id"]) if log_dict.get("paired_log_id") else None
+    primary_device = (
+        db.serialize_device(dev_row, mask_credentials=True)
+        if log_dict.get("primary_device_id") and (dev_row := db.get_device(int(log_dict["primary_device_id"])))
+        else None
+    )
+    role = auth.current_role()
+    return render_template(
+        "log_detail.html",
+        log=log_dict,
+        paired_log=dict(paired_row) if paired_row is not None else None,
+        primary_device=primary_device,
+        dwell_label=db.format_dwell(log_dict.get("dwell_minutes")),
+        events=[dict(e) for e in db.list_detection_events(row["session_id"])],
+        labels=fusion.DECISION_LABEL,
+        alerts=fusion.DECISION_ALERT,
+        pending=row["decision"] in fusion.PENDING_DECISIONS,
+        can_act=role in ("admin", "satpam"),
+        visit_categories=db.VISIT_CATEGORIES,
+        bc_doc_types=db.BC_DOC_TYPES,
+        stages=_stage_files(row["session_id"]),
+        backend=ocr.active_backend(),
+    )
+
+
+@bp.get("/api/logs")
+@auth.login_required
+def api_list_logs() -> Any:
+    role = auth.current_role()
+    filters = _extract_log_filters(request.args, role)
+    limit = min(max(request.args.get("limit", default=100, type=int) or 100, 1), 500)
+    rows = _query_logs_from_filters(filters, limit=limit)
+    return jsonify({"filters": filters, "count": len(rows), "logs": [dict(r) for r in rows]})
+
+
+@bp.get("/api/logs/export.csv")
+@auth.login_required
+def api_export_logs_csv() -> Any:
+    """Ekspor laporan audit CSV UTF-8 dengan BOM (siap dibuka langsung di Excel)."""
+    role = auth.current_role()
+    filters = _extract_log_filters(request.args, role)
+    export_limit = 5000
+    rows = _query_logs_from_filters(filters, limit=export_limit + 1)
+    truncated = len(rows) > export_limit
+    if truncated:
+        rows = rows[:export_limit]
+
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "ID",
+            "Waktu",
+            "Arah",
+            "Kategori",
+            "Plat Nomor",
+            "Stiker",
+            "Keputusan",
+            "Skor Fusi",
+            "Pasangan Log ID",
+            "Durasi (Menit)",
+            "Nama Pengemudi / Tamu",
+            "Perusahaan / Ekspedisi",
+            "Tujuan / PIC",
+            "Jenis Dokumen BC",
+            "No. Dokumen BC / Surat Jalan",
+            "No. Segel",
+            "Petugas Override",
+            "Catatan Audit",
+            "Waktu Override",
+            "Jalur (Lane)",
+            "Alasan / Sumber Keputusan",
+            "Cross-Lane Assist",
+        ]
+    )
+    for row in rows:
+        direction_label = "Masuk (IN)" if row["direction"] == "IN" else "Keluar (OUT)"
+        lane_val = row["lane_id"] or ("LANE_OUT" if row["direction"] == "OUT" else "LANE_IN")
+        category_label = db.VISIT_CATEGORY_LABELS.get(row["visit_category"], row["visit_category"])
+        decision_label = fusion.DECISION_LABEL.get(row["decision"], row["decision"])
+        assist_label = "Ya" if row["assist_used"] else "Tidak"
+        writer.writerow(
+            [
+                _csv_safe(row["id"]),
+                _csv_safe(row["created_at"]),
+                _csv_safe(direction_label),
+                _csv_safe(category_label),
+                _csv_safe(row["plate_text"] or ""),
+                _csv_safe(row["sticker_code"] or ""),
+                _csv_safe(decision_label),
+                f"{float(row['fused_score'] or 0.0):.2f}",
+                _csv_safe(row["paired_log_id"] if row["paired_log_id"] is not None else ""),
+                _csv_safe(row["dwell_minutes"] if row["dwell_minutes"] is not None else ""),
+                _csv_safe(row["driver_or_guest_name"]),
+                _csv_safe(row["company_or_vendor"]),
+                _csv_safe(row["visit_purpose_or_host"]),
+                _csv_safe(row["bc_doc_type"]),
+                _csv_safe(row["bc_doc_number"]),
+                _csv_safe(row["seal_number"]),
+                _csv_safe(row["override_by"] or ""),
+                _csv_safe(row["override_note"] or ""),
+                _csv_safe(row["override_at"] or ""),
+                _csv_safe(lane_val),
+                _csv_safe(row["reason"] or ""),
+                _csv_safe(assist_label),
+            ]
+        )
+    if truncated:
+        writer.writerow(
+            [
+                "PERINGATAN",
+                f"Data melebihi batas {export_limit} baris — persempit filter tanggal untuk ekspor penuh.",
+            ]
+        )
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    return Response(
+        buf.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="smartgate_logs_{stamp}.csv"',
+            "Cache-Control": "no-store",
+            "X-Export-Truncated": "true" if truncated else "false",
+        },
+    )
+
+
+@bp.post("/api/logs/<int:log_id>/action")
+@auth.login_required
+@auth.roles_required("admin", "satpam")
+def api_guard_action(log_id: int) -> Any:
+    payload = request.get_json(silent=True) or {}
+    meta_keys = (
+        "direction",
+        "visit_category",
+        "driver_or_guest_name",
+        "company_or_vendor",
+        "visit_purpose_or_host",
+        "bc_doc_type",
+        "bc_doc_number",
+        "seal_number",
+    )
+    metadata = {k: payload[k] for k in meta_keys if k in payload}
+    ok, message = service.guard_action(
+        log_id,
+        str(payload.get("action", "")),
+        auth.current_user() or "",
+        str(payload.get("note") or ""),
+        metadata=metadata or None,
+    )
+    if ok:
+        act_map = {"bypass": "MANUAL_OVERRIDE", "reject": "REJECTED", "update": "LOG_METADATA_UPDATE"}
+        record_audit(
+            act_map.get(str(payload.get("action", "")), "GUARD_ACTION"),
+            "gate_log",
+            log_id,
+            {"note": str(payload.get("note") or ""), "metadata": metadata},
+        )
+    return jsonify({"ok": ok, "message": message}), (200 if ok else 400)

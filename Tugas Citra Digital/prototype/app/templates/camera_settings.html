@@ -5,7 +5,7 @@
 <section class="card" id="cam-global-card">
   <div class="card-head">
     <h2>Pengaturan Global Multi-Kamera 4 Channel</h2>
-    <a class="btn small" href="{{ url_for('camera_page') }}">Buka Live Grid 4CH</a>
+    <a class="btn small" href="{{ url_for('cameras.camera_page') }}">Buka Live Grid 4CH</a>
   </div>
   <p class="muted small">
     Konfigurasi 1–4 slot kamera secara fleksibel (IP Camera RTSP maupun USB Webcam WebRTC).
@@ -140,3 +140,4 @@
   {% endfor %}
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/camera_settings.js', v=app_version) }}"></script>{% endblock %}

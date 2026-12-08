@@ -5,16 +5,16 @@
 {% block content %}
 {% set is_bc = auth.current_role() == 'beacukai' %}
 <section class="kpi-grid" id="kpi-strip">
-  <a class="kpi-card" href="{{ url_for('logs_page', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if is_bc else None) }}">
+  <a class="kpi-card" href="{{ url_for('logs.logs_page', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if is_bc else None) }}">
     <span class="kpi-label">{{ 'Kargo di Dalam Area (Unclosed IN)' if is_bc else 'Kendaraan di Dalam Area (Unclosed IN)' }}</span>
     <strong class="kpi-value warn">{{ stats.get('UNCLOSED_CARGO_IN', 0) if is_bc else stats.get('UNCLOSED_IN', 0) }}</strong>
   </a>
-  <a class="kpi-card" href="{{ url_for('logs_page', visit_category='CARGO_LOGISTIC') }}">
+  <a class="kpi-card" href="{{ url_for('logs.logs_page', visit_category='CARGO_LOGISTIC') }}">
     <span class="kpi-label">Pergerakan Kargo / Bea Cukai Hari Ini</span>
     <strong class="kpi-value accent">{{ stats.get('CARGO_TODAY', 0) }}</strong>
   </a>
   {% if not is_bc %}
-  <a class="kpi-card" href="{{ url_for('logs_page', visit_category='GUEST', status='UNCLOSED_IN') }}">
+  <a class="kpi-card" href="{{ url_for('logs.logs_page', visit_category='GUEST', status='UNCLOSED_IN') }}">
     <span class="kpi-label">Tamu &amp; Mobil Dinas Aktif</span>
     <strong class="kpi-value ok">{{ stats.get('ACTIVE_GUEST_COMPANY', 0) }}</strong>
     <span class="muted small">Jadwal aktif: {{ stats.get('ACTIVE_BOOKINGS', 0) }}</span>
@@ -98,7 +98,7 @@
               </div>
               <div class="muted small">{{ log.reason }}</div>
             </div>
-            <a class="btn small" href="{{ url_for('log_detail', log_id=log.id) }}">Tangani</a>
+            <a class="btn small" href="{{ url_for('logs.log_detail', log_id=log.id) }}">Tangani</a>
           </div>
         {% endfor %}
       {% else %}
@@ -111,10 +111,10 @@
     <h2>Akses Cepat {{ role_labels.get(auth.current_role(), auth.current_role()) }}</h2>
     <p class="muted">Akun Anda memiliki akses kepatuhan (<em>read-only</em> pada kontrol gerbang).</p>
     <div class="actions">
-      <a class="btn" href="{{ url_for('logs_page') }}">Buka Log Kendaraan</a>
-      <a class="btn" href="{{ url_for('api_export_logs_csv') }}">Export CSV Laporan</a>
+      <a class="btn" href="{{ url_for('logs.logs_page') }}">Buka Log Kendaraan</a>
+      <a class="btn" href="{{ url_for('logs.api_export_logs_csv') }}">Export CSV Laporan</a>
       {% if can_manage_bookings %}
-        <a class="btn" href="{{ url_for('bookings_page') }}">Kelola Jadwal / Izin Kendaraan</a>
+        <a class="btn" href="{{ url_for('vehicles.bookings_page') }}">Kelola Jadwal / Izin Kendaraan</a>
       {% endif %}
     </div>
   </div>
@@ -147,8 +147,8 @@
             <span class="muted small">{{ format_dwell(log.dwell_minutes) }}</span>
           </div>
         </td>
-        <td>{% if log.snapshot_url %}<img class="thumb" src="{{ url_for('snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">{% else %}—{% endif %}</td>
-        <td><a class="btn small" href="{{ url_for('log_detail', log_id=log.id) }}">Detail</a></td>
+        <td>{% if log.snapshot_url %}<img class="thumb" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">{% else %}—{% endif %}</td>
+        <td><a class="btn small" href="{{ url_for('logs.log_detail', log_id=log.id) }}">Detail</a></td>
       </tr>
       {% else %}
       <tr><td colspan="8" class="muted">Belum ada log. Jalankan simulasi atau unggah foto.</td></tr>
@@ -160,3 +160,4 @@
 {% endblock %}
 
 {% block head %}<meta name="sgs-poll" content="1">{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js', v=app_version) }}"></script>{% endblock %}
