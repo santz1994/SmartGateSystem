@@ -3,6 +3,32 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-08 (Fase 0–2 & Operasional)] — Perbaikan DevOps, Bug Kritis, UI/UX CSP-Safe & Filter Skor Log
+
+### Added
+- **Filter Skor Minimum Log (`SGS_MIN_LOG_SCORE=0.60`) (`app/config.py`, `app/service.py`, `app/static/app.js`, `.env.example`)**: Hasil deteksi dengan `fused_score < 0.60` (di bawah 60%) tidak dicatat ke `gate_logs` / `detection_events` (`log_skipped_low_score=True`, `log_id=None`), sehingga halaman `/logs` bebas dari noise pembacaan berkeyakinan rendah.
+- **Panel *Kendaraan Sedang di Dalam Area* di `/logs` (`app/db.py`, `app/web.py`, `app/templates/logs.html`, `app/static/style.css`)**: Menambahkan fungsi `db.list_inside_vehicles()` (`direction='IN' AND paired_log_id IS NULL AND decision <> 'REJECTED'`, dengan perhitungan durasi real-time `elapsed_minutes`) serta panel lipat (`<details class="inside-panel">`, scroll terbatas `360px` dengan header sticky) di atas halaman `/logs` beserta tombol cepat **Filter di Tabel Utama** dan **Export CSV Di Dalam**.
+- **Feature Flag UI Stiker QR (`SGS_SHOW_STICKER_UI=0`, `UX-02`)**: Menyembunyikan input, tombol toggle, dan kolom Stiker QR secara default pada `dashboard.html`, `camera.html`, `upload.html`, `vehicles.html`, `log_detail.html`, serta `renderResult()` di `app.js` agar fokus pada pembacaan TNKB (dapat diaktifkan kembali via `SGS_SHOW_STICKER_UI=1`).
+- **Komponen Toast, Modal Konfirmasi & Lightbox Foto CSP-Safe (`UX-07`, `UX-09`)**: Menggantikan seluruh `alert()` / `confirm()` native dengan `showToast()` & `showConfirm()` berbasis `<dialog>`, serta menambahkan lightbox klik pada thumbnail foto bukti (`.thumb`) melalui event delegation.
+- **Kalibrasi ROI Drag-Select & Sinkronisasi Jalur (`UX-06`)**: Admin dapat menggambar kotak ROI langsung dengan pointer drag pada `<canvas class="roi-canvas">` di `/cameras/settings`, dan perubahan `direction` (`IN`/`OUT`) otomatis menyinkronkan `lane_id` (`LANE_IN`/`LANE_OUT`).
+- **34 Pemeriksaan Regresi Baru (`tests/test_pipeline.py`)**: Mencakup `test_phase1_bugfixes_regression()` (`BUG-01`–`BUG-07`), `test_phase2_ui_ux_regression()` (`UX-01`–`UX-09` + verifikasi CSP), filter `MIN_LOG_SCORE=0.60`, dan `list_inside_vehicles()` (**total 268 pemeriksaan lulus**).
+
+### Changed
+- **Topbar Dropdown & RBAC Simulasi/Health (`UX-01`)**: Menu sekunder `admin` (`Pengaturan Kamera`, `Audit Operator`, `Training`, `Health`) dikelompokkan dalam `<details class="nav-dropdown">` (**Sistem ▾**); tautan `Health`, kartu **Simulasi Multi-Kamera**, dan endpoint `POST /api/simulate` dibatasi khusus role `admin` (`@auth.admin_required`).
+- **Perbaikan Halaman `/training` (`UX-03`)**: Menghapus `<meta http-equiv="refresh" content="15">` yang mereset pilihan radio model, menggantinya dengan tombol **Refresh Status** manual dan judul dinamis mengikuti model aktif (`status.active_variant`).
+- **Proteksi Double-Submit, Breadcrumb & Kontras Aksesibilitas (`UX-04`, `UX-05`, `UX-08`)**: Menambahkan state `button:disabled`, disable otomatis pada seluruh handler `fetch`, `maxlength="64"` stiker & label kendaraan ramah baca di `vehicles.html`, tombol **← Kembali ke Log Kendaraan** di `log_detail.html`, kontras `button.bad` (`#ffffff` di atas merah), serta perataan horizontal tombol `.filter-actions`.
+- **Docker Build OCR Opsional (`OPS-01`)**: Memperbaiki `Dockerfile` dengan `ARG INSTALL_OCR=1` agar secara default menginstal `requirements-ocr.txt` (engine OCR aktif, tidak jatuh ke fallback template) sambil mendukung `--build-arg INSTALL_OCR=0` untuk CI ringan.
+
+### Fixed
+- **`BUG-01` (KPI Bea Cukai)**: Menambahkan metrik `UNCLOSED_CARGO_IN` di `db.stats()` sehingga KPI *Kargo di Dalam Area* role `beacukai` konsisten 100% dengan filter `CARGO_LOGISTIC`.
+- **`BUG-02` (Zona Waktu UTC vs WIB)**: Menstandarkan seluruh `datetime('now')` / `date('now')` di `app/db.py` menjadi `datetime('now', 'localtime')` / `date('now', 'localtime')` agar selaras dengan input `datetime-local` di `/bookings`.
+- **`BUG-03` (Unpair Atomik `OUT` → `IN`)**: Mengubah arah log `OUT` yang sudah berpasangan kembali ke `IN` di `db.update_gate_log_metadata()` kini mereset `paired_log_id` & `dwell_minutes` menjadi `NULL` pada kedua baris log terkait.
+- **`BUG-04` & `BUG-05` (Optimasi RTSP & MJPEG)**: Menghapus polling `db.settings()` dari `_rtsp_loop()` dengan cache `_motion_gate_enabled` di `CameraManager`, serta menghentikan `mjpeg_generator()` segera saat kamera dinonaktifkan atau non-RTSP.
+- **`BUG-06` (Polling Dashboard)**: `/api/alerts` kini menyertakan `pending_count` dan `camera_signature` sehingga panel dashboard otomatis ter-refresh saat status kamera atau antrean pending berubah meski `latest_id` tetap.
+- **`BUG-07` (Status Booking Kadaluarsa)**: `db.list_vehicle_bookings()` dan `bookings.html` mengevaluasi status efektif `EXPIRED` untuk jadwal `ACTIVE` yang melewati `valid_until` (tampil dengan badge `MUTED` tanpa tombol **Batalkan**).
+
+---
+
 ## [2026-12-08] — Audit & Hardening Sistem Logging, Audit Operator & Concurrency SQLite
 
 ### Added

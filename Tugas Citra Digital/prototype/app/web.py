@@ -269,6 +269,7 @@ def create_app() -> Flask:
             "role_labels": auth.ROLE_LABELS,
             "visit_category_labels": db.VISIT_CATEGORY_LABELS,
             "format_dwell": db.format_dwell,
+            "show_sticker_ui": config.SHOW_STICKER_UI,
         }
 
     # --- Halaman --------------------------------------------------------------
@@ -293,6 +294,7 @@ def create_app() -> Flask:
             backend=ocr.active_backend(),
             decoders=sticker.available_decoders(),
             vehicles=_vehicles(),
+            is_admin=role == "admin",
             can_operate=role in ("admin", "satpam"),
             can_manage_bookings=role in ("admin", "hrga"),
         )
@@ -309,9 +311,14 @@ def create_app() -> Flask:
         role = auth.current_role()
         filters = _extract_log_filters(request.args, role)
         rows = _query_logs_from_filters(filters, limit=200)
+        inside_vehicles = db.list_inside_vehicles(
+            visit_category="CARGO_LOGISTIC" if role == "beacukai" else None,
+            limit=100,
+        )
         return render_template(
             "logs.html",
             logs=rows,
+            inside_vehicles=inside_vehicles,
             labels=fusion.DECISION_LABEL,
             alerts=fusion.DECISION_ALERT,
             filters=filters,
@@ -571,7 +578,7 @@ def create_app() -> Flask:
 
     @app.post("/api/simulate")
     @auth.login_required
-    @auth.roles_required("admin", "satpam")
+    @auth.admin_required
     def api_simulate() -> Any:
         """Simulasi multi-kamera 2CH / 4CH (IN atau OUT) serta opsi uji Cross-Lane Assist."""
         payload = request.get_json(silent=True) or {}
@@ -1146,6 +1153,7 @@ def _vehicles_page(edit: dict[str, Any] | None = None, error: str | None = None)
         edit=edit,
         error=error,
         vehicle_types=[(key, vehicles.label(key)) for key in VEHICLE_TYPES],
+        vehicle_type_labels={key: vehicles.label(key) for key in VEHICLE_TYPES},
         owner_types=OWNER_TYPES,
         can_edit=auth.current_role() == "admin",
         backend=ocr.active_backend(),

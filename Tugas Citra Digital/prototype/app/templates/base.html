@@ -7,6 +7,7 @@
   <title>{% block title %}Smart Gate Prototype{% endblock %}</title>
   {% block head %}{% endblock %}
   <meta name="csrf" content="{{ csrf_token }}">
+  <meta name="sgs-show-sticker" content="{{ '1' if show_sticker_ui else '0' }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=app_version) }}">
 </head>
 <body>
@@ -31,13 +32,18 @@
       {% if role in ('admin', 'hrga') %}
         <a href="{{ url_for('bookings_page') }}" {% if ep == 'bookings_page' %}aria-current="page"{% endif %}>Jadwal / Izin</a>
       {% endif %}
-      {% if role == 'admin' %}
-        <a href="{{ url_for('camera_settings_page') }}" {% if ep == 'camera_settings_page' %}aria-current="page"{% endif %}>Pengaturan Kamera</a>
-        <a href="{{ url_for('audit_logs_page') }}" {% if ep == 'audit_logs_page' %}aria-current="page"{% endif %}>Audit Operator</a>
-        <a href="{{ url_for('training_page') }}" {% if ep == 'training_page' %}aria-current="page"{% endif %}>Training</a>
-      {% endif %}
       <a href="{{ url_for('logs_page') }}" {% if ep in ('logs_page', 'log_detail') %}aria-current="page"{% endif %}>{{ 'Log Bea Cukai' if role == 'beacukai' else 'Log Kendaraan' }}</a>
-      <a href="{{ url_for('api_health') }}" target="_blank">Health</a>
+      {% if role == 'admin' %}
+      <details class="nav-dropdown">
+        <summary {% if ep in ('camera_settings_page', 'audit_logs_page', 'training_page') %}aria-current="page"{% endif %}>Sistem ▾</summary>
+        <div class="nav-dropdown-menu">
+          <a href="{{ url_for('camera_settings_page') }}" {% if ep == 'camera_settings_page' %}aria-current="page"{% endif %}>Pengaturan Kamera</a>
+          <a href="{{ url_for('audit_logs_page') }}" {% if ep == 'audit_logs_page' %}aria-current="page"{% endif %}>Audit Operator</a>
+          <a href="{{ url_for('training_page') }}" {% if ep == 'training_page' %}aria-current="page"{% endif %}>Training</a>
+          <a href="{{ url_for('api_health') }}" target="_blank">Health</a>
+        </div>
+      </details>
+      {% endif %}
     </nav>
     <div class="userbar muted">
       <span>{{ auth.current_user() }}</span>
@@ -57,6 +63,21 @@
   <footer class="muted">
     Smart Gate System — SQLite + OpenCV/ONNX. OCR backend: <code>{{ backend if backend is defined else 'n/a' }}</code>
   </footer>
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+  <dialog id="confirm-dialog" class="sgs-modal" aria-labelledby="confirm-dialog-msg">
+    <p id="confirm-dialog-msg" class="sgs-modal-msg"></p>
+    <div class="actions sgs-modal-actions">
+      <button type="button" id="confirm-cancel">Batal</button>
+      <button type="button" id="confirm-ok" class="bad">Lanjutkan</button>
+    </div>
+  </dialog>
+  <dialog id="lightbox-dialog" class="sgs-lightbox" aria-label="Pratinjau Foto Bukti">
+    <div class="sgs-lightbox-bar">
+      <span id="lightbox-caption" class="muted small"></span>
+      <button type="button" id="lightbox-close" class="small">Tutup</button>
+    </div>
+    <img id="lightbox-img" src="" alt="Pratinjau foto bukti">
+  </dialog>
   <script src="{{ url_for('static', filename='app.js', v=app_version) }}"></script>
   {% block scripts %}{% endblock %}
 </body>

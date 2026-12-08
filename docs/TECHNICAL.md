@@ -472,6 +472,11 @@ Log terstruktur JSON dengan `session_id` sebagai korelasi utama; dikumpulkan ole
 | Fase 3 | Multi-gate, RFID UHF sebagai jalur ketiga, analitik akurasi & dasbor KPI |
 | Fase 4 | Pembelajaran ulang otomatis dari kasus salah klasifikasi, OCR adaptif per gate |
 
+### Status Hardening Implementasi Prototipe (`Tugas Citra Digital/prototype/`, 8 Des 2026)
+- **DevOps & Container (`Dockerfile`)**: Mendukung `ARG INSTALL_OCR=1` untuk menginstal `requirements-ocr.txt` secara default di image produksi (tidak jatuh ke fallback template OCR) serta `--build-arg INSTALL_OCR=0` untuk build ringan CI.
+- **Konkurensi & Efisiensi Runtime**: SQLite `WAL` + `busy_timeout=5000` + konsistensi waktu lokal (`localtime`), unpair atomik `OUT → IN`, cache `_motion_gate_enabled` di `CameraManager` (tanpa polling `db.settings()` di loop RTSP), penghentian bersih `mjpeg_generator()` saat kamera nonaktif/non-RTSP, dan filter `SGS_MIN_LOG_SCORE=0.60` (skor `< 60%` tidak masuk `gate_logs`).
+- **UI/UX CSP-Safe (`style-src 'self'`, `script-src 'self'`)**: Topbar dropdown admin **Sistem ▾**, RBAC ketat simulasi 4CH & `Health` khusus `admin`, feature flag `SGS_SHOW_STICKER_UI=0`, toast/modal `<dialog>` non-blocking, lightbox `.thumb`, kalibrasi ROI drag-select, serta panel lipat **Kendaraan Sedang di Dalam Area** di `/logs` — terverifikasi **268 pemeriksaan lulus** (`tests/test_pipeline.py`).
+
 ---
 
 ## 13. Referensi

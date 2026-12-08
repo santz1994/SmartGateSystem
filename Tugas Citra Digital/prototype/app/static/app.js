@@ -9,12 +9,87 @@ const esc = (s) =>
 
 // Token CSRF per sesi (H5) — dikirim sebagai header pada semua POST fetch.
 const csrfToken = () => document.querySelector('meta[name="csrf"]')?.content || '';
+const showStickerUI = () => document.querySelector('meta[name="sgs-show-sticker"]')?.content === '1';
+
+/* --- Toast & Dialog Konfirmasi Non-Blocking (UX-07) --- */
+function showToast(message, type = 'info') {
+  const container = $('#toast-container');
+  if (!container) return;
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.setAttribute('role', type === 'bad' ? 'alert' : 'status');
+  el.textContent = String(message || '');
+  container.append(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+function showConfirm(message) {
+  const dialog = $('#confirm-dialog');
+  const msgEl = $('#confirm-dialog-msg');
+  const okBtn = $('#confirm-ok');
+  const cancelBtn = $('#confirm-cancel');
+  if (!dialog || !msgEl || !okBtn || !cancelBtn || typeof dialog.showModal !== 'function') {
+    return Promise.resolve(true);
+  }
+  msgEl.textContent = String(message || 'Lanjutkan tindakan ini?');
+  return new Promise((resolve) => {
+    const cleanup = (result) => {
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      dialog.removeEventListener('cancel', onCancel);
+      if (dialog.open) dialog.close();
+      resolve(result);
+    };
+    const onOk = () => cleanup(true);
+    const onCancel = (ev) => {
+      if (ev) ev.preventDefault();
+      cleanup(false);
+    };
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    dialog.addEventListener('cancel', onCancel);
+    dialog.showModal();
+  });
+}
+
+/* --- Tutup dropdown topbar bila klik di luar (UX-01) --- */
+document.addEventListener('click', (ev) => {
+  document.querySelectorAll('details.nav-dropdown[open]').forEach((dd) => {
+    if (!dd.contains(ev.target)) dd.removeAttribute('open');
+  });
+});
+
+/* --- Lightbox Preview Foto Bukti via Event Delegation (UX-09) --- */
+(() => {
+  const dialog = $('#lightbox-dialog');
+  const imgEl = $('#lightbox-img');
+  const capEl = $('#lightbox-caption');
+  const closeBtn = $('#lightbox-close');
+  if (!dialog || !imgEl) return;
+
+  const closeBox = () => {
+    if (dialog.open) dialog.close();
+  };
+  closeBtn?.addEventListener('click', closeBox);
+  dialog.addEventListener('click', (ev) => {
+    if (ev.target === dialog) closeBox();
+  });
+  document.addEventListener('click', (ev) => {
+    const thumb = ev.target?.closest?.('img.thumb');
+    if (!thumb || !thumb.src) return;
+    imgEl.src = thumb.src;
+    imgEl.alt = thumb.alt || 'Pratinjau foto bukti';
+    if (capEl) capEl.textContent = thumb.dataset.caption || thumb.alt || '';
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  });
+})();
 
 function badge(alert) {
   return `<span class="badge ${esc(alert)}">${esc(alert)}</span>`;
 }
 
 function renderResult(data) {
+  const showSticker = showStickerUI();
   const frames = data.frames
     .map(
       (f) => `<tr>
@@ -22,8 +97,7 @@ function renderResult(data) {
         <td>${esc(f.cctv_role || 'manual')}</td>
         <td><code>${esc(f.plate_text) || '—'}</code></td>
         <td>${f.plate_confidence.toFixed(2)}</td>
-        <td><code>${esc(f.sticker_code) || '—'}</code></td>
-        <td>${f.sticker_confidence.toFixed(2)}</td>
+        ${showSticker ? `<td><code>${esc(f.sticker_code) || '—'}</code></td><td>${f.sticker_confidence.toFixed(2)}</td>` : ''}
         <td>${f.sharpness.toFixed(0)}</td>
         <td>${f.is_best_frame ? '<span class="badge GREEN">BEST</span>' : ''}</td>
       </tr>`
@@ -43,12 +117,12 @@ function renderResult(data) {
       <tr><td>Kode keputusan</td><td><code>${esc(data.decision)}</code></td></tr>
       <tr><td>Alasan</td><td>${esc(data.reason)}</td></tr>
       <tr><td>Plat</td><td><code>${esc(data.plate_text) || '—'}</code> (${data.plate_confidence.toFixed(2)})</td></tr>
-      <tr><td>Stiker</td><td><code>${esc(data.sticker_code) || '—'}</code> (${data.sticker_confidence.toFixed(2)})</td></tr>
-      <tr><td>Skor fusi</td><td>${data.fused_score.toFixed(2)} (plat ${data.plate_score.toFixed(2)} / stiker ${data.sticker_score.toFixed(2)})</td></tr>
+      ${showSticker ? `<tr><td>Stiker</td><td><code>${esc(data.sticker_code) || '—'}</code> (${data.sticker_confidence.toFixed(2)})</td></tr>` : ''}
+      <tr><td>Skor fusi</td><td>${data.fused_score.toFixed(2)}${showSticker ? ` (plat ${data.plate_score.toFixed(2)} / stiker ${data.sticker_score.toFixed(2)})` : ''}</td></tr>
       <tr><td>Sumber citra</td><td>${data.sources}</td></tr>
       <tr><td>Backend OCR</td><td><code>${esc(data.ocr_backend)}</code></td></tr>
       <tr><td>Pembacaan plat</td><td>${data.plate_enabled ? 'Aktif' : 'Nonaktif'}</td></tr>
-      <tr><td>Pembacaan stiker</td><td>${data.sticker_enabled ? 'Aktif' : 'Nonaktif'}</td></tr>
+      ${showSticker ? `<tr><td>Pembacaan stiker</td><td>${data.sticker_enabled ? 'Aktif' : 'Nonaktif'}</td></tr>` : ''}
       ${vehicle}
       <tr><td>Session</td><td><code>${esc(data.session_id)}</code></td></tr>
     </table>
@@ -62,10 +136,11 @@ function renderResult(data) {
       : ''}
     <div class="table-scroll">
     <table class="data">
-      <thead><tr><th>Frame</th><th>Sumber</th><th>Plat</th><th>Conf</th><th>Stiker</th><th>Conf</th><th>Ketajaman</th><th></th></tr></thead>
+      <thead><tr><th>Frame</th><th>Sumber</th><th>Plat</th><th>Conf</th>${showSticker ? '<th>Stiker</th><th>Conf</th>' : ''}<th>Ketajaman</th><th></th></tr></thead>
       <tbody>${frames}</tbody>
     </table>
     </div>
+    ${data.log_skipped_low_score ? '<p class="muted small">Skor fusi di bawah 60% — hasil tidak dicatat ke Log Kendaraan.</p>' : ''}
     ${data.log_deduped ? '<p class="muted small">Plat sama baru saja dicatat — log tidak diduplikasi (1 kendaraan = 1 kejadian).</p>' : ''}
     ${data.log_id ? `<p><a class="btn" href="/logs/${esc(data.log_id)}">Lihat detail &amp; tahap pipeline</a></p>` : ''}
   `;
@@ -131,7 +206,7 @@ if (simButton) {
     try {
       const { ok, data } = await postJSON('/api/simulate', {
         plate: $('#sim-plate').value,
-        sticker: $('#sim-sticker').value,
+        sticker: $('#sim-sticker')?.value || '',
         hard: $('#sim-hard').checked,
         direction: $('#sim-direction') ? $('#sim-direction').value : 'IN',
         mode: $('#sim-mode') ? $('#sim-mode').value : '4ch',
@@ -139,7 +214,7 @@ if (simButton) {
       if (!ok) throw new Error(data.error || 'Gagal');
       window.location.href = `/logs/${data.log_id}`;
     } catch (err) {
-      alert(`Simulasi gagal: ${err.message}`);
+      showToast(`Simulasi gagal: ${err.message}`, 'bad');
     } finally {
       simButton.disabled = false;
       simButton.textContent = 'Jalankan Simulasi';
@@ -154,8 +229,10 @@ if (uploadForm) {
     event.preventDefault();
     const files = $('#upload-files').files;
     if (!files.length) return;
+    const submitBtn = uploadForm.querySelector('button[type="submit"]');
     const box = $('#upload-result');
     box.innerHTML = '<p class="muted">Memproses…</p>';
+    if (submitBtn) submitBtn.disabled = true;
 
     const form = new FormData();
     for (const file of files) form.append('images', file);
@@ -172,15 +249,30 @@ if (uploadForm) {
       box.innerHTML = res.ok ? renderResult(data) : `<p class="bad">${esc(data.error)}</p>`;
     } catch (err) {
       box.innerHTML = `<p class="bad">Gagal: ${esc(err.message)}</p>`;
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 }
 
-/* --- Konfirmasi hapus via data-* (aman untuk konteks JS, H1) --- */
-document.querySelectorAll('button[data-confirm]').forEach((button) => {
-  button.addEventListener('click', (event) => {
-    if (!confirm(button.dataset.confirm)) event.preventDefault();
-  });
+/* --- Konfirmasi hapus via modal non-blocking (UX-07, aman untuk konteks JS) --- */
+document.addEventListener('click', async (event) => {
+  const button = event.target?.closest?.('button[data-confirm]');
+  if (!button) return;
+  if (button.dataset.confirmed === '1') {
+    delete button.dataset.confirmed;
+    return;
+  }
+  event.preventDefault();
+  const accepted = await showConfirm(button.dataset.confirm);
+  if (!accepted) return;
+  button.dataset.confirmed = '1';
+  const form = button.closest('form');
+  if (form && typeof form.requestSubmit === 'function') {
+    form.requestSubmit(button);
+  } else {
+    button.click();
+  }
 });
 
 /* --- Tindakan satpam & metadata kunjungan terstruktur --- */
@@ -216,20 +308,34 @@ function collectVisitPayload() {
   return base;
 }
 
-document.querySelectorAll('button[data-action]').forEach((button) => {
+const actionButtons = Array.from(document.querySelectorAll('button[data-action]'));
+actionButtons.forEach((button) => {
   button.addEventListener('click', async () => {
     const action = button.dataset.action;
     const note = ($('#guard-note')?.value || '').trim();
     if (action === 'bypass' && !note) {
       $('#guard-msg').textContent = 'Catatan wajib diisi untuk Bypass (buka pintu manual).';
+      showToast('Catatan wajib diisi untuk Bypass.', 'warn');
       return;
     }
     const body = action === 'reject'
       ? { action, note }
       : { action, note, ...collectVisitPayload() };
-    const { ok, data } = await postJSON(`/api/logs/${button.dataset.log}/action`, body);
-    $('#guard-msg').textContent = data.message || data.error || '';
-    if (ok) setTimeout(() => window.location.reload(), 650);
+    actionButtons.forEach((b) => { b.disabled = true; });
+    try {
+      const { ok, data } = await postJSON(`/api/logs/${button.dataset.log}/action`, body);
+      const msg = data.message || data.error || '';
+      $('#guard-msg').textContent = msg;
+      if (msg) showToast(msg, ok ? 'ok' : 'bad');
+      if (ok) {
+        setTimeout(() => window.location.reload(), 650);
+      } else {
+        actionButtons.forEach((b) => { b.disabled = false; });
+      }
+    } catch (err) {
+      showToast(`Gagal mengirim aksi: ${err.message}`, 'bad');
+      actionButtons.forEach((b) => { b.disabled = false; });
+    }
   });
 });
 
@@ -585,29 +691,88 @@ if (camSettingsList) {
   }
   populateSettingsWebcams();
 
-  $('#g-cam-save')?.addEventListener('click', async () => {
+  $('#g-cam-save')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
     const msg = $('#g-cam-msg');
     msg.textContent = 'Menyimpan pengaturan global…';
-    const { ok, data } = await postJSON('/api/cameras/global', {
-      motion_gate_enabled: Boolean($('#g-motion-gate')?.checked),
-      cross_lane_assist_enabled: Boolean($('#g-cross-assist')?.checked),
-      cross_dir_cooldown_seconds: Number($('#g-cross-cooldown')?.value) || 15,
-    });
-    msg.textContent = ok ? 'Pengaturan global 4CH tersimpan & worker di-reload.' : (data.error || 'Gagal menyimpan.');
+    btn.disabled = true;
+    try {
+      const { ok, data } = await postJSON('/api/cameras/global', {
+        motion_gate_enabled: Boolean($('#g-motion-gate')?.checked),
+        cross_lane_assist_enabled: Boolean($('#g-cross-assist')?.checked),
+        cross_dir_cooldown_seconds: Number($('#g-cross-cooldown')?.value) || 15,
+      });
+      const text = ok ? 'Pengaturan global 4CH tersimpan & worker di-reload.' : (data.error || 'Gagal menyimpan.');
+      msg.textContent = text;
+      showToast(text, ok ? 'ok' : 'bad');
+    } catch (err) {
+      showToast(`Gagal menyimpan pengaturan global: ${err.message}`, 'bad');
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   camSettingsList.querySelectorAll('.cam-setting-card').forEach((card) => {
     const deviceId = Number(card.dataset.deviceId);
     const sourceSel = card.querySelector('.cs-source');
+    const dirSel = card.querySelector('.cs-direction');
+    const laneSel = card.querySelector('.cs-lane');
     const rtspBox = card.querySelector('.cs-rtsp-box');
     const webcamBox = card.querySelector('.cs-webcam-box');
     const msgEl = card.querySelector('.cs-msg');
     const previewImg = card.querySelector('.roi-preview-img');
+    const roiCanvas = card.querySelector('.roi-canvas');
 
     drawRoiPreview(card);
     card.querySelectorAll('.cs-roi-x1, .cs-roi-y1, .cs-roi-x2, .cs-roi-y2').forEach((inp) => {
       inp.addEventListener('input', () => drawRoiPreview(card));
     });
+
+    /* UX-06: Sinkronkan otomatis lane_id mengikuti direction (IN -> LANE_IN, OUT -> LANE_OUT) */
+    dirSel?.addEventListener('change', () => {
+      if (laneSel) laneSel.value = dirSel.value === 'OUT' ? 'LANE_OUT' : 'LANE_IN';
+    });
+
+    /* UX-06: Drag-select kotak ROI langsung di <canvas class="roi-canvas"> */
+    if (roiCanvas) {
+      let dragStart = null;
+      const toNorm = (ev) => {
+        const rect = roiCanvas.getBoundingClientRect();
+        const nx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+        const ny = Math.max(0, Math.min(1, (ev.clientY - rect.top) / Math.max(1, rect.height)));
+        return { x: nx, y: ny };
+      };
+      const applyDrag = (start, end) => {
+        const x1 = Math.max(0, Math.min(0.95, Math.min(start.x, end.x)));
+        const y1 = Math.max(0, Math.min(0.95, Math.min(start.y, end.y)));
+        const x2 = Math.max(x1 + 0.05, Math.min(1, Math.max(start.x, end.x)));
+        const y2 = Math.max(y1 + 0.05, Math.min(1, Math.max(start.y, end.y)));
+        const iX1 = card.querySelector('.cs-roi-x1');
+        const iY1 = card.querySelector('.cs-roi-y1');
+        const iX2 = card.querySelector('.cs-roi-x2');
+        const iY2 = card.querySelector('.cs-roi-y2');
+        if (iX1) iX1.value = x1.toFixed(2);
+        if (iY1) iY1.value = y1.toFixed(2);
+        if (iX2) iX2.value = x2.toFixed(2);
+        if (iY2) iY2.value = y2.toFixed(2);
+        drawRoiPreview(card);
+      };
+      roiCanvas.addEventListener('pointerdown', (ev) => {
+        dragStart = toNorm(ev);
+        if (typeof roiCanvas.setPointerCapture === 'function') roiCanvas.setPointerCapture(ev.pointerId);
+      });
+      roiCanvas.addEventListener('pointermove', (ev) => {
+        if (!dragStart) return;
+        applyDrag(dragStart, toNorm(ev));
+      });
+      const finishDrag = (ev) => {
+        if (!dragStart) return;
+        applyDrag(dragStart, toNorm(ev));
+        dragStart = null;
+      };
+      roiCanvas.addEventListener('pointerup', finishDrag);
+      roiCanvas.addEventListener('pointercancel', () => { dragStart = null; });
+    }
 
     sourceSel?.addEventListener('change', () => {
       const mode = sourceSel.value;
@@ -615,27 +780,39 @@ if (camSettingsList) {
       webcamBox?.classList.toggle('is-hidden', mode !== 'webcam');
     });
 
-    card.querySelector('.cs-test')?.addEventListener('click', async () => {
+    card.querySelector('.cs-test')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
       msgEl.textContent = 'Menguji koneksi stream kamera…';
-      const { ok, data } = await postJSON(`/api/cameras/${deviceId}/test`, {
-        rtsp_url: card.querySelector('.cs-rtsp')?.value || '',
-      });
-      msgEl.textContent = data.message || data.error || '';
-      if (ok && data.image_data_url && previewImg) {
-        previewImg.src = data.image_data_url;
-        previewImg.classList.remove('is-hidden');
-        drawRoiPreview(card);
+      btn.disabled = true;
+      try {
+        const { ok, data } = await postJSON(`/api/cameras/${deviceId}/test`, {
+          rtsp_url: card.querySelector('.cs-rtsp')?.value || '',
+        });
+        const text = data.message || data.error || '';
+        msgEl.textContent = text;
+        if (text) showToast(text, ok ? 'ok' : 'bad');
+        if (ok && data.image_data_url && previewImg) {
+          previewImg.src = data.image_data_url;
+          previewImg.classList.remove('is-hidden');
+          drawRoiPreview(card);
+        }
+      } catch (err) {
+        showToast(`Gagal menguji kamera: ${err.message}`, 'bad');
+      } finally {
+        btn.disabled = false;
       }
     });
 
-    card.querySelector('.cs-save')?.addEventListener('click', async () => {
+    card.querySelector('.cs-save')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
       msgEl.textContent = 'Menyimpan konfigurasi & hot-reload…';
+      btn.disabled = true;
       const payload = {
         name: card.querySelector('.cs-name')?.value || '',
         is_active: Boolean(card.querySelector('.cs-active')?.checked),
         source_type: sourceSel?.value || 'webcam',
-        direction: card.querySelector('.cs-direction')?.value || 'IN',
-        lane_id: card.querySelector('.cs-lane')?.value || 'LANE_IN',
+        direction: dirSel?.value || 'IN',
+        lane_id: laneSel?.value || 'LANE_IN',
         cctv_role: card.querySelector('.cs-role')?.value || 'approach',
         priority: Number(card.querySelector('.cs-priority')?.value) || 2,
         rtsp_url: card.querySelector('.cs-rtsp')?.value || '',
@@ -649,11 +826,19 @@ if (camSettingsList) {
           Number(card.querySelector('.cs-roi-y2')?.value) || 1,
         ],
       };
-      const { ok, data } = await postJSON(`/api/cameras/${deviceId}/config`, payload);
-      msgEl.textContent = ok
-        ? 'Konfigurasi tersimpan & worker berhasil di-hot-reload.'
-        : (data.error || 'Gagal menyimpan konfigurasi kamera.');
-      if (ok) setTimeout(() => window.location.reload(), 650);
+      try {
+        const { ok, data } = await postJSON(`/api/cameras/${deviceId}/config`, payload);
+        const text = ok
+          ? 'Konfigurasi tersimpan & worker berhasil di-hot-reload.'
+          : (data.error || 'Gagal menyimpan konfigurasi kamera.');
+        msgEl.textContent = text;
+        showToast(text, ok ? 'ok' : 'bad');
+        if (ok) setTimeout(() => window.location.reload(), 650);
+      } catch (err) {
+        showToast(`Gagal menyimpan konfigurasi: ${err.message}`, 'bad');
+      } finally {
+        btn.disabled = false;
+      }
     });
   });
 }
@@ -760,11 +945,19 @@ if (modelForm) {
     ev.preventDefault();
     const picked = document.querySelector('input[name="yolo_variant"]:checked');
     if (!picked) return;
-    const { ok, data } = await postJSON('/api/settings', { yolo_variant: picked.value });
-    if (ok) {
-      location.reload();
-    } else {
-      alert(data.error || 'Gagal mengganti model');
+    const submitBtn = modelForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const { ok, data } = await postJSON('/api/settings', { yolo_variant: picked.value });
+      if (ok) {
+        location.reload();
+      } else {
+        showToast(data.error || 'Gagal mengganti model', 'bad');
+      }
+    } catch (err) {
+      showToast(`Gagal mengganti model: ${err.message}`, 'bad');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 }

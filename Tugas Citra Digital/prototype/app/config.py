@@ -73,6 +73,12 @@ DEFAULTS: dict[str, float] = {
 # Bobot fusi: stiker adalah *penguat*, bukan syarat.
 FUSION_WEIGHTS = {"plate": 1.0, "sticker": 0.95}
 
+# Feature flag UI Stiker QR (default 0 agar antarmuka fokus ke pembacaan TNKB).
+SHOW_STICKER_UI: bool = os.getenv("SGS_SHOW_STICKER_UI", "0").strip().lower() in ("1", "true", "yes")
+
+# Skor minimum (0.0–1.0) agar hasil deteksi dicatat ke gate_logs (default 0.60 = 60%).
+MIN_LOG_SCORE: float = float(os.getenv("SGS_MIN_LOG_SCORE", "0.60"))
+
 # PaddleOCR adalah backend produksi (terbukti jauh lebih akurat pada font plat
 # Indonesia); EasyOCR jatuh jadi fallback otomatis bila PaddleOCR tidak terpasang
 # atau gagal inisialisasi. Override runtime lewat SGS_OCR_BACKEND.

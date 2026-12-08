@@ -7,9 +7,9 @@
   <div class="card">
     <h2>Input Foto Manual</h2>
     <p class="muted">
-      Unggah 1–2 foto kendaraan (plat dan/atau stiker terlihat). Foto diproses
+      Unggah 1–2 foto kendaraan ({{ 'plat dan/atau stiker terlihat' if show_sticker_ui else 'plat nomor terlihat jelas' }}). Foto diproses
       dengan pipeline yang sama seperti CCTV: CLAHE → bilateral → deteksi plat →
-      koreksi perspektif → OCR → dekode stiker → fusi → keputusan.
+      koreksi perspektif → OCR{{ ' → dekode stiker' if show_sticker_ui else '' }} → fusi → keputusan.
     </p>
     <form id="upload-form">
       {{ dir_switch('upload-direction', 'IN', 'Arah Gerbang Foto Manual', input_name='direction') }}

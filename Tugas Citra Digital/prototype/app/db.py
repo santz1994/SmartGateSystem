@@ -839,6 +839,36 @@ def get_gate_log(log_id: int) -> sqlite3.Row | None:
         return conn.execute("SELECT * FROM gate_logs WHERE id = ?", (log_id,)).fetchone()
 
 
+def list_inside_vehicles(
+    *,
+    visit_category: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """Daftar kendaraan yang sedang berada di dalam area (IN belum berpasangan OUT, bukan REJECTED)."""
+    sql = "SELECT * FROM gate_logs WHERE direction = 'IN' AND paired_log_id IS NULL AND decision <> 'REJECTED'"
+    params: list[Any] = []
+    if visit_category and visit_category in VISIT_CATEGORIES:
+        sql += " AND visit_category = ?"
+        params.append(visit_category)
+    sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+    params.append(limit)
+    with session() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    now_local = datetime.now()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        elapsed: int | None = None
+        try:
+            entered = datetime.strptime(str(item["created_at"])[:19], "%Y-%m-%d %H:%M:%S")
+            elapsed = max(0, int((now_local - entered).total_seconds() // 60))
+        except ValueError:
+            elapsed = None
+        item["elapsed_minutes"] = elapsed
+        out.append(item)
+    return out
+
+
 def list_gate_logs(
     limit: int = 50,
     decision: str | None = None,

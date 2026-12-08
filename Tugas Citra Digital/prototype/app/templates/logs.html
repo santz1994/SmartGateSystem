@@ -4,6 +4,69 @@
 {% block content %}
 <section class="card">
   <div class="card-head">
+    <h2>{{ 'Kargo Sedang di Dalam Area' if auth.current_role() == 'beacukai' else 'Kendaraan Sedang di Dalam Area' }} ({{ inside_vehicles|length }})</h2>
+    <div class="actions">
+      <a class="btn small" href="{{ url_for('logs_page', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Filter di Tabel Utama</a>
+      <a class="btn small ok" href="{{ url_for('api_export_logs_csv', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Export CSV Di Dalam</a>
+    </div>
+  </div>
+  {% if inside_vehicles %}
+  <details class="inside-panel">
+    <summary>Tampilkan daftar {{ inside_vehicles|length }} kendaraan yang sedang berada di dalam area</summary>
+    <div class="table-scroll inside-scroll">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Plat</th>
+          <th>Kategori</th>
+          <th>Waktu Masuk</th>
+          <th>Lama di Dalam</th>
+          <th>Pengemudi / Vendor</th>
+          <th>Dokumen BC &amp; Segel</th>
+          <th>Foto</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in inside_vehicles %}
+        <tr>
+          <td><code>{{ v.plate_text or '—' }}</code></td>
+          <td><span class="badge cat-{{ v.visit_category }}">{{ visit_category_labels.get(v.visit_category, v.visit_category) }}</span></td>
+          <td class="muted small">{{ v.created_at }}</td>
+          <td><span class="badge AMBER">{{ format_dwell(v.elapsed_minutes) }}</span></td>
+          <td class="small">
+            <div class="cell-stack">
+              <span>{{ v.driver_or_guest_name or '—' }}</span>
+              {% if v.company_or_vendor %}<span class="muted">{{ v.company_or_vendor }}</span>{% endif %}
+              {% if v.visit_purpose_or_host %}<span class="muted">{{ v.visit_purpose_or_host }}</span>{% endif %}
+            </div>
+          </td>
+          <td class="small">
+            <div class="cell-stack">
+              {% if v.bc_doc_type and v.bc_doc_type != 'NONE' %}
+                <strong>{{ v.bc_doc_type }}</strong>
+                {% if v.bc_doc_number %}<code>{{ v.bc_doc_number }}</code>{% endif %}
+              {% else %}
+                <span class="muted">—</span>
+              {% endif %}
+              {% if v.seal_number %}<span class="muted">Segel: <code>{{ v.seal_number }}</code></span>{% endif %}
+            </div>
+          </td>
+          <td>{% if v.snapshot_url %}<img class="thumb" src="{{ url_for('snapshot', relative=v.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Di Dalam · #{{ v.id }} · {{ v.plate_text or '—' }} · Masuk {{ v.created_at }}">{% else %}—{% endif %}</td>
+          <td><a class="btn small" href="{{ url_for('log_detail', log_id=v.id) }}">Detail</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </details>
+  {% else %}
+  <p class="muted">Saat ini tidak ada kendaraan yang tercatat berada di dalam area.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
     <h2>{{ 'Log Pengawasan Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan Terpadu' }} ({{ logs|length }})</h2>
     <a class="btn ok"
        href="{{ url_for('api_export_logs_csv',
@@ -123,7 +186,7 @@
             {% endif %}
           </div>
         </td>
-        <td>{% if log.snapshot_url %}<img class="thumb" src="{{ url_for('snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot">{% else %}—{% endif %}</td>
+        <td>{% if log.snapshot_url %}<img class="thumb" src="{{ url_for('snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">{% else %}—{% endif %}</td>
         <td><a class="btn small" href="{{ url_for('log_detail', log_id=log.id) }}">Detail</a></td>
       </tr>
       {% else %}

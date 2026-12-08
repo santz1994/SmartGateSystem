@@ -9,7 +9,9 @@
       <button id="cam-start-all" type="button">Aktifkan Semua</button>
       <button id="cam-stop-all" type="button">Matikan Semua</button>
       <button id="cam-plate-toggle" type="button" aria-pressed="true">Plat: Aktif</button>
-      <button id="cam-sticker-toggle" type="button" aria-pressed="true">Stiker: Aktif</button>
+      {% if show_sticker_ui %}
+        <button id="cam-sticker-toggle" type="button" aria-pressed="true">Stiker: Aktif</button>
+      {% endif %}
       {% if auth.current_role() == 'admin' %}
         <a class="btn small" href="{{ url_for('camera_settings_page') }}">Pengaturan Kamera</a>
       {% endif %}

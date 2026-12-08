@@ -379,13 +379,16 @@ CREATE TABLE IF NOT EXISTS vehicle_bookings (
     status                 TEXT NOT NULL DEFAULT 'ACTIVE'
                            CHECK (status IN ('ACTIVE', 'USED', 'EXPIRED', 'CANCELLED')),
     created_by             TEXT NOT NULL DEFAULT '',
-    created_at             TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at             TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_bookings_plate_status ON vehicle_bookings(plate_number, status);
 ```
 
-### 9.3 Mekanisme Pairing `IN` ↔ `OUT` & Stale Pairing Guard
-Ketika log baru disimpan dengan `direction='OUT'` (atau log diperbarui menjadi `direction='OUT'`), fungsi `_pair_exit_in_tx()` mencari log `direction='IN'` terbaru dengan `paired_log_id IS NULL` dan nomor plat (tanpa spasi, *case-insensitive*) yang cocok, menghubungkan kedua baris secara timbal balik (`paired_log_id`), serta menghitung `dwell_minutes = max(0, round((t_out - t_in) / 60))`. Untuk mencegah salah pasang akibat kendaraan yang pernah terlewat saat keluar, pairing dibatasi maksimal `SGS_MAX_PAIR_DWELL_HOURS` (default `168` jam / 7 hari).
+### 9.3 Mekanisme Pairing `IN` ↔ `OUT`, Stale Guard, Unpair Atomik & Daftar Kendaraan di Dalam
+- **Auto-Pairing & Stale Guard**: Ketika log baru disimpan dengan `direction='OUT'` (atau log diperbarui menjadi `direction='OUT'`), fungsi `_pair_exit_in_tx()` mencari log `direction='IN'` terbaru dengan `paired_log_id IS NULL` dan nomor plat (tanpa spasi, *case-insensitive*) yang cocok, menghubungkan kedua baris secara timbal balik (`paired_log_id`), serta menghitung `dwell_minutes = max(0, round((t_out - t_in) / 60))`. Pairing dibatasi maksimal `SGS_MAX_PAIR_DWELL_HOURS` (default `168` jam / 7 hari).
+- **Unpair Atomik (`OUT` → `IN`)**: Bila operator mengubah arah log `OUT` yang sudah berpasangan kembali menjadi `IN` lewat `update_gate_log_metadata()`, sistem secara atomik mereset `paired_log_id = NULL` dan `dwell_minutes = NULL` pada kedua baris log terkait.
+- **Konsistensi Waktu Lokal (WIB) & Status Efektif `EXPIRED`**: Seluruh default timestamp dan perbandingan waktu di `app/db.py` menggunakan `datetime('now', 'localtime')` / `date('now', 'localtime')` agar selaras dengan input `datetime-local` di `/bookings`. Query `list_vehicle_bookings()` otomatis mengevaluasi status efektif `EXPIRED` untuk jadwal `ACTIVE` yang melewati `valid_until`.
+- **Metrik `UNCLOSED_CARGO_IN` & `list_inside_vehicles()`**: `db.stats()` memisahkan `UNCLOSED_CARGO_IN` (khusus `CARGO_LOGISTIC` untuk KPI Bea Cukai) dari `UNCLOSED_IN`; `db.list_inside_vehicles()` mengambil seluruh kendaraan `direction='IN' AND paired_log_id IS NULL AND decision <> 'REJECTED'` beserta `elapsed_minutes` real-time untuk panel **Kendaraan Sedang di Dalam Area** di `/logs`.
 
 ### 9.4 Ekstensi Skema Multi-Kamera 4 Channel (Terimplementasi di `app/db.py`)
 Untuk mendukung 4 kamera simultan (`2 IN + 2 OUT`) dalam mode hybrid RTSP + USB Webcam serta *Controlled Cross-Lane Assist* (detail lengkap di [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)), skema SQLite prototipe (`app/db.py`) telah diperluas secara idempoten melalui `_migrate()` dengan:

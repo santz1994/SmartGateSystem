@@ -68,9 +68,10 @@ button {
   background: var(--accent); color: #06121f; font-weight: 600; font: inherit;
 }
 button:hover { filter: brightness(1.1); }
+button:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
 button.block { width: 100%; }
 button.ok { background: var(--ok); color: #05210f; }
-button.bad { background: var(--bad); color: #2a0703; }
+button.bad { background: var(--bad); color: #ffffff; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 
 .btn {
@@ -96,7 +97,8 @@ table.kv td:first-child { color: var(--muted); width: 45%; }
 .badge.AMBER { background: rgba(241, 196, 15, .18); color: var(--warn); }
 .badge.MUTED { background: rgba(148, 163, 184, .18); color: var(--muted); }
 
-.thumb { width: 96px; border-radius: 4px; border: 1px solid var(--line); display: block; }
+.thumb { width: 96px; border-radius: 4px; border: 1px solid var(--line); display: block; cursor: zoom-in; transition: border-color .15s ease; }
+.thumb:hover { border-color: var(--accent); }
 .snapshot { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
 
 .pending-item {
@@ -204,7 +206,7 @@ table.kv td:first-child { color: var(--muted); width: 45%; }
   margin-bottom: 14px;
 }
 .filter-bar label { margin-bottom: 0; }
-.filter-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.filter-actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 .badge.dir-IN { background: rgba(74, 163, 255, .18); color: var(--accent); }
 .badge.dir-OUT { background: rgba(243, 156, 18, .20); color: #f39c12; }
@@ -295,6 +297,8 @@ input[type=date], input[type=datetime-local], input[type=number] {
 }
 .roi-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%;
+  cursor: crosshair;
+  touch-action: none;
 }
 .roi-grid {
   display: grid;
@@ -328,4 +332,140 @@ input[type=date], input[type=datetime-local], input[type=number] {
   max-width: 360px;
   max-height: 220px;
   overflow: auto;
+}
+
+/* --- Fase 2: Topbar Dropdown (UX-01), Breadcrumb (UX-05), Toast/Modal (UX-07), Lightbox (UX-09) --- */
+.nav-dropdown {
+  position: relative;
+  display: inline-block;
+}
+.nav-dropdown > summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  user-select: none;
+}
+.nav-dropdown > summary::-webkit-details-marker { display: none; }
+.nav-dropdown > summary:hover,
+.nav-dropdown[open] > summary,
+.nav-dropdown > summary[aria-current="page"] {
+  color: var(--text);
+}
+.nav-dropdown > summary[aria-current="page"] {
+  font-weight: 600;
+  border-bottom: 2px solid var(--accent);
+}
+.nav-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 190px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .45);
+  z-index: 60;
+}
+.nav-dropdown-menu a {
+  padding: 8px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.nav-dropdown-menu a:hover {
+  background: var(--panel-2);
+}
+
+.breadcrumb-bar {
+  margin-bottom: 12px;
+}
+
+.toast-container {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .45);
+}
+.toast.ok { border-left-color: var(--ok); }
+.toast.bad { border-left-color: var(--bad); }
+.toast.warn { border-left-color: var(--warn); }
+
+.sgs-modal,
+.sgs-lightbox {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px 20px;
+  max-width: min(440px, calc(100vw - 32px));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .6);
+}
+.sgs-modal::backdrop,
+.sgs-lightbox::backdrop {
+  background: rgba(5, 10, 18, .75);
+}
+.sgs-modal-msg {
+  margin: 0 0 14px;
+  line-height: 1.45;
+}
+.sgs-modal-actions {
+  justify-content: flex-end;
+}
+
+.sgs-lightbox {
+  max-width: min(92vw, 960px);
+  padding: 12px;
+}
+.sgs-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.sgs-lightbox img {
+  display: block;
+  max-width: 100%;
+  max-height: 78vh;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  margin: 0 auto;
+}
+
+.inside-panel > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  user-select: none;
+}
+.inside-scroll {
+  max-height: 360px;
+  overflow-y: auto;
+  margin-top: 10px;
+}
+.inside-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 2;
 }

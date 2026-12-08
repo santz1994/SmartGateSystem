@@ -14,9 +14,11 @@
       <p><label>Plat nomor
         <input name="plate_number" required maxlength="16" placeholder="B 1234 XYZ"
                value="{{ edit.plate_number if edit and edit.plate_number else '' }}"></label></p>
+      {% if show_sticker_ui %}
       <p><label>Kode stiker
-        <input name="sticker_code" maxlength="32" placeholder="STK-WRG-0042"
+        <input name="sticker_code" maxlength="64" placeholder="STK-WRG-0042"
                value="{{ edit.sticker_code if edit and edit.sticker_code else '' }}"></label></p>
+      {% endif %}
       <p><label>Nama pemilik
         <input name="owner_name" required
                value="{{ edit.owner_name if edit and edit.owner_name else '' }}"></label></p>
@@ -50,16 +52,16 @@
     <div class="table-scroll">
     <table class="data">
       <thead>
-        <tr><th>#</th><th>Plat</th><th>Stiker</th><th>Pemilik</th><th>Jenis</th><th>Booking</th><th>Berlaku s.d.</th><th>Status</th><th></th></tr>
+        <tr><th>#</th><th>Plat</th>{% if show_sticker_ui %}<th>Stiker</th>{% endif %}<th>Pemilik</th><th>Jenis</th><th>Booking</th><th>Berlaku s.d.</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
         {% for row in rows %}
         <tr>
           <td>{{ row.id }}</td>
           <td><code>{{ row.plate_number }}</code></td>
-          <td><code>{{ row.sticker_code or '—' }}</code></td>
+          {% if show_sticker_ui %}<td><code>{{ row.sticker_code or '—' }}</code></td>{% endif %}
           <td>{{ row.owner_name }}<span class="muted small"> ({{ row.owner_type }})</span></td>
-          <td>{{ row.vehicle_type }}</td>
+          <td>{{ vehicle_type_labels.get(row.vehicle_type, row.vehicle_type) }}</td>
           <td>{{ 'Ya' if row.requires_booking else 'Tidak' }}</td>
           <td class="muted small">{{ row.valid_until or '—' }}</td>
           <td><span class="badge {{ 'GREEN' if row.is_active else 'RED' }}">{{ 'Aktif' if row.is_active else 'Nonaktif' }}</span></td>
@@ -76,7 +78,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="muted">Belum ada kendaraan terdaftar.</td></tr>
+        <tr><td colspan="{{ 9 if show_sticker_ui else 8 }}" class="muted">Belum ada kendaraan terdaftar.</td></tr>
         {% endfor %}
       </tbody>
     </table>

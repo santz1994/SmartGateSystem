@@ -1,13 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Training YOLO — Smart Gate{% endblock %}
-{% block head %}<meta http-equiv="refresh" content="15">{% endblock %}
+{% block title %}Training {{ status.active_variant|upper }} — Smart Gate{% endblock %}
 
 {% block content %}
 
 <section class="card">
-  <h2>Proses Training YOLO — <code>{{ status.run_name }}</code></h2>
+  <div class="card-head">
+    <h2>Proses Training {{ status.active_variant|upper }} — <code>{{ status.run_name }}</code></h2>
+    <a class="btn small" href="{{ url_for('training_page') }}">Refresh Status</a>
+  </div>
   <p class="muted">
-    Halaman ini memantau training yang berjalan (auto-refresh 15 detik).
+    Halaman ini memantau metrik training dan model deteksi aktif.
     Dataset: gabungan Roboflow + Kaggle COCO + background (anti-leakage, prefix rf_/kg_/bg_).
     Bobot terbaik dipakai prototipe via <code>SGS_YOLO_WEIGHTS</code>.
   </p>

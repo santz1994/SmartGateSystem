@@ -18,6 +18,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 - **Centralized logging:** Modul `Tugas Citra Digital/prototype/app/logging_config.py` yang diinisialisasi di `Tugas Citra Digital/prototype/run.py` (baris `29`).
 - **Halaman Audit Operator (`/audit-logs` & `/api/audit-logs`):** Route di `app/web.py` (baris `379`, `913`) beserta template `app/templates/audit_logs.html` dan pemisahan label navbar `Log Kendaraan` vs `Audit Operator` (`app/templates/base.html:36, 39`).
 - **Upgrade bobot produksi YOLOv11n v7 (70 epoch) & sinkronisasi dokumentasi KP (`MDL-01`):** Sudah mendarat pada commit `b189727` (bobot `best.onnx` 10,17 MB & `best.pt` 5,23 MB sudah berada di `runs/detect/smartgate-colab-v7-yolo11n/weights/` serta `runs/detect/smartgate-colab-v7-yolov8n/weights/`).
+- **Eksekusi Fase 0 (`OPS-01`), Fase 1 (`BUG-01`–`BUG-07`), Fase 2 (`UX-01`–`UX-09`) & Tambahan Operasional:** Sudah selesai dan terverifikasi **268 pemeriksaan lulus** (`tests/test_pipeline.py`), termasuk filter skor minimum log `SGS_MIN_LOG_SCORE=0.60` (skor `< 60%` tidak masuk `gate_logs`) serta panel lipat **Kendaraan Sedang di Dalam Area** (`db.list_inside_vehicles()`) di `/logs`.
 
 ---
 
@@ -25,12 +26,12 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 
 | Fase | Ruang Lingkup | Kode ID | Jumlah Tugas | Status | Target Penyelesaian |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| **Fase 0** | Model Produksi v7 & Perbaikan DevOps | `MDL-01`, `OPS-01` | 2 (1 selesai, 1 terbuka) | 🟡 Sebagian Selesai | Pra-rilis / Immediate |
-| **Fase 1** | Perbaikan Bug Kritis & Logika | `BUG-01` s.d. `BUG-07` | 7 | ⚪ Belum Dimulai | Sprint 1 (Prioritas P0/P1) |
-| **Fase 2** | Perbaikan UI/UX, Navigasi & Operasional | `UX-01` s.d. `UX-09` | 9 | ⚪ Belum Dimulai | Sprint 2 (Operasional Pos) |
+| **Fase 0** | Model Produksi v7 & Perbaikan DevOps | `MDL-01`, `OPS-01` | 2 (2 selesai, 0 terbuka) | ✅ Selesai | Pra-rilis / Immediate |
+| **Fase 1** | Perbaikan Bug Kritis & Logika | `BUG-01` s.d. `BUG-07` | 7 (7 selesai, 0 terbuka) | ✅ Selesai | Sprint 1 (Prioritas P0/P1) |
+| **Fase 2** | Perbaikan UI/UX, Navigasi & Operasional | `UX-01` s.d. `UX-09` | 9 (9 selesai, 0 terbuka) | ✅ Selesai | Sprint 2 (Operasional Pos) |
 | **Fase 3** | Peningkatan Laporan, Audit & Master Data | `REP-01` s.d. `REP-05` | 5 | ⚪ Belum Dimulai | Sprint 3 (HRGA & Bea Cukai) |
 | **Fase 4** | Refactoring Arsitektur & Maintainability | `ARCH-01` s.d. `ARCH-04` | 4 | ⚪ Belum Dimulai | Sprint 4 (Hardening Kode) |
-| **Total** | **Seluruh Audit Remediation** | **27 Tugas** | **27 (1 selesai, 26 terbuka)** | **3,7% Selesai** | **4 Fase Terukur** |
+| **Total** | **Seluruh Audit Remediation** | **27 Tugas** | **27 (18 selesai, 9 terbuka)** | **66,7% Selesai** | **4 Fase Terukur** |
 
 ---
 
@@ -68,7 +69,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - [x] Metrik benchmark v7 sinkron di seluruh file `.md` laporan KP.
     - [x] File notebook Colab (`*.ipynb`) tidak ikut ter-push ke remote GitHub.
 
-- [ ] **`OPS-01` `[P0-Kritis]` Perbaiki `Dockerfile` agar Menginstal Dependensi OCR**
+- [x] **`OPS-01` `[P0-Kritis]` Perbaiki `Dockerfile` agar Menginstal Dependensi OCR**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/Dockerfile` (baris `17–19`)
     - `Tugas Citra Digital/prototype/requirements-ocr.txt`
@@ -84,7 +85,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 
 ### Fase 1 — Perbaikan Bug Kritis & Logika (`BUG-01` s.d. `BUG-07`)
 
-- [ ] **`BUG-01` `[P0-Kritis]` KPI Bea Cukai Tidak Terfilter Kategori Kargo**
+- [x] **`BUG-01` `[P0-Kritis]` KPI Bea Cukai Tidak Terfilter Kategori Kargo**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/db.py` (`stats()`, baris `905–926`)
     - `Tugas Citra Digital/prototype/app/web.py` (`dashboard()`, baris `278–299`)
@@ -97,7 +98,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Saat login sebagai `beacukai`, angka pada kartu *"Kargo di Dalam Area (Unclosed IN)"* sama persis dengan jumlah baris pada halaman `/logs?status=UNCLOSED_IN&visit_category=CARGO_LOGISTIC`.
     - Ditambahkan unit test regresi di `tests/test_pipeline.py` untuk memverifikasi kedua metrik.
 
-- [ ] **`BUG-02` `[P0-Kritis]` Konflik Zona Waktu UTC vs WIB (+7 Jam)**
+- [x] **`BUG-02` `[P0-Kritis]` Konflik Zona Waktu UTC vs WIB (+7 Jam)**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/db.py` (baris `48, 109, 131, 166, 186, 382, 596, 608, 614–623, 911, 918, 943, 1109, 1114`)
     - `Tugas Citra Digital/prototype/app/web.py` (`_normalize_dt_input()`, baris `1025–1032`)
@@ -110,7 +111,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Booking yang dibuat melalui form `bookings.html` untuk rentang waktu WIB saat ini langsung terdeteksi aktif oleh `active_vehicle_booking()`.
     - Test regresi memverifikasi pencocokan booking & hitungan `CARGO_TODAY` konsisten dengan zona waktu lokal.
 
-- [ ] **`BUG-03` `[P0-Kritis]` Data Pairing Korup Saat Arah Log Diubah `OUT` → `IN`**
+- [x] **`BUG-03` `[P0-Kritis]` Data Pairing Korup Saat Arah Log Diubah `OUT` → `IN`**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/db.py` (`_maybe_pair_after_update()` baris `663–685`, `update_gate_log_metadata()` baris `958–1000+`)
   - **Deskripsi Masalah & Solusi:**
@@ -121,7 +122,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Log `IN` asal kembali terhitung dalam `UNCLOSED_IN` secara akurat.
     - Test regresi memverifikasi skenario `IN → OUT (paired) → edit OUT ke IN (unpaired)` tanpa meninggalkan referensi yatim.
 
-- [ ] **`BUG-04` `[P0-Kritis]` Polling Database di Dalam Loop Frame RTSP**
+- [x] **`BUG-04` `[P0-Kritis]` Polling Database di Dalam Loop Frame RTSP**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/camera_manager.py` (`_rtsp_loop()` baris `183–260`, khususnya baris `244`, serta `reload()` baris `98`)
     - `Tugas Citra Digital/prototype/app/web.py` (`api_cameras_global()` baris `632–665`)
@@ -133,7 +134,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Perubahan toggle `motion_gate_enabled` melalui `/api/cameras/global` langsung tercermin di `CameraManager` tanpa query DB per frame.
     - Unit test memverifikasi perubahan setting memperbarui cache `CameraManager`.
 
-- [ ] **`BUG-05` `[P1-Tinggi]` Generator MJPEG Tidak Berhenti Saat Kamera Dinonaktifkan**
+- [x] **`BUG-05` `[P1-Tinggi]` Generator MJPEG Tidak Berhenti Saat Kamera Dinonaktifkan**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/camera_manager.py` (`mjpeg_generator()`, baris `416–439`)
   - **Deskripsi Masalah & Solusi:**
@@ -143,7 +144,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Generator MJPEG segera berhenti (`StopIteration`) saat kamera dinonaktifkan atau sumbernya diganti ke non-RTSP.
     - Tidak ada thread Waitress yang tertahan setelah kamera dimatikan via `/api/cameras/<id>/config`.
 
-- [ ] **`BUG-06` `[P1-Tinggi]` Dashboard Auto-Refresh Hanya Mendeteksi `latest_id`**
+- [x] **`BUG-06` `[P1-Tinggi]` Dashboard Auto-Refresh Hanya Mendeteksi `latest_id`**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/web.py` (`api_alerts()`, baris `923–938`)
     - `Tugas Citra Digital/prototype/app/static/app.js` (polling dashboard, baris `773–810`, khususnya baris `792–793`)
@@ -154,7 +155,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - `/api/alerts` mengembalikan `latest_id`, `pending_count`, dan status kamera ringkas.
     - Dashboard otomatis memperbarui `#cam-health-strip`, `#pending-list`, dan `#kpi-strip` saat status kamera berubah atau item pending di-approve/reject meski `latest_id` tidak bertambah.
 
-- [ ] **`BUG-07` `[P1-Tinggi]` Status Jadwal Izin Kadaluarsa Tetap Tampil `ACTIVE`**
+- [x] **`BUG-07` `[P1-Tinggi]` Status Jadwal Izin Kadaluarsa Tetap Tampil `ACTIVE`**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/db.py` (`list_vehicle_bookings()`, `BOOKING_STATUSES`, query terkait)
     - `Tugas Citra Digital/prototype/app/templates/bookings.html` (baris `62–66`, `87–95`)
@@ -169,7 +170,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 
 ### Fase 2 — Perbaikan UI/UX, Navigasi Menu & Operasional (`UX-01` s.d. `UX-09`)
 
-- [ ] **`UX-01` `[P1-Tinggi]` Rapikan Topbar (10 Item Menu Admin) & Hak Akses**
+- [x] **`UX-01` `[P1-Tinggi]` Rapikan Topbar (10 Item Menu Admin) & Hak Akses**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/templates/base.html` (baris `22–41`)
     - `Tugas Citra Digital/prototype/app/templates/dashboard.html` (baris `54–82`)
@@ -181,7 +182,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Topbar admin tampil dalam 1 baris rapi pada viewport desktop (`≥ 1024px`) tanpa crowding.
     - Role `satpam`, `hrga`, dan `beacukai` tidak melihat tautan `Health` maupun kartu *Simulasi Multi-Kamera*.
 
-- [ ] **`UX-02` `[P1-Tinggi]` Feature Flag UI Stiker QR (`SGS_SHOW_STICKER_UI`)**
+- [x] **`UX-02` `[P1-Tinggi]` Feature Flag UI Stiker QR (`SGS_SHOW_STICKER_UI`)**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/config.py` & `app/web.py` (context processor template)
     - `Tugas Citra Digital/prototype/.env.example`
@@ -193,7 +194,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Saat `SGS_SHOW_STICKER_UI=0` (default), tidak ada input/toggle/kolom stiker yang tampil di `dashboard.html`, `camera.html`, `upload.html`, `vehicles.html`, dan `log_detail.html`.
     - Saat `SGS_SHOW_STICKER_UI=1`, seluruh elemen UI stiker kembali tampil dan berfungsi normal.
 
-- [ ] **`UX-03` `[P1-Tinggi]` Perbaikan Halaman `/training`**
+- [x] **`UX-03` `[P1-Tinggi]` Perbaikan Halaman `/training`**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/templates/training.html` (baris `2–3, 8, 10, 35–44`)
     - `Tugas Citra Digital/prototype/app/web.py` (`training_status()`, baris `1084–1109`)
@@ -204,7 +205,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Halaman `/training` tidak melakukan full-page reload otomatis yang mereset pilihan radio `#model-form`.
     - Judul halaman secara dinamis mencerminkan model deteksi aktif (mis. `YOLOv11n` / `YOLOv8n`).
 
-- [ ] **`UX-04` `[P2-Sedang]` Proteksi Double-Submit & Konsistensi Form**
+- [x] **`UX-04` `[P2-Sedang]` Proteksi Double-Submit & Konsistensi Form**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/static/app.js`
     - `Tugas Citra Digital/prototype/app/static/style.css`
@@ -218,7 +219,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - `maxlength` input stiker di frontend konsisten `64` dengan validasi backend.
     - Kolom jenis kendaraan di `vehicles.html` menampilkan label manusiawi (bukan enum mentah).
 
-- [ ] **`UX-05` `[P2-Sedang]` Breadcrumb & Navigasi Balik di Detail Log**
+- [x] **`UX-05` `[P2-Sedang]` Breadcrumb & Navigasi Balik di Detail Log**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/templates/log_detail.html` (bagian atas `{% block content %}`)
   - **Deskripsi Masalah & Solusi:**
@@ -227,7 +228,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
   - **Acceptance Criteria / Definition of Done (DoD):**
     - Tautan `"← Kembali ke Log Kendaraan"` (atau `"← Kembali ke Log Bea Cukai"` untuk role `beacukai`) tampil jelas di atas kartu detail log dan mengarah ke `/logs`.
 
-- [ ] **`UX-06` `[P2-Sedang]` UX Kalibrasi ROI & Konsistensi Jalur Kamera**
+- [x] **`UX-06` `[P2-Sedang]` UX Kalibrasi ROI & Konsistensi Jalur Kamera**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/templates/camera_settings.html` (baris `64–75, 124–130`)
     - `Tugas Citra Digital/prototype/app/static/app.js` (baris `554–655`)
@@ -238,7 +239,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Mengubah `direction` otomatis memperbarui `lane_id` yang sesuai.
     - Admin dapat menarik kotak (drag-select) langsung pada `<canvas class="roi-canvas">` dan nilai `X1..Y2` (0.00–1.00) terbarui real-time serta tersimpan benar ke backend.
 
-- [ ] **`UX-07` `[P2-Sedang]` Ganti `alert()` / `confirm()` Native dengan Toast & Modal**
+- [x] **`UX-07` `[P2-Sedang]` Ganti `alert()` / `confirm()` Native dengan Toast & Modal**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/static/app.js` (baris `142, 182, 767` dan panggilan dialog lainnya)
     - `Tugas Citra Digital/prototype/app/static/style.css`
@@ -250,7 +251,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Tidak ada lagi pemanggilan `window.alert(` atau `window.confirm(` di `app.js`.
     - Notifikasi kesalahan/sukses muncul sebagai toast non-blocking dan aksi destruktif memakai modal konfirmasi yang mendukung tombol `Esc` & klik batal.
 
-- [ ] **`UX-08` `[P2-Sedang]` Aksesibilitas & Kontras Visual Tombol Bahaya**
+- [x] **`UX-08` `[P2-Sedang]` Aksesibilitas & Kontras Visual Tombol Bahaya**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/static/style.css` (baris `73`)
   - **Deskripsi Masalah & Solusi:**
@@ -259,7 +260,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
   - **Acceptance Criteria / Definition of Done (DoD):**
     - Teks pada seluruh tombol `button.bad` (Tolak Akses, Hapus, Batalkan) menggunakan warna `#ffffff` dengan kontras jelas di atas latar merah.
 
-- [ ] **`UX-09` `[P2-Sedang]` Lightbox Preview Foto Bukti**
+- [x] **`UX-09` `[P2-Sedang]` Lightbox Preview Foto Bukti**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/templates/dashboard.html` (baris `146`)
     - `Tugas Citra Digital/prototype/app/templates/logs.html` (baris `126`)

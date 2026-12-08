@@ -52,13 +52,15 @@ python run.py
 python run.py --prod --host 0.0.0.0 --port 5000
 docker compose up -d --build
 
-# 3. Jalankan suite regresi otomatis (228 pemeriksaan)
+# 3. Jalankan suite regresi otomatis (268 pemeriksaan)
 python tests\test_pipeline.py
 ```
 
 Fitur operasional utama pada prototipe saat ini:
-- **Multi-Kamera 4CH (`/camera` & `/cameras/settings`)**: 2 kamera `IN` + 2 kamera `OUT` (Hybrid RTSP + Webcam WebRTC), kalibrasi ROI visual, *Test Stream*, *hot-reload*, dan opsi *Auto-simpan log bila plat valid terbaca*.
-- **Logging & Audit Trail (`app/logging_config.py`, `audit_logs`, `/audit-logs`, `GET /api/audit-logs`)**: Rotasi log (`data/logs/smartgate.log` & `error.log`) dengan filter sanitasi kredensial RTSP/token, halaman UI `/audit-logs` khusus `admin` dengan penampil `details_json`, SQLite `WAL` + `busy_timeout=5000`, *thread-safe cooldown*, serta *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`).
-- **Deployment Packaging & Guard Bobot LFS**: Dilengkapi `.env.example`, `Dockerfile`, `docker-compose.yml` (volume persisten `data/` & `runs/`), serta deteksi otomatis stub Git LFS (< 1 KB) di `tools/fetch_weights.py`.
+- **Multi-Kamera 4CH (`/camera` & `/cameras/settings`)**: 2 kamera `IN` + 2 kamera `OUT` (Hybrid RTSP + Webcam WebRTC), kalibrasi ROI drag-select visual + sinkronisasi otomatis `direction → lane_id`, *Test Stream*, *hot-reload*, cache *motion gate* tanpa polling DB di loop RTSP, dan opsi *Auto-simpan log bila plat valid terbaca*.
+- **Filter Skor Minimum Log & Daftar Kendaraan di Dalam (`/logs`)**: Deteksi dengan skor fusi di bawah `60%` (`SGS_MIN_LOG_SCORE=0.60`) otomatis tidak ditulis ke `gate_logs`; halaman `/logs` dilengkapi panel lipat **Kendaraan Sedang di Dalam Area** (durasi real-time + Export CSV Di Dalam) dan lightbox foto bukti.
+- **UI/UX CSP-Safe & Feature Flag Stiker (`SGS_SHOW_STICKER_UI=0`)**: Dropdown admin **Sistem ▾**, simulasi 4CH khusus `admin`, toast/modal konfirmasi non-blocking tanpa `alert()`/`confirm()`, kontras tombol bahaya WCAG AA, serta UI Stiker QR opsional yang disembunyikan secara default agar fokus ke TNKB.
+- **Logging & Audit Trail (`app/logging_config.py`, `audit_logs`, `/audit-logs`, `GET /api/audit-logs`)**: Rotasi log (`data/logs/smartgate.log` & `error.log`) dengan filter sanitasi kredensial RTSP/token, halaman UI `/audit-logs` khusus `admin` dengan penampil `details_json`, SQLite `WAL` + `busy_timeout=5000` + konsistensi waktu lokal (`localtime`), *thread-safe cooldown*, serta *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`).
+- **Deployment Packaging & Guard Bobot LFS**: Dilengkapi `.env.example`, `Dockerfile` (instalasi `requirements-ocr.txt` default via `ARG INSTALL_OCR=1`, mendukung `--build-arg INSTALL_OCR=0` untuk CI), `docker-compose.yml` (volume persisten `data/` & `runs/`), serta deteksi otomatis stub Git LFS (< 1 KB) di `tools/fetch_weights.py`.
 
 Lihat panduan training lengkap di [`../../docs/TRAINING_GUIDE.md`](../../docs/TRAINING_GUIDE.md), rencana 4CH di [`../../docs/RENCANA_MULTI_KAMERA_4CH.md`](../../docs/RENCANA_MULTI_KAMERA_4CH.md), dan laporan tugas di [`../../docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md`](../../docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md).

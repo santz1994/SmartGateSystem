@@ -1528,6 +1528,137 @@ def test_phase1_bugfixes_regression() -> None:
         db._settings_cache.clear()
 
 
+def test_phase2_ui_ux_regression() -> None:
+    """Regresi Fase 2 (UX-01 s.d. UX-09): RBAC topbar/simulasi, flag stiker, /training, breadcrumb, CSP."""
+    import tempfile
+    from app import camera_manager, config, db, service, web
+
+    old_db = config.DB_PATH
+    old_show_sticker = config.SHOW_STICKER_UI
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            config.DB_PATH = Path(tmp) / "phase2_reg.db"
+            config.SHOW_STICKER_UI = False
+            db._settings_cache.clear()
+            db.init_db(force=True)
+            log_id = db.insert_gate_log(
+                session_id="p2_log",
+                decision="AUTO_OPEN",
+                plate_text="B 1234 XYZ",
+                fused_score=0.95,
+                direction="IN",
+            )
+
+            app = web.create_app()
+            client = app.test_client()
+
+            # UX-01: satpam tidak melihat kartu simulasi / Health, dan ditolak 403 pada /api/simulate
+            client.post("/login", data={"username": "satpam1", "password": config.SATPAM_PASSWORD})
+            sat_dash = client.get("/").get_data(as_text=True)
+            check("UX-01: satpam tidak melihat kartu Simulasi Multi-Kamera", "Simulasi Multi-Kamera" not in sat_dash)
+            check("UX-01: satpam tidak melihat tautan Health di navbar", "/api/health" not in sat_dash)
+            with client.session_transaction() as sess:
+                csrf_sat = str(sess.get("csrf", ""))
+            r_sim_sat = client.post("/api/simulate", json={"plate": "B 1234 XYZ"}, headers={"X-CSRF-Token": csrf_sat})
+            check("UX-01: satpam ditolak HTTP 403 di POST /api/simulate", r_sim_sat.status_code == 403)
+            client.post("/logout", data={"csrf": csrf_sat})
+
+            # Login sebagai admin
+            client.post("/login", data={"username": "admin", "password": config.ADMIN_PASSWORD})
+            adm_dash = client.get("/").get_data(as_text=True)
+            check(
+                "UX-01: admin melihat dropdown Sistem berisi Health & kartu Simulasi",
+                'class="nav-dropdown"' in adm_dash and "/api/health" in adm_dash and "Simulasi Multi-Kamera" in adm_dash,
+            )
+
+            # UX-02: Default SHOW_STICKER_UI=False menyembunyikan elemen stiker di template utama
+            cam_html = client.get("/camera").get_data(as_text=True)
+            veh_html = client.get("/vehicles").get_data(as_text=True)
+            det_html = client.get(f"/logs/{log_id}").get_data(as_text=True)
+            check(
+                "UX-02: SHOW_STICKER_UI=0 sembunyikan elemen stiker di dashboard/camera/vehicles/log_detail",
+                'id="sim-sticker"' not in adm_dash
+                and 'id="cam-sticker-toggle"' not in cam_html
+                and 'name="sticker_code"' not in veh_html
+                and "<tr><td>Stiker</td>" not in det_html,
+            )
+            # UX-04: label jenis kendaraan ramah baca di vehicles.html
+            check("UX-04: vehicles.html tampilkan label ramah baca (Mobil/Truk)", "Mobil" in veh_html or "Truk" in veh_html)
+
+            # UX-02: SHOW_STICKER_UI=True menampilkan kembali elemen stiker + maxlength=64
+            config.SHOW_STICKER_UI = True
+            adm_dash_on = client.get("/").get_data(as_text=True)
+            cam_html_on = client.get("/camera").get_data(as_text=True)
+            veh_html_on = client.get("/vehicles").get_data(as_text=True)
+            det_html_on = client.get(f"/logs/{log_id}").get_data(as_text=True)
+            check(
+                "UX-02: SHOW_STICKER_UI=1 menampilkan kembali elemen stiker & maxlength=64",
+                'id="sim-sticker"' in adm_dash_on
+                and 'id="cam-sticker-toggle"' in cam_html_on
+                and 'name="sticker_code" maxlength="64"' in veh_html_on
+                and "<tr><td>Stiker</td>" in det_html_on,
+            )
+
+            # UX-03: /training tanpa meta refresh + tombol Refresh Status manual + judul dinamis
+            trn_html = client.get("/training").get_data(as_text=True)
+            check(
+                "UX-03: /training bebas meta refresh & punya tombol Refresh Status",
+                'http-equiv="refresh"' not in trn_html and "Refresh Status" in trn_html,
+            )
+
+            # UX-05: Breadcrumb kembali ke /logs di halaman detail log
+            check("UX-05: /logs/<id> punya tautan Kembali ke Log Kendaraan", "← Kembali ke Log Kendaraan" in det_html)
+
+            # UX-07 & UX-09: Toast, modal konfirmasi, dan lightbox tersedia + CSP-safe di seluruh halaman
+            for path in ("/", "/upload", "/camera", "/vehicles", "/bookings", "/training", f"/logs/{log_id}"):
+                html = client.get(path).get_data(as_text=True)
+                check(
+                    f"UX-CSP: {path} bebas inline style/onclick & muat dialog UX-07/UX-09",
+                    'style="' not in html
+                    and 'onclick="' not in html
+                    and 'id="toast-container"' in html
+                    and 'id="confirm-dialog"' in html
+                    and 'id="lightbox-dialog"' in html,
+                )
+
+            # Skor < 60% tidak masuk log & panel Kendaraan Sedang di Dalam Area di /logs
+            import numpy as _np
+
+            blank = _np.zeros((240, 320, 3), dtype=_np.uint8)
+            res_low = service.evaluate([("manual", blank, "gate")], source="manual", persist=True, fast=True)
+            check(
+                "MIN_LOG_SCORE: skor < 60% tidak dicatat ke gate_logs",
+                res_low.fused_score < config.MIN_LOG_SCORE and res_low.log_id is None and res_low.log_skipped_low_score,
+            )
+
+            db.insert_gate_log(
+                session_id="p2_rej",
+                decision="REJECTED",
+                plate_text="B 8888 REJ",
+                fused_score=0.90,
+                direction="IN",
+            )
+            inside = db.list_inside_vehicles()
+            inside_plates = {r["plate_text"] for r in inside}
+            check(
+                "list_inside_vehicles: memuat kendaraan IN aktif & mengecualikan REJECTED",
+                "B 1234 XYZ" in inside_plates and "B 8888 REJ" not in inside_plates,
+            )
+            logs_html = client.get("/logs").get_data(as_text=True)
+            check(
+                "/logs menampilkan panel Kendaraan Sedang di Dalam Area (CSP-safe)",
+                "Kendaraan Sedang di Dalam Area" in logs_html
+                and "B 1234 XYZ" in logs_html
+                and 'style="' not in logs_html,
+            )
+
+            camera_manager.manager.stop_all()
+    finally:
+        config.DB_PATH = old_db
+        config.SHOW_STICKER_UI = old_show_sticker
+        db._settings_cache.clear()
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -1549,6 +1680,7 @@ def main() -> int:
         test_multi_camera_4ch_and_settings,
         test_logging_and_audit_trail,
         test_phase1_bugfixes_regression,
+        test_phase2_ui_ux_regression,
         test_real_plat_nomor_dataset,
         test_signed_sticker_token,
         test_read_plate_robust,

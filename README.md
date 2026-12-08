@@ -10,7 +10,7 @@ Hasil OCR yang melanggar tata bahasa plat Indonesia ditolak keras (dianggap tida
 
 | Path | Isi & Peran |
 | :--- | :--- |
-| [`docs/`](docs/) | Seluruh dokumentasi & laporan (`.md`) + daftar pustaka Mendeley: [PRD](docs/PRD.md), [TECHNICAL](docs/TECHNICAL.md), [SYSTEM_FLOW](docs/SYSTEM_FLOW.md), [API](docs/API.md), [DATABASE](docs/DATABASE.md), [RENCANA_MULTI_KAMERA_4CH](docs/RENCANA_MULTI_KAMERA_4CH.md), [PRESENTASI](docs/PRESENTASI.md), [LAPORAN_KP_TEMUAN](docs/LAPORAN_KP_TEMUAN.md), [TUGAS_PENGOLAHAN_CITRA_DIGITAL](docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md), [TRAINING_GUIDE](docs/TRAINING_GUIDE.md), [SmartGateSystem-audit-report](docs/SmartGateSystem-audit-report.md), [AUDIT_FULL_CODE_ML](docs/AUDIT_FULL_CODE_ML.md), dan [AUDIT_UI_UX_FRONTEND](docs/AUDIT_UI_UX_FRONTEND.md) |
+| [`docs/`](docs/) | Seluruh dokumentasi & laporan (`.md`) + daftar pustaka Mendeley: [PRD](docs/PRD.md), [TECHNICAL](docs/TECHNICAL.md), [SYSTEM_FLOW](docs/SYSTEM_FLOW.md), [API](docs/API.md), [DATABASE](docs/DATABASE.md), [RENCANA_MULTI_KAMERA_4CH](docs/RENCANA_MULTI_KAMERA_4CH.md), [PRESENTASI](docs/PRESENTASI.md), [LAPORAN_KP_TEMUAN](docs/LAPORAN_KP_TEMUAN.md), [TUGAS_PENGOLAHAN_CITRA_DIGITAL](docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md), [TRAINING_GUIDE](docs/TRAINING_GUIDE.md), [TASKS_AUDIT](docs/TASKS_AUDIT.md), [SmartGateSystem-audit-report](docs/SmartGateSystem-audit-report.md), [AUDIT_FULL_CODE_ML](docs/AUDIT_FULL_CODE_ML.md), dan [AUDIT_UI_UX_FRONTEND](docs/AUDIT_UI_UX_FRONTEND.md) |
 | [`Tugas Citra Digital/prototype/`](Tugas%20Citra%20Digital/prototype/) | **Aplikasi utama (Flask Prototype)**: pipeline pengolahan citra, detektor YOLO/OpenCV, engine OCR + normalisasi NRKB, dashboard satpam, kamera live, dan test suite |
 | `smartgate-artifacts-*/` | Artefak hasil training Colab/Kaggle (`best.pt`, `best.onnx`, `evaluation_summary.json`, `results.csv`, `confusion_matrix.png`) untuk YOLOv8n dan YOLOv11n |
 
@@ -40,15 +40,15 @@ docker compose up -d --build
 ```
 
 Buka `http://localhost:5000` dan login terlebih dahulu (seluruh halaman dan endpoint `/api/*` dilindungi autentikasi sesi + RBAC + CSRF):
-- **Admin**: `admin` / `admin123` (akses penuh: pengaturan model/ambang `/api/settings`, `/training`, CRUD master kendaraan `/vehicles`, jadwal `/bookings`, dan seluruh log audit)
-- **Satpam**: `satpam1` / `satpam123` (dashboard live, kamera, foto manual, simulasi, pencatatan log keluar-masuk `IN`/`OUT`, `MANUAL_OVERRIDE` / `REJECTED`, dan lihat log)
+- **Admin**: `admin` / `admin123` (akses penuh: menu dropdown **Sistem ▾** berisi Pengaturan Kamera, Audit Operator, Training, & Health, simulasi 4CH `/api/simulate`, pengaturan model/ambang `/api/settings`, CRUD master kendaraan `/vehicles`, jadwal `/bookings`, dan seluruh log audit)
+- **Satpam**: `satpam1` / `satpam123` (dashboard live, kamera, foto manual, pencatatan log keluar-masuk `IN`/`OUT`, `MANUAL_OVERRIDE` / `REJECTED`, dan lihat log; ditolak 403 dari simulasi sintetis & pengaturan sistem)
 - **HRGA**: `hrga1` / `hrga123` (*read-only* pada log audit & master kendaraan, manajemen jadwal/izin kendaraan `/bookings`, serta ekspor CSV laporan; ditolak 403 dari kontrol gerbang & pengaturan AI)
 - **Bea Cukai**: `beacukai1` / `beacukai123` (*read-only* khusus pengawasan logistik/kepabeanan — default terfilter `CARGO_LOGISTIC` — melihat snapshot bukti plat & dokumen BC, serta ekspor CSV; ditolak 403 dari seluruh aksi mutasi)
 
 > **Keamanan Kredensial**: Ganti password default sebelum menjalankan di jaringan lokal dengan mengatur variabel lingkungan `SGS_ADMIN_PASSWORD`, `SGS_SATPAM_PASSWORD`, `SGS_HRGA_PASSWORD`, `SGS_BEACUKAI_PASSWORD`, dan `SGS_SECRET_KEY`, lalu jalankan `python run.py --reset-db`.
 
 ### Sistem Log Kendaraan Terpadu & Kepatuhan (Satpam, HRGA, Bea Cukai)
-- **Pairing Otomatis `IN` ↔ `OUT` & Durasi Kunjungan (`dwell_minutes`)**: Setiap log `OUT` otomatis dipasangkan ke log `IN` terbuka terbaru dengan plat sama dan menghitung durasi kunjungan (`paired_log_id`, `dwell_minutes`).
+- **Pairing Otomatis `IN` ↔ `OUT`, Durasi Kunjungan (`dwell_minutes`) & Panel *Kendaraan Sedang di Dalam Area***: Setiap log `OUT` otomatis dipasangkan ke log `IN` terbuka terbaru dengan plat sama (`paired_log_id`, `dwell_minutes`), lengkap dengan *unpair* atomik bila arah log dikoreksi `OUT → IN`. Halaman `/logs` menyediakan panel lipat **Kendaraan Sedang di Dalam Area** (`direction='IN'`, belum keluar, bukan `REJECTED`) beserta durasi real-time & ekspor CSV khusus kendaraan di dalam. Deteksi dengan skor fusi di bawah **`60%`** (`SGS_MIN_LOG_SCORE=0.60`) otomatis disaring agar tidak mengotori log.
 - **Klasifikasi Kunjungan & Dokumen Pabean**: Mendukung kategori `COMPANY_CAR`, `EMPLOYEE`, `CARGO_LOGISTIC`, dan `GUEST`, lengkap dengan jenis dokumen (`BC 2.3`, `BC 2.5`, `BC 2.7`, `BC 4.0`, `BC 4.1`, `SURAT_JALAN`), nomor dokumen/aju, dan nomor segel (*seal*).
 - **Penjadwalan Kendaraan (`vehicle_bookings`)**: Jadwal aktif dari HRGA otomatis mengisi metadata kategori, tujuan/PIC, dan nomor dokumen BC ke `gate_logs` saat kendaraan dipindai di gerbang.
 - **Ekspor Laporan Excel-Ready**: Endpoint `GET /api/logs/export.csv` menghasilkan berkas CSV UTF-8 dengan BOM sesuai filter aktif (`q`, `direction`, `visit_category`, `status=UNCLOSED_IN`, `bc_doc_type`, `date_from`, `date_to`). Lihat rincian perubahan di [`CHANGELOG.md`](CHANGELOG.md).
@@ -198,12 +198,14 @@ Detail lengkap hasil pengecekan menyeluruh terhadap efisiensi CPU/RAM, akurasi p
 | `SGS_INFER_FRAME_TTL_SECONDS` | `1.5` | Batas usia frame di *Latest-Frame-Only Priority Queue* sebelum dibuang |
 | `SGS_LOG_DIR` | `data/logs` | Direktori file log aplikasi terotasi (`smartgate.log` & `error.log`) |
 | `SGS_MAX_PAIR_DWELL_HOURS` | `168` | Batas maksimum umur log `IN` terbuka (jam) untuk auto-pairing dengan `OUT` |
+| `SGS_MIN_LOG_SCORE` | `0.60` | Skor fusi minimum (`0.0–1.0`) agar deteksi dicatat ke `gate_logs` (di bawah 60% tidak masuk log) |
+| `SGS_SHOW_STICKER_UI` | `0` | Feature flag tampilan UI Stiker QR (`0` = fokus TNKB, `1` = tampilkan input/kolom stiker) |
 
 ---
 
 ## Pengujian & Evaluasi
 
-Jalankan suite pemeriksaan mandiri (**228 pemeriksaan** regresi utama, 4CH, logging, audit UI, LFS guard & query DB di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
+Jalankan suite pemeriksaan mandiri (**268 pemeriksaan** regresi utama, 4CH, logging, audit UI, LFS guard, Fase 1 bugfixes, Fase 2 UI/UX CSP-safe & filter skor log di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
 
 ```powershell
 cd "Tugas Citra Digital/prototype"

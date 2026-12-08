@@ -49,7 +49,7 @@
     </table>
   </div>
 
-  {% if can_operate %}
+  {% if is_admin %}
   <div class="card">
     <h2>Simulasi Multi-Kamera (4CH: IN &amp; OUT)</h2>
     <p class="muted">Hasilkan frame sintetis (approach + gate, atau uji Cross-Lane Assist) lalu jalankan pipeline penuh.</p>
@@ -68,18 +68,22 @@
         <option value="B 9999 ZZZ">Kendaraan asing (tidak terdaftar)</option>
       </datalist>
     </label>
+    {% if show_sticker_ui %}
     <label>Kode stiker (opsional)
       <input id="sim-sticker" placeholder="STK-WRG-0042">
     </label>
+    {% endif %}
     <label class="check">
       <input type="checkbox" id="sim-hard"> Kondisi buruk (malam + hujan)
     </label>
     <button id="sim-run">Jalankan Simulasi</button>
     <p class="muted small">Kendaraan terdaftar:
-      {% for v in vehicles %}<code>{{ v.plate_number }}</code>{% if v.sticker_code %} / <code>{{ v.sticker_code }}</code>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+      {% for v in vehicles %}<code>{{ v.plate_number }}</code>{% if show_sticker_ui and v.sticker_code %} / <code>{{ v.sticker_code }}</code>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
     </p>
   </div>
+  {% endif %}
 
+  {% if can_operate %}
   <div class="card">
     <h2>Menunggu Tindakan Satpam</h2>
     <div id="pending-list">
@@ -143,7 +147,7 @@
             <span class="muted small">{{ format_dwell(log.dwell_minutes) }}</span>
           </div>
         </td>
-        <td>{% if log.snapshot_url %}<img class="thumb" src="{{ url_for('snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot">{% else %}—{% endif %}</td>
+        <td>{% if log.snapshot_url %}<img class="thumb" src="{{ url_for('snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">{% else %}—{% endif %}</td>
         <td><a class="btn small" href="{{ url_for('log_detail', log_id=log.id) }}">Detail</a></td>
       </tr>
       {% else %}

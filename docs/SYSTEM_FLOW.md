@@ -245,7 +245,7 @@ Pada prototype Flask saat ini (`Tugas Citra Digital/prototype/`):
   (`OMP_WAIT_POLICY=PASSIVE`, `SGS_CPU_THREADS`) + jalur cepat OCR recognizer
   tanpa deteksi teks: scan cepat ±1,4 detik (dulu ±4,5) dengan CPU ±53%
   (dulu ~90%). Detail pengukuran: [LAPORAN_KP_TEMUAN.md](LAPORAN_KP_TEMUAN.md).
-- **Hardening Logging, IN/OUT & Audit Trail (8 Des 2026)** — penentuan `IN`/`OUT` memakai **Camera-Role Mapping** dari `gate_devices` (`cam_in_*` → `IN`, `cam_out_*` → `OUT`); mode *Auto Scan* mendukung opsi *Auto-simpan log plat valid* (`persist_only_if_plate=1`); deduplikasi `_plate_log_duplicate()` dilindungi `_RECENT_LOG_LOCK` (60 detik per arah, 15 detik lintas arah); pairing `IN`↔`OUT` dilindungi *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`); serta seluruh aksi operator tercatat di `audit_logs` dan log aplikasi terotasi di `data/logs/` dengan filter sanitasi kredensial RTSP (`app/logging_config.py`).
+- **Hardening Logging, IN/OUT, Filter Skor Log & Audit Trail (8 Des 2026)** — penentuan `IN`/`OUT` memakai **Camera-Role Mapping** dari `gate_devices` (`cam_in_*` → `IN`, `cam_out_*` → `OUT`); mode *Auto Scan* mendukung opsi *Auto-simpan log plat valid* (`persist_only_if_plate=1`); hasil evaluasi dengan `fused_score < SGS_MIN_LOG_SCORE` (default `0.60` / 60%) tidak ditulis ke `gate_logs` (`log_skipped_low_score=True`); deduplikasi `_plate_log_duplicate()` dilindungi `_RECENT_LOG_LOCK` (60 detik per arah, 15 detik lintas arah); pairing `IN`↔`OUT` dilindungi *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`) dan *unpair* atomik saat koreksi `OUT → IN`; halaman `/logs` menampilkan panel lipat **Kendaraan Sedang di Dalam Area** (`direction='IN' AND paired_log_id IS NULL AND decision <> 'REJECTED'`); serta seluruh aksi operator tercatat di `audit_logs` dan log aplikasi terotasi di `data/logs/` dengan filter sanitasi kredensial RTSP (`app/logging_config.py`).
 
 ---
 
@@ -271,7 +271,7 @@ flowchart TD
     G --> H["Form Dinamis Satpam: Kategori (Mobil Dinas / Karyawan / Kargo BC / Tamu)"]
     H --> I{"Keputusan Satpam"}
     I -- Bypass --> J["MANUAL_OVERRIDE + Catatan Wajib"]
-    I -- Tolak --> K["REJECTED + Catatan Wajib"]
+    I -- Tolak --> K["REJECTED (1-klik, tidak masuk daftar Di Dalam)"]
     F --> L{"Arah = OUT?"}
     J --> L
     L -- Ya --> M["Pairing Otomatis ke Log IN Terbuka + Hitung dwell_minutes"]
@@ -287,7 +287,7 @@ flowchart TD
 
 | Peran | Dashboard & Scan (`IN`/`OUT`) | `MANUAL_OVERRIDE` / `REJECTED` | `/bookings` (Jadwal HRGA) | `/vehicles` (Master) | `/logs` & Export CSV | `/api/settings` & `/training` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`admin`** | Penuh | Penuh | Penuh | CRUD Penuh | Semua Kategori | Penuh |
-| **`satpam`** | Penuh | Penuh | Ditolak (403) | *Read-only* | Semua Kategori | Ditolak (403) |
+| **`admin`** | Penuh (+ Simulasi 4CH) | Penuh | Penuh | CRUD Penuh | Semua Kategori | Penuh (+ Health & Audit) |
+| **`satpam`** | Penuh (tanpa Simulasi 4CH) | Penuh | Ditolak (403) | *Read-only* | Semua Kategori | Ditolak (403) |
 | **`hrga`** | Ringkasan (*Read-only*) | Ditolak (403) | CRUD Penuh | *Read-only* | Semua Kategori | Ditolak (403) |
 | **`beacukai`** | Ringkasan Kargo (*Read-only*) | Ditolak (403) | Ditolak (403) | Ditolak (403) | Default `CARGO_LOGISTIC` | Ditolak (403) |

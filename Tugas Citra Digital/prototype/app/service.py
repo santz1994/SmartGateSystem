@@ -76,6 +76,7 @@ class EvaluationResult:
     plate_enabled: bool = True
     sticker_enabled: bool = True
     log_deduped: bool = False
+    log_skipped_low_score: bool = False
     lane_id: str | None = None
     primary_device_id: int | None = None
     assist_used: bool = False
@@ -100,6 +101,7 @@ class EvaluationResult:
             "snapshot_url": self.snapshot_url,
             "log_id": self.log_id,
             "log_deduped": self.log_deduped,
+            "log_skipped_low_score": self.log_skipped_low_score,
             "ocr_backend": self.ocr_backend,
             "vehicle_class": self.vehicle_class,
             "vehicle_class_label": vehicles.label(self.vehicle_class),
@@ -818,7 +820,9 @@ def evaluate(
     snapshot_url = None
     log_id = None
     log_deduped = False
-    should_persist = persist and (not persist_only_if_plate or bool(plate_text))
+    min_log_score = float(thresholds.get("min_log_score", config.MIN_LOG_SCORE))
+    log_skipped_low_score = persist and (scores.fused_score < min_log_score)
+    should_persist = persist and (not log_skipped_low_score) and (not persist_only_if_plate or bool(plate_text))
     if should_persist:
         for frame in frames:
             annotated = pipeline.annotate(
@@ -904,6 +908,7 @@ def evaluate(
         snapshot_url=snapshot_url,
         log_id=log_id,
         log_deduped=log_deduped,
+        log_skipped_low_score=log_skipped_low_score,
         frames=frames,
         thresholds=thresholds,
         ocr_backend=next((f.ocr_backend for f in frames if f.ocr_backend), ocr.active_backend()),
