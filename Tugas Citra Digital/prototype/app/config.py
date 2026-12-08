@@ -25,9 +25,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Versi statis untuk cache-busting app.js/style.css (L5).
 APP_VERSION = "2026.12.07a"
 DATA_DIR = Path(os.getenv("SGS_DATA_DIR", BASE_DIR / "data"))
+LOG_DIR = Path(os.getenv("SGS_LOG_DIR", DATA_DIR / "logs"))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
 DIAGNOSTIC_DIR = DATA_DIR / "diag" / "ocr_failed"
 DB_PATH = Path(os.getenv("SGS_DB", DATA_DIR / "smartgate.db"))
+MAX_PAIR_DWELL_HOURS = max(1, int(os.getenv("SGS_MAX_PAIR_DWELL_HOURS", "168")))
 DIAGNOSTIC_COOLDOWN_SECONDS = 30.0
 MAX_DIAGNOSTIC_BUNDLES = 10
 
@@ -149,5 +151,6 @@ YOLO_MODEL_PATH: Path = resolve_yolo_model_path()
 
 def ensure_dirs() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
     SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
     DIAGNOSTIC_DIR.mkdir(parents=True, exist_ok=True)

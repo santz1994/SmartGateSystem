@@ -245,6 +245,7 @@ Pada prototype Flask saat ini (`Tugas Citra Digital/prototype/`):
   (`OMP_WAIT_POLICY=PASSIVE`, `SGS_CPU_THREADS`) + jalur cepat OCR recognizer
   tanpa deteksi teks: scan cepat ±1,4 detik (dulu ±4,5) dengan CPU ±53%
   (dulu ~90%). Detail pengukuran: [LAPORAN_KP_TEMUAN.md](LAPORAN_KP_TEMUAN.md).
+- **Hardening Logging, IN/OUT & Audit Trail (8 Des 2026)** — penentuan `IN`/`OUT` memakai **Camera-Role Mapping** dari `gate_devices` (`cam_in_*` → `IN`, `cam_out_*` → `OUT`); mode *Auto Scan* mendukung opsi *Auto-simpan log plat valid* (`persist_only_if_plate=1`); deduplikasi `_plate_log_duplicate()` dilindungi `_RECENT_LOG_LOCK` (60 detik per arah, 15 detik lintas arah); pairing `IN`↔`OUT` dilindungi *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`); serta seluruh aksi operator tercatat di `audit_logs` dan log aplikasi terotasi di `data/logs/` dengan filter sanitasi kredensial RTSP (`app/logging_config.py`).
 
 ---
 

@@ -30,7 +30,21 @@ from flask import (
     url_for,
 )
 
-from . import auth, camera_manager, config, db, detect_yolo, fusion, ocr, pipeline, service, simulate, sticker, vehicles
+from . import (
+    auth,
+    camera_manager,
+    config,
+    db,
+    detect_yolo,
+    fusion,
+    logging_config,
+    ocr,
+    pipeline,
+    service,
+    simulate,
+    sticker,
+    vehicles,
+)
 
 VEHICLE_TYPES = ("car", "motorcycle", "truck", "custom")
 OWNER_TYPES = ("warga", "karyawan", "tamu")
@@ -146,6 +160,7 @@ def _query_logs_from_filters(filters: dict[str, str], limit: int = 200) -> list[
 
 def create_app() -> Flask:
     config.ensure_dirs()
+    logging_config.setup_logging()
     db.init_db()
     camera_manager.manager.reload()
 
@@ -175,10 +190,26 @@ def create_app() -> Flask:
     def login_page() -> str:
         return render_template("login.html", error=None)
 
+    def _audit(action: str, target_type: str = "", target_id: str | int = "", details: dict[str, Any] | None = None, *, actor: str | None = None, role: str | None = None) -> None:
+        try:
+            db.insert_audit_log(
+                actor=actor if actor is not None else (auth.current_user() or "anonymous"),
+                role=role if role is not None else (auth.current_role() or ""),
+                action=action,
+                target_type=target_type,
+                target_id=target_id,
+                details=details,
+                ip_address=request.remote_addr or "",
+            )
+        except sqlite3.Error:
+            pass
+
     @app.post("/login")
     def login_submit() -> Any:
         client_ip = request.remote_addr or "local"
+        username = (request.form.get("username") or "").strip()
         if _login_rate_limited(client_ip):
+            _audit("LOGIN_RATE_LIMITED", "auth", username, {"ip": client_ip}, actor=username or "anonymous", role="")
             return (
                 render_template(
                     "login.html",
@@ -187,11 +218,13 @@ def create_app() -> Flask:
                 429,
             )
         try:
-            auth.login((request.form.get("username") or "").strip(), request.form.get("password") or "")
+            auth.login(username, request.form.get("password") or "")
         except ValueError as exc:
             _record_login_failure(client_ip)
+            _audit("LOGIN_FAILED", "auth", username, {"reason": str(exc)}, actor=username or "anonymous", role="")
             return render_template("login.html", error=str(exc)), 401
         _clear_login_failures(client_ip)
+        _audit("LOGIN_SUCCESS", "auth", username)
         target = request.args.get("next") or ""
         if target.startswith("/") and not target.startswith("//"):
             return redirect(target)
@@ -201,6 +234,7 @@ def create_app() -> Flask:
 
     @app.post("/logout")
     def logout() -> Any:
+        _audit("LOGOUT", "auth", auth.current_user() or "")
         auth.logout()
         return redirect(url_for("login_page"))
 
@@ -389,7 +423,8 @@ def create_app() -> Flask:
         error = _validate_booking(fields)
         if error:
             return _bookings_page(form_data=fields, error=error), 400
-        db.insert_vehicle_booking(**fields)
+        booking_id = db.insert_vehicle_booking(**fields)
+        _audit("BOOKING_CREATE", "vehicle_booking", booking_id, {"plate_number": raw_plate, "visit_category": fields["visit_category"]})
         return redirect(url_for("bookings_page"))
 
     @app.post("/bookings/<int:booking_id>/status")
@@ -400,6 +435,7 @@ def create_app() -> Flask:
         if new_status not in db.BOOKING_STATUSES:
             abort(400)
         db.update_vehicle_booking_status(booking_id, new_status)
+        _audit("BOOKING_STATUS", "vehicle_booking", booking_id, {"status": new_status})
         return redirect(url_for("bookings_page"))
 
     # --- Manajemen kendaraan ---------------------------------------------------
@@ -432,8 +468,10 @@ def create_app() -> Flask:
             try:
                 if vehicle_id:
                     db.update_vehicle(vehicle_id, **fields)
+                    _audit("VEHICLE_UPDATE", "master_vehicle", vehicle_id, {"plate_number": fields["plate_number"], "is_active": fields["is_active"]})
                 else:
-                    db.insert_vehicle(**fields)
+                    new_vid = db.insert_vehicle(**fields)
+                    _audit("VEHICLE_CREATE", "master_vehicle", new_vid, {"plate_number": fields["plate_number"]})
             except sqlite3.IntegrityError:
                 error = "Plat nomor atau kode stiker sudah terdaftar."
         if error:
@@ -446,10 +484,13 @@ def create_app() -> Flask:
     def vehicles_delete(vehicle_id: int) -> Any:
         """Hapus kendaraan; bila sudah tercatat di log audit, cukup nonaktifkan
         agar jejak foto & keputusan tidak putus (FK menolak hard delete)."""
+        mode = "hard_delete"
         try:
             db.delete_vehicle(vehicle_id)
         except sqlite3.IntegrityError:
             db.update_vehicle(vehicle_id, is_active=0)
+            mode = "soft_deactivate"
+        _audit("VEHICLE_DELETE", "master_vehicle", vehicle_id, {"mode": mode})
         return redirect(url_for("vehicles_page"))
 
     # --- API ------------------------------------------------------------------
@@ -599,6 +640,11 @@ def create_app() -> Flask:
             db.set_setting("cross_dir_cooldown_seconds", cd)
         camera_manager.manager.reload()
         cfg = db.settings()
+        _audit("CAMERA_GLOBAL_UPDATE", "camera_global", "global", {
+            "motion_gate_enabled": bool(cfg.get("motion_gate_enabled", 1.0) >= 0.5),
+            "cross_lane_assist_enabled": bool(cfg.get("cross_lane_assist_enabled", 0.0) >= 0.5),
+            "cross_dir_cooldown_seconds": float(cfg.get("cross_dir_cooldown_seconds", config.CROSS_DIR_COOLDOWN_SECONDS)),
+        })
         return jsonify(
             {
                 "ok": True,
@@ -689,6 +735,18 @@ def create_app() -> Flask:
         )
         camera_manager.manager.reload()
         updated_row = db.get_device(device_id)
+        _audit(
+            "CAMERA_CONFIG_UPDATE",
+            "gate_device",
+            device_id,
+            {
+                "code": existing.get("code"),
+                "source_type": source_type,
+                "direction": direction,
+                "is_active": bool(is_active),
+                "rtsp_url": rtsp_url,
+            },
+        )
         return jsonify(
             {
                 "ok": True,
@@ -836,7 +894,25 @@ def create_app() -> Flask:
             str(payload.get("note") or ""),
             metadata=metadata or None,
         )
+        if ok:
+            act_map = {"bypass": "MANUAL_OVERRIDE", "reject": "REJECTED", "update": "LOG_METADATA_UPDATE"}
+            _audit(
+                act_map.get(str(payload.get("action", "")), "GUARD_ACTION"),
+                "gate_log",
+                log_id,
+                {"note": str(payload.get("note") or ""), "metadata": metadata},
+            )
         return jsonify({"ok": ok, "message": message}), (200 if ok else 400)
+
+    @app.get("/api/audit-logs")
+    @auth.login_required
+    @auth.admin_required
+    def api_audit_logs() -> Any:
+        limit = min(max(request.args.get("limit", default=100, type=int) or 100, 1), 500)
+        action = (request.args.get("action") or "").strip().upper() or None
+        actor = (request.args.get("actor") or "").strip() or None
+        rows = db.list_audit_logs(limit=limit, action=action, actor=actor)
+        return jsonify({"count": len(rows), "audit_logs": [dict(r) for r in rows]})
 
     @app.get("/api/alerts")
     @auth.login_required
@@ -888,6 +964,8 @@ def create_app() -> Flask:
                 updated[key] = float(value)
             except (TypeError, ValueError):
                 return jsonify({"error": f"Nilai tidak valid untuk {key}"}), 400
+        if updated:
+            _audit("SETTINGS_UPDATE", "system_settings", "global", updated)
         return jsonify({"updated": updated, "settings": db.settings()})
 
     @app.get("/api/health")

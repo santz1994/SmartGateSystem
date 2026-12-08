@@ -3,6 +3,22 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-08] — Audit & Hardening Sistem Logging, Audit Operator & Concurrency SQLite
+
+### Added
+- **Logging Aplikasi Terpusat (`app/logging_config.py`)**: Konfigurasi `RotatingFileHandler` untuk `data/logs/smartgate.log` (INFO+, 10 MB × 5) dan `data/logs/error.log` (ERROR+, 10 MB × 5) dengan `SensitiveDataFilter` otomatis yang menyamarkan kredensial RTSP (`rtsp://user:********@host`), token stiker `SGS1.*`, dan `password=...`.
+- **Tabel Jejak Audit Operator (`audit_logs`) & API `GET /api/audit-logs`** *(role: `admin`)*: Mencatat seluruh aksi operator/admin secara terpisah dari `gate_logs`, meliputi `LOGIN_SUCCESS`, `LOGIN_FAILED`, `LOGIN_RATE_LIMITED`, `LOGOUT`, `MANUAL_OVERRIDE`, `REJECTED`, `LOG_METADATA_UPDATE`, `VEHICLE_CREATE/UPDATE/DELETE`, `BOOKING_CREATE/STATUS`, `CAMERA_CONFIG_UPDATE`, `CAMERA_GLOBAL_UPDATE`, dan `SETTINGS_UPDATE`.
+- **Opsi Auto-Simpan Log Plat Valid (`persist_only_if_plate=1`)**: Mode *Auto Scan* di `/camera` kini menyediakan centang *Auto-simpan log bila plat valid terbaca* (frame kosong tidak menulis log, plat NRKB valid otomatis tersimpan dengan proteksi cooldown).
+- **14 Pemeriksaan Otomatis Baru (`tests/test_pipeline.py`)**: Mencakup sanitasi log, `RotatingFileHandler`, `PRAGMA journal_mode=wal` & `busy_timeout`, *stale pairing guard*, `audit_logs` RBAC, `persist_only_if_plate`, dan penyembunyian kamera nonaktif di `/camera` (**total 211 pemeriksaan lulus**).
+
+### Fixed
+- **Thread-Safety Deduplikasi (`app/service.py`)**: Menambahkan `_RECENT_LOG_LOCK` (`threading.Lock`) pada `_recent_log_plates` untuk mencegah *race condition* pada penulisan log multi-kamera konkuren.
+- **SQLite Concurrency (`app/db.py`)**: Menegakkan `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`, dan `PRAGMA synchronous = NORMAL` pada setiap koneksi di `db.connect()`.
+- **Stale Unclosed-IN Pairing Guard (`app/db.py`)**: Mencegah `_pair_exit_in_tx()` memasangkan log `OUT` ke log `IN` terbuka yang sudah kadaluwarsa melebihi `SGS_MAX_PAIR_DWELL_HOURS` (default `168` jam / 7 hari).
+- **Filter Kamera Nonaktif & Mypy (`app/web.py`, `app/db.py`, `camera.html`)**: Menyembunyikan kamera yang dinonaktifkan (`is_active=0`) dari halaman `/camera` serta memperbaiki 5 peringatan tipe Mypy pada `cur.lastrowid` dan `api_alerts()`.
+
+---
+
 ## [2026-12-07] — Implementasi Multi-Kamera 4 Channel (4CH) & Pengaturan Kamera UI
 
 ### Added

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 import hashlib
+import logging
 import os
 import shutil
 import threading
@@ -21,6 +22,7 @@ from typing import Any, Iterable
 from . import config, db, fusion, ocr, pipeline, sticker, vehicles
 from .fusion import DECISION_ALERT, DECISION_LABEL, PENDING_DECISIONS
 
+_LOG = logging.getLogger("smartgate.service")
 _DIAGNOSTIC_LAST_SAVED: tuple[float, str] | None = None
 
 
@@ -248,6 +250,7 @@ INFERENCE_QUEUE = LatestFramePriorityQueue()
 # terus ditahan). Override: env SGS_LOG_COOLDOWN_SECONDS.
 LOG_COOLDOWN_SECONDS = float(os.getenv("SGS_LOG_COOLDOWN_SECONDS", "60"))
 _recent_log_plates: dict[str, float] = {}
+_RECENT_LOG_LOCK = threading.Lock()
 
 
 def _plate_log_duplicate(
@@ -255,7 +258,7 @@ def _plate_log_duplicate(
     direction: str = "IN",
     cross_dir_cooldown: float | None = None,
 ) -> bool:
-    """Catat kemunculan plat per arah + cek cross-direction cooldown.
+    """Catat kemunculan plat per arah + cek cross-direction cooldown (thread-safe).
 
     Mengembalikan True bila:
     1) plat + arah sama sudah dicatat dalam LOG_COOLDOWN_SECONDS, ATAU
@@ -275,15 +278,16 @@ def _plate_log_duplicate(
         else max(0.0, float(cross_dir_cooldown))
     )
     now = time.monotonic()
-    for text, seen in list(_recent_log_plates.items()):
-        if now - seen > max(LOG_COOLDOWN_SECONDS, cross_cd):
-            del _recent_log_plates[text]
-    last_opposite = _recent_log_plates.get(opposite_key)
-    if cross_cd > 0 and last_opposite is not None and now - last_opposite <= cross_cd:
-        return True
-    last = _recent_log_plates.get(scoped_key)
-    _recent_log_plates[scoped_key] = now
-    return last is not None and now - last <= LOG_COOLDOWN_SECONDS
+    with _RECENT_LOG_LOCK:
+        for text, seen in list(_recent_log_plates.items()):
+            if now - seen > max(LOG_COOLDOWN_SECONDS, cross_cd):
+                del _recent_log_plates[text]
+        last_opposite = _recent_log_plates.get(opposite_key)
+        if cross_cd > 0 and last_opposite is not None and now - last_opposite <= cross_cd:
+            return True
+        last = _recent_log_plates.get(scoped_key)
+        _recent_log_plates[scoped_key] = now
+        return last is not None and now - last <= LOG_COOLDOWN_SECONDS
 
 
 def validate_log_metadata(raw: dict[str, Any] | None) -> tuple[dict[str, Any], str | None]:
@@ -865,6 +869,20 @@ def evaluate(
                 **visit_meta,
             )
         _prune_snapshots()
+
+    _LOG.info(
+        "session=%s dir=%s lane=%s cam=%s plate=%s conf=%.2f decision=%s log_id=%s deduped=%s assist=%s",
+        session_id,
+        norm_direction,
+        norm_lane,
+        camera_code or source,
+        plate_text or "-",
+        plate_confidence,
+        decision,
+        log_id,
+        log_deduped,
+        assist_used,
+    )
 
     return EvaluationResult(
         session_id=session_id,

@@ -512,5 +512,6 @@ Sesuai [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md), prototipe Fla
 - `POST /api/cameras/global` *(role: `admin`, wajib CSRF)* — memperbarui `motion_gate_enabled`, `cross_lane_assist_enabled`, dan `cross_dir_cooldown_seconds`.
 - `POST /api/cameras/<id>/test` *(role: `admin`, wajib CSRF)* — menguji koneksi RTSP dan mengembalikan 1 frame JPEG (`image_data_url`) untuk kalibrasi ROI sebelum disimpan.
 - `GET /api/cameras/<code_or_id>/stream` & `GET /api/cameras/<code_or_id>/snapshot` *(role: `admin`, `satpam`)* — *live preview* MJPEG ringan / snapshot terbaru dari ring buffer kamera server.
-- Perluasan `POST /api/evaluate` — menerima parameter opsional `camera_code` / `device_id` dan `cctv_role` (`approach`, `gate`, `assist`) selain `direction` (`IN`/`OUT`).
+- Perluasan `POST /api/evaluate` — menerima parameter opsional `camera_code` / `device_id`, `cctv_role` (`approach`, `gate`, `assist`), dan `persist_only_if_plate=1` (khusus mode auto-save di `/camera`: hanya menulis log & snapshot jika plat NRKB valid terbaca) selain `direction` (`IN`/`OUT`).
 - Perluasan `POST /api/simulate` — mendukung mode simulasi `4ch`, `2ch`, dan `assist` (*Controlled Cross-Lane Assist*).
+- `GET /api/audit-logs` *(role: `admin` — role lain ditolak HTTP 403)* — mengembalikan jejak audit operator dari tabel `audit_logs` dengan filter opsional `action`, `actor`, dan `limit` (default `100`, maks `500`).

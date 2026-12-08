@@ -40,8 +40,12 @@ Varian model aktif (`yolo11n` atau `yolov8n`) dapat diganti langsung saat runtim
 # Jalankan server prototipe
 python run.py
 
-# Jalankan suite regresi otomatis (151 pemeriksaan)
+# Jalankan suite regresi otomatis (211 pemeriksaan)
 python tests\test_pipeline.py
 ```
 
-Lihat panduan training lengkap di [`../../docs/TRAINING_GUIDE.md`](../../docs/TRAINING_GUIDE.md) dan laporan tugas di [`../../docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md`](../../docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md).
+Fitur operasional utama pada prototipe saat ini:
+- **Multi-Kamera 4CH (`/camera` & `/cameras/settings`)**: 2 kamera `IN` + 2 kamera `OUT` (Hybrid RTSP + Webcam WebRTC), kalibrasi ROI visual, *Test Stream*, *hot-reload*, dan opsi *Auto-simpan log bila plat valid terbaca*.
+- **Logging & Audit Trail (`app/logging_config.py`, `audit_logs`, `GET /api/audit-logs`)**: Rotasi log (`data/logs/smartgate.log` & `error.log`) dengan filter sanitasi kredensial RTSP/token, SQLite `WAL` + `busy_timeout=5000`, *thread-safe cooldown*, serta *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`).
+
+Lihat panduan training lengkap di [`../../docs/TRAINING_GUIDE.md`](../../docs/TRAINING_GUIDE.md), rencana 4CH di [`../../docs/RENCANA_MULTI_KAMERA_4CH.md`](../../docs/RENCANA_MULTI_KAMERA_4CH.md), dan laporan tugas di [`../../docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md`](../../docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md).

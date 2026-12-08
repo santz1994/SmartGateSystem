@@ -1178,6 +1178,105 @@ def test_multi_camera_4ch_and_settings() -> None:
         service._recent_log_plates.clear()
 
 
+def test_logging_and_audit_trail() -> None:
+    print("centralized logging, sanitasi RTSP, SQLite concurrency, stale pairing guard & audit_logs")
+    import logging
+    import tempfile
+    from app import config, db, logging_config, web
+
+    # 1. Sanitasi teks log & RotatingFileHandler
+    raw_msg = "RTSP error on rtsp://admin:SuperSecret99@192.168.10.11:554/stream1 token=SGS1.payload.sig password=abc"
+    cleaned = logging_config.sanitize_log_text(raw_msg)
+    check("sanitize_log_text menyamarkan password RTSP", "SuperSecret99" not in cleaned and "********@" in cleaned)
+    check("sanitize_log_text menyamarkan token SGS1.*", "SGS1.payload.sig" not in cleaned and "SGS1.<REDACTED>" in cleaned)
+    check("sanitize_log_text menyamarkan password=", "password=abc" not in cleaned)
+
+    old_db = config.DB_PATH
+    old_log_dir = config.LOG_DIR
+    old_snap = config.SNAPSHOT_DIR
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            config.DB_PATH = tmp_path / "test_audit.db"
+            config.LOG_DIR = tmp_path / "logs"
+            config.SNAPSHOT_DIR = tmp_path / "snaps"
+            db._settings_cache.clear()
+
+            logger = logging_config.setup_logging(config.LOG_DIR, force=True)
+            logger.info("connect %s", raw_msg)
+            logger.error("fail %s", raw_msg)
+            for h in logger.handlers:
+                h.flush()
+
+            app_log_text = (config.LOG_DIR / "smartgate.log").read_text(encoding="utf-8")
+            err_log_text = (config.LOG_DIR / "error.log").read_text(encoding="utf-8")
+            check("smartgate.log tertulis & bebas password RTSP", "SuperSecret99" not in app_log_text and "********@" in app_log_text)
+            check("error.log tertulis & bebas password RTSP", "SuperSecret99" not in err_log_text and "SGS1.<REDACTED>" in err_log_text)
+
+            # 2. SQLite PRAGMA WAL + busy_timeout pada tiap koneksi
+            db.init_db()
+            conn = db.connect()
+            try:
+                jmode = str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+                bto = int(conn.execute("PRAGMA busy_timeout").fetchone()[0])
+            finally:
+                conn.close()
+            check("SQLite journal_mode=wal aktif", jmode == "wal", f"(dapat {jmode})")
+            check("SQLite busy_timeout>=5000 aktif", bto >= 5000, f"(dapat {bto})")
+
+            # 3. Stale Unclosed-IN Pairing Guard (> MAX_PAIR_DWELL_HOURS tidak salah pasang)
+            old_in = db.insert_gate_log(
+                session_id="stale_in",
+                decision="AUTO_OPEN",
+                plate_text="B 4444 STL",
+                fused_score=0.95,
+                direction="IN",
+                created_at="2026-01-01 08:00:00",
+            )
+            new_out = db.insert_gate_log(
+                session_id="fresh_out",
+                decision="AUTO_OPEN",
+                plate_text="B 4444 STL",
+                fused_score=0.95,
+                direction="OUT",
+                created_at="2026-02-15 09:00:00",
+            )
+            out_row = db.get_gate_log(new_out)
+            in_row = db.get_gate_log(old_in)
+            check(
+                "stale pairing guard: log IN > 7 hari tidak salah dipasangkan ke log OUT",
+                out_row is not None and out_row["paired_log_id"] is None and in_row is not None and in_row["paired_log_id"] is None,
+            )
+
+            # 4. Operator audit_logs & RBAC GET /api/audit-logs
+            app = web.create_app()
+            client = app.test_client()
+            client.post("/login", data={"username": "admin", "password": "wrong_password"})
+            client.post("/login", data={"username": "satpam1", "password": config.SATPAM_PASSWORD})
+            check("satpam ditolak 403 di GET /api/audit-logs", client.get("/api/audit-logs").status_code == 403)
+            client.get("/")
+            with client.session_transaction() as sess:
+                csrf_s = str(sess.get("csrf", ""))
+            client.post("/logout", data={"csrf": csrf_s})
+
+            client.post("/login", data={"username": "admin", "password": config.ADMIN_PASSWORD})
+            r_audit = client.get("/api/audit-logs")
+            check("admin dapat membaca GET /api/audit-logs (200)", r_audit.status_code == 200)
+            actions = {item["action"] for item in r_audit.get_json()["audit_logs"]}
+            check("audit_logs merekam LOGIN_FAILED & LOGIN_SUCCESS", {"LOGIN_FAILED", "LOGIN_SUCCESS"}.issubset(actions))
+
+            # Tutup handler sebelum temp dir dihapus di Windows
+            for h in list(logger.handlers):
+                logger.removeHandler(h)
+                h.close()
+    finally:
+        config.DB_PATH = old_db
+        config.LOG_DIR = old_log_dir
+        config.SNAPSHOT_DIR = old_snap
+        db._settings_cache.clear()
+        logging_config._CONFIGURED = False
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -1197,6 +1296,7 @@ def main() -> int:
         test_security_and_cleanup_polish,
         test_integrated_logs_rbac_and_export,
         test_multi_camera_4ch_and_settings,
+        test_logging_and_audit_trail,
         test_real_plat_nomor_dataset,
         test_signed_sticker_token,
         test_read_plate_robust,

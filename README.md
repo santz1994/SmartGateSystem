@@ -49,7 +49,8 @@ Buka `http://localhost:5000` dan login terlebih dahulu (seluruh halaman dan endp
 - **Klasifikasi Kunjungan & Dokumen Pabean**: Mendukung kategori `COMPANY_CAR`, `EMPLOYEE`, `CARGO_LOGISTIC`, dan `GUEST`, lengkap dengan jenis dokumen (`BC 2.3`, `BC 2.5`, `BC 2.7`, `BC 4.0`, `BC 4.1`, `SURAT_JALAN`), nomor dokumen/aju, dan nomor segel (*seal*).
 - **Penjadwalan Kendaraan (`vehicle_bookings`)**: Jadwal aktif dari HRGA otomatis mengisi metadata kategori, tujuan/PIC, dan nomor dokumen BC ke `gate_logs` saat kendaraan dipindai di gerbang.
 - **Ekspor Laporan Excel-Ready**: Endpoint `GET /api/logs/export.csv` menghasilkan berkas CSV UTF-8 dengan BOM sesuai filter aktif (`q`, `direction`, `visit_category`, `status=UNCLOSED_IN`, `bc_doc_type`, `date_from`, `date_to`). Lihat rincian perubahan di [`CHANGELOG.md`](CHANGELOG.md).
-- **Multi-Kamera 4 Channel (4CH) & Pengaturan Kamera UI (`/camera` & `/cameras/settings`)**: Mendukung 1–4 slot kamera fleksibel (**2 kamera `IN`**: `cam_in_approach` + `cam_in_gate`, **2 kamera `OUT`**: `cam_out_approach` + `cam_out_gate`) dalam mode hybrid **IP Camera RTSP + USB Webcam WebRTC**, kalibrasi ROI visual per kamera, *Test Stream*, *hot-reload* worker, *motion gate*, *Latest-Frame-Only Priority Queue* (`GATE > APPROACH > ASSIST`), *cross-direction cooldown*, dan *Controlled Cross-Lane Assist* pasif. Detail arsitektur di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
+- **Multi-Kamera 4 Channel (4CH) & Pengaturan Kamera UI (`/camera` & `/cameras/settings`)**: Mendukung 1–4 slot kamera fleksibel (**2 kamera `IN`**: `cam_in_approach` + `cam_in_gate`, **2 kamera `OUT`**: `cam_out_approach` + `cam_out_gate`) dalam mode hybrid **IP Camera RTSP + USB Webcam WebRTC**, kalibrasi ROI visual per kamera, *Test Stream*, *hot-reload* worker, *motion gate*, *Latest-Frame-Only Priority Queue* (`GATE > APPROACH > ASSIST`), *cross-direction cooldown*, opsi *Auto-simpan log bila plat valid terbaca* (`persist_only_if_plate=1`), dan *Controlled Cross-Lane Assist* pasif. Detail arsitektur di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
+- **Logging Terpusat, Sanitasi Kredensial & Jejak Audit Operator (`app/logging_config.py` & `audit_logs`)**: Rotasi log otomatis (`data/logs/smartgate.log` & `error.log`, 10 MB × 5 backup) dengan `SensitiveDataFilter` yang menyamarkan password RTSP & token `SGS1.*`, SQLite `WAL` + `busy_timeout=5000` per koneksi, *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`), serta tabel `audit_logs` & endpoint `GET /api/audit-logs` *(role: `admin`)* untuk melacak login, override, serta perubahan kendaraan/booking/kamera/pengaturan.
 
 ---
 
@@ -185,12 +186,14 @@ Detail lengkap hasil pengecekan menyeluruh terhadap efisiensi CPU/RAM, akurasi p
 | `SGS_ENABLE_CROSS_LANE_ASSIST` | `0` | Aktifkan bantuan baca lintas-kamera pasif saat sesi primer gagal/ragu |
 | `SGS_CROSS_DIR_COOLDOWN_SECONDS` | `15` | Cooldown minimum antar arah (`IN` ↔ `OUT`) untuk plat sama |
 | `SGS_INFER_FRAME_TTL_SECONDS` | `1.5` | Batas usia frame di *Latest-Frame-Only Priority Queue* sebelum dibuang |
+| `SGS_LOG_DIR` | `data/logs` | Direktori file log aplikasi terotasi (`smartgate.log` & `error.log`) |
+| `SGS_MAX_PAIR_DWELL_HOURS` | `168` | Batas maksimum umur log `IN` terbuka (jam) untuk auto-pairing dengan `OUT` |
 
 ---
 
 ## Pengujian & Evaluasi
 
-Jalankan suite pemeriksaan mandiri (**197 pemeriksaan** regresi utama & 4CH di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
+Jalankan suite pemeriksaan mandiri (**211 pemeriksaan** regresi utama, 4CH, logging & audit trail di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
 
 ```powershell
 cd "Tugas Citra Digital/prototype"

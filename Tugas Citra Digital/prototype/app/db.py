@@ -174,11 +174,25 @@ CREATE TABLE IF NOT EXISTS system_settings (
     value  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor        TEXT NOT NULL,
+    role         TEXT NOT NULL DEFAULT '',
+    action       TEXT NOT NULL,
+    target_type  TEXT NOT NULL DEFAULT '',
+    target_id    TEXT NOT NULL DEFAULT '',
+    details_json TEXT NOT NULL DEFAULT '{}',
+    ip_address   TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_detection_session ON detection_events(session_id);
 CREATE INDEX IF NOT EXISTS idx_gate_logs_created ON gate_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_gate_logs_decision ON gate_logs(decision);
 CREATE INDEX IF NOT EXISTS idx_bookings_plate ON car_bookings(plate_number, status);
 CREATE INDEX IF NOT EXISTS idx_vehicle_bookings_plate_status ON vehicle_bookings(plate_number, status);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action, created_at DESC);
 """
 
 SEED_USERS = [
@@ -326,6 +340,9 @@ def connect() -> sqlite3.Connection:
     config.ensure_dirs()
     conn = sqlite3.connect(config.DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA synchronous = NORMAL")
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
@@ -438,6 +455,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_vehicle_bookings_plate_status "
         "ON vehicle_bookings(plate_number, status)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action, created_at DESC)"
     )
 
 
@@ -729,7 +752,12 @@ def _pair_exit_in_tx(
     dt_out = _parse_ts(out_created_at)
     dwell: int | None = None
     if dt_in is not None and dt_out is not None:
-        dwell = max(0, int(round((dt_out - dt_in).total_seconds() / 60.0)))
+        delta_seconds = (dt_out - dt_in).total_seconds()
+        # Guard anti-stale pairing: bila sesi IN terbuka sudah terlalu lama (> MAX_PAIR_DWELL_HOURS),
+        # jangan pasangkan agar tidak menghasilkan durasi kunjungan palsu akibat 1 scan keluar yang dulu terlewat.
+        if delta_seconds < 0 or delta_seconds > config.MAX_PAIR_DWELL_HOURS * 3600:
+            return None, None
+        dwell = max(0, int(round(delta_seconds / 60.0)))
 
     conn.execute(
         "UPDATE gate_logs SET paired_log_id = ?, dwell_minutes = ? WHERE id = ?",
@@ -1088,3 +1116,65 @@ def touch_device_status(code_or_id: int | str, status: str) -> bool:
                 (norm_status, str(code_or_id)),
             )
         return cur.rowcount > 0
+
+
+# --- Jejak Audit Operator (audit_logs) ---------------------------------------
+
+def insert_audit_log(
+    *,
+    actor: str,
+    action: str,
+    role: str = "",
+    target_type: str = "",
+    target_id: str | int = "",
+    details: dict[str, Any] | None = None,
+    ip_address: str = "",
+) -> int:
+    """Catat aksi operator/admin (login, override, ubah kendaraan/booking/kamera/setting)."""
+    safe_details: dict[str, Any] = {}
+    for k, v in (details or {}).items():
+        if "rtsp" in k.lower() and isinstance(v, str):
+            safe_details[k] = mask_rtsp_url(v)
+        elif "password" in k.lower():
+            safe_details[k] = RTSP_PASSWORD_MASK
+        else:
+            safe_details[k] = v
+    payload = json.dumps(safe_details, ensure_ascii=False, default=str)
+    with session() as conn:
+        cur = conn.execute(
+            "INSERT INTO audit_logs (actor, role, action, target_type, target_id, details_json, ip_address) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (
+                str(actor or "anonymous"),
+                str(role or ""),
+                str(action),
+                str(target_type or ""),
+                str(target_id if target_id is not None else ""),
+                payload,
+                str(ip_address or ""),
+            ),
+        )
+        return int(cur.lastrowid or 0)
+
+
+def list_audit_logs(
+    *,
+    limit: int = 100,
+    action: str | None = None,
+    actor: str | None = None,
+) -> list[sqlite3.Row]:
+    sql = "SELECT * FROM audit_logs"
+    clauses: list[str] = []
+    params: list[Any] = []
+    if action:
+        clauses.append("action = ?")
+        params.append(action.strip().upper())
+    if actor:
+        clauses.append("actor = ?")
+        params.append(actor.strip())
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY id DESC LIMIT ?"
+    params.append(max(1, min(int(limit), 500)))
+    with session() as conn:
+        return conn.execute(sql, params).fetchall()

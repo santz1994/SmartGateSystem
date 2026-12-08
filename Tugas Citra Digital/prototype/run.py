@@ -24,7 +24,9 @@ def main() -> None:
     parser.add_argument("--prod", action="store_true", help="Sajikan lewat waitress (server produksi)")
     args = parser.parse_args()
 
-    from app import db
+    from app import db, logging_config
+
+    logging_config.setup_logging()
 
     if args.reset_db:
         db.init_db(force=True)

@@ -392,6 +392,11 @@ docker compose logs -f ai-worker --tail=50
 
 Log terstruktur JSON dengan `session_id` sebagai korelasi utama; dikumpulkan oleh Loki.
 
+> **Implementasi Prototipe Flask (`app/logging_config.py` & `audit_logs`)**:
+> - Rotasi log terpusat via `RotatingFileHandler` ke `data/logs/smartgate.log` (`INFO+`, 10 MB × 5) dan `data/logs/error.log` (`ERROR+`, 10 MB × 5) dengan `SensitiveDataFilter` otomatis untuk menyamarkan kredensial RTSP (`rtsp://user:********@host`), token `SGS1.*`, dan `password=...`.
+> - Setiap evaluasi di `app/service.py` mencatat `session_id`, `direction`, `lane_id`, `camera_code`, `plate`, `decision`, dan `log_id`; `app/camera_manager.py` menerapkan *rate-limited logging* (maks 1×/30 detik saat kamera offline).
+> - Jejak audit operator terpisah disimpan pada tabel `audit_logs` dan diekspos khusus admin di `GET /api/audit-logs`.
+
 ---
 
 ## 9. Pengujian

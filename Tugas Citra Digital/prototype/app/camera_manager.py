@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
@@ -20,6 +21,7 @@ from urllib.parse import urlsplit
 
 from . import config, db, pipeline
 
+_LOG = logging.getLogger("smartgate.camera")
 ALLOWED_STREAM_SCHEMES = {"rtsp", "rtsps", "http", "https"}
 
 
@@ -186,12 +188,14 @@ class CameraManager:
             with slot.lock:
                 slot.status = "OFFLINE"
                 slot.last_error = err_url
+            _LOG.warning("camera=%s invalid stream url=%s err=%s", slot.code, db.mask_rtsp_url(url), err_url)
             db.touch_device_status(slot.device_id, "OFFLINE")
             return
 
         cv2 = pipeline._cv2()
         backoff = 1.0
         last_db_touch = 0.0
+        last_err_log = 0.0
         prev_gray: Any = None
         frame_count = 0
         fps_window_start = time.monotonic()
@@ -210,6 +214,9 @@ class CameraManager:
                     slot.fps = 0.0
                     slot.last_error = "Gagal terhubung ke stream RTSP."
                 now = time.monotonic()
+                if now - last_err_log >= 30.0:
+                    _LOG.warning("camera=%s offline url=%s backoff=%.1fs", slot.code, db.mask_rtsp_url(url), backoff)
+                    last_err_log = now
                 if now - last_db_touch >= 10.0:
                     db.touch_device_status(slot.device_id, "OFFLINE")
                     last_db_touch = now
@@ -218,6 +225,7 @@ class CameraManager:
                 continue
 
             backoff = 1.0
+            _LOG.info("camera=%s online url=%s", slot.code, db.mask_rtsp_url(url))
             with slot.lock:
                 slot.status = "ONLINE"
                 slot.last_error = ""
