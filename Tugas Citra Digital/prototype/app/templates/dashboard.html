@@ -110,7 +110,7 @@
     <h2>Akses Cepat {{ role_labels.get(auth.current_role(), auth.current_role()) }}</h2>
     <p class="muted">Akun Anda memiliki akses kepatuhan (<em>read-only</em> pada kontrol gerbang).</p>
     <div class="actions">
-      <a class="btn" href="{{ url_for('logs_page') }}">Buka Log Audit</a>
+      <a class="btn" href="{{ url_for('logs_page') }}">Buka Log Kendaraan</a>
       <a class="btn" href="{{ url_for('api_export_logs_csv') }}">Export CSV Laporan</a>
       {% if can_manage_bookings %}
         <a class="btn" href="{{ url_for('bookings_page') }}">Kelola Jadwal / Izin Kendaraan</a>

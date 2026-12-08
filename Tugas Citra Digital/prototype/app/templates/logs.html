@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Log Audit — Smart Gate{% endblock %}
+{% block title %}Log Kendaraan — Smart Gate{% endblock %}
 
 {% block content %}
 <section class="card">
   <div class="card-head">
-    <h2>{{ 'Log Pengawasan Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Audit Kendaraan Terpadu' }} ({{ logs|length }})</h2>
+    <h2>{{ 'Log Pengawasan Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan Terpadu' }} ({{ logs|length }})</h2>
     <a class="btn ok"
        href="{{ url_for('api_export_logs_csv',
                         q=filters.q or None,
