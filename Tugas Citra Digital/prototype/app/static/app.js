@@ -356,8 +356,10 @@ if (camGrid) {
         if (i) await new Promise((resolve) => setTimeout(resolve, 150));
         form.append('images', await snapSlotBlob(slot), `${slot.code}_${i + 1}.jpg`);
       }
+      const autoSave = !persist && Boolean($('#cam-auto-save')?.checked);
       const params = new URLSearchParams({
-        persist: persist ? '1' : '0',
+        persist: (persist || autoSave) ? '1' : '0',
+        persist_only_if_plate: autoSave ? '1' : '0',
         plate: plateEnabled ? '1' : '0',
         sticker: persist && stickerEnabled ? '1' : '0',
         fast: persist ? '0' : '1',
@@ -376,12 +378,16 @@ if (camGrid) {
       resultBox.innerHTML = renderResult(data);
       drawSlotDetections(slot, data);
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
+      const modeTag = persist
+        ? ' (3 frame, simpan log)'
+        : (autoSave ? (data.log_id ? ` (auto-simpan Log #${data.log_id})` : ' (auto-simpan aktif)') : ' (preview cepat)');
       resultBox.insertAdjacentHTML(
         'afterbegin',
-        `<p class="muted small">Sumber: <code>${esc(slot.code)}</code> (${esc(slot.direction)} / ${esc(slot.role)}) · Waktu baca: ${elapsed} dtk${persist ? ' (3 frame, jalur penuh)' : ' (jalur cepat)'}</p>`
+        `<p class="muted small">Sumber: <code>${esc(slot.code)}</code> (${esc(slot.direction)} / ${esc(slot.role)}) · Waktu baca: ${elapsed} dtk${modeTag}</p>`
       );
-      slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${data.plate_confidence.toFixed(2)}) — ${data.decision_label} · ${elapsed} dtk`;
-      if (globalStatus) globalStatus.textContent = `Terakhir: ${slot.code} → ${data.plate_text || '—'} (${elapsed} dtk)`;
+      const logNote = data.log_id ? ` · Log #${data.log_id} tersimpan` : (data.log_deduped ? ' · Duplikat ditahan' : '');
+      slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${data.plate_confidence.toFixed(2)}) — ${data.decision_label}${logNote} · ${elapsed} dtk`;
+      if (globalStatus) globalStatus.textContent = `Terakhir: ${slot.code} → ${data.plate_text || '—'}${logNote} (${elapsed} dtk)`;
     } catch (err) {
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       slot.statusEl.textContent = `Gagal: ${err.message} (${elapsed} dtk)`;

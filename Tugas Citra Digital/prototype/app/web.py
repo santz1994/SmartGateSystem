@@ -321,9 +321,12 @@ def create_app() -> Flask:
     @auth.login_required
     @auth.roles_required("admin", "satpam")
     def camera_page() -> str:
+        all_cams = camera_manager.manager.statuses()
+        active_cams = [c for c in all_cams if c.get("is_active")]
         return render_template(
             "camera.html",
-            cameras=camera_manager.manager.statuses(),
+            cameras=active_cams,
+            total_cameras=len(all_cams),
             settings=db.settings(),
             backend=ocr.active_backend(),
         )
@@ -508,6 +511,7 @@ def create_app() -> Flask:
             images,
             source="cctv" if camera_code else "manual",
             persist=request.args.get("persist", "1") != "0",
+            persist_only_if_plate=enabled("persist_only_if_plate", "0"),
             plate_enabled=enabled("plate"),
             sticker_enabled=enabled("sticker"),
             fast=fast,
@@ -839,12 +843,14 @@ def create_app() -> Flask:
     def api_alerts() -> Any:
         """Polling dashboard: log terbaru + daftar yang menunggu tindakan."""
         role = auth.current_role()
+        latest_rows = db.list_gate_logs(limit=1)
+        latest_id = int(latest_rows[0]["id"]) if latest_rows else 0
         return jsonify(
             {
                 "pending": service.pending_logs(limit=10) if role in ("admin", "satpam") else [],
                 "stats": db.stats(),
                 "cameras": camera_manager.manager.statuses(),
-                "latest_id": (db.list_gate_logs(limit=1) or [{"id": 0}])[0]["id"],
+                "latest_id": latest_id,
             }
         )
 

@@ -619,6 +619,7 @@ def evaluate(
     lane_id: str | None = None,
     roi: tuple[float, float, float, float] | None = None,
     assist_frames: Iterable[tuple[str, Any, str | None]] | None = None,
+    persist_only_if_plate: bool = False,
 ) -> EvaluationResult:
     """Proses semua citra satu sesi dan hasilkan keputusan.
 
@@ -812,7 +813,8 @@ def evaluate(
     snapshot_url = None
     log_id = None
     log_deduped = False
-    if persist:
+    should_persist = persist and (not persist_only_if_plate or bool(plate_text))
+    if should_persist:
         for frame in frames:
             annotated = pipeline.annotate(
                 frame.stages["original"], frame.detections, f"{frame.label}{' [BEST]' if frame.is_best_frame else ''}"

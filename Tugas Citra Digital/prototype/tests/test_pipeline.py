@@ -1062,6 +1062,30 @@ def test_multi_camera_4ch_and_settings() -> None:
             check("Cross-Lane Assist aktif saat frame primer OCR_FAILED", res_assist.assist_used)
             check("fail-safe: assist-only tidak pernah AUTO_OPEN", res_assist.decision != fusion.AUTO_OPEN)
 
+            # Uji persist_only_if_plate=True: frame gelap (tanpa plat) tidak membuat log; plat valid otomatis membuat log
+            res_empty = service.evaluate(
+                [("cam_in_gate_empty", dark, "gate")],
+                source="cctv",
+                persist=True,
+                persist_only_if_plate=True,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_gate",
+            )
+            check("persist_only_if_plate: frame tanpa plat tidak menulis gate_logs", res_empty.log_id is None)
+            clear_pair = simulate.cctv_quad("B 1234 XYZ", None, direction="IN")
+            service._recent_log_plates.clear()
+            res_auto_save = service.evaluate(
+                [clear_pair[1]],
+                source="cctv",
+                persist=True,
+                persist_only_if_plate=True,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_gate",
+            )
+            check("persist_only_if_plate: plat valid otomatis menulis gate_logs", res_auto_save.log_id is not None)
+
             # Uji API & RBAC /cameras/settings & /api/cameras*
             app = web.create_app()
             client = app.test_client()
@@ -1126,6 +1150,11 @@ def test_multi_camera_4ch_and_settings() -> None:
                 "response API /api/cameras/<id>/config menyamarkan password RTSP",
                 "Rahasia123" not in cfg_json["camera"]["rtsp_url"]
                 and db.RTSP_PASSWORD_MASK in cfg_json["camera"]["rtsp_url"],
+            )
+            r_cam_after = client.get("/camera")
+            check(
+                "kamera yang dinonaktifkan tidak tampil di halaman /camera",
+                r_cam_after.status_code == 200 and f'data-camera-code="{devs[0]["code"]}"' not in r_cam_after.get_data(as_text=True),
             )
             r_list = client.get("/api/cameras")
             check(

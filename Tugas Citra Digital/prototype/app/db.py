@@ -612,7 +612,7 @@ def insert_vehicle_booking(**fields: Any) -> int:
     marks = ", ".join("?" * len(fields))
     with session() as conn:
         cur = conn.execute(f"INSERT INTO vehicle_bookings ({cols}) VALUES ({marks})", list(fields.values()))
-        return int(cur.lastrowid)
+        return int(cur.lastrowid or 0)
 
 
 def update_vehicle_booking_status(booking_id: int, status: str) -> bool:
@@ -642,7 +642,7 @@ def insert_vehicle(**fields: Any) -> int:
     marks = ", ".join("?" * len(fields))
     with session() as conn:
         cur = conn.execute(f"INSERT INTO master_vehicles ({cols}) VALUES ({marks})", list(fields.values()))
-        return int(cur.lastrowid)
+        return int(cur.lastrowid or 0)
 
 
 def update_vehicle(vehicle_id: int, **fields: Any) -> bool:
@@ -666,7 +666,7 @@ def insert_detection_event(**fields: Any) -> int:
     marks = ", ".join("?" * len(fields))
     with session() as conn:
         cur = conn.execute(f"INSERT INTO detection_events ({cols}) VALUES ({marks})", list(fields.values()))
-        return int(cur.lastrowid)
+        return int(cur.lastrowid or 0)
 
 
 # --- Pairing IN <-> OUT & Durasi Kunjungan ------------------------------------
@@ -759,7 +759,7 @@ def insert_gate_log(**fields: Any) -> int:
     marks = ", ".join("?" * len(fields))
     with session() as conn:
         cur = conn.execute(f"INSERT INTO gate_logs ({cols}) VALUES ({marks})", list(fields.values()))
-        log_id = int(cur.lastrowid)
+        log_id = int(cur.lastrowid or 0)
         if fields.get("direction") == "OUT" and fields.get("plate_text") and not fields.get("paired_log_id"):
             _pair_exit_in_tx(conn, log_id, str(fields["plate_text"]), fields.get("created_at"))
         return log_id

@@ -16,7 +16,8 @@
     </div>
   </div>
   <div class="cam-controls-row">
-    <label class="check"><input type="checkbox" id="cam-auto"> Auto scan round-robin (4 slot, preview tanpa tulis log)</label>
+    <label class="check"><input type="checkbox" id="cam-auto"> Auto scan round-robin</label>
+    <label class="check"><input type="checkbox" id="cam-auto-save"> Auto-simpan log bila plat valid terbaca</label>
     <label>Interval siklus
       <select id="cam-interval">
         <option value="1500" selected>1,5 detik (cepat)</option>
@@ -27,20 +28,22 @@
     </label>
   </div>
   <p class="muted small">
-    Mode <strong>Webcam</strong> menggunakan WebRTC browser secara bergilir (<em>round-robin</em>) agar CPU tetap ringan; mode <strong>RTSP</strong> menampilkan stream langsung dari worker server.
+    Menampilkan <strong>{{ cameras|length }}</strong> dari <strong>{{ total_cameras }}</strong> slot kamera aktif.
+    Mode <strong>Webcam</strong> menggunakan WebRTC browser secara bergilir (<em>round-robin</em>); mode <strong>RTSP</strong> menampilkan stream dari worker server.
     Status global: <strong id="cam-status">Siap.</strong>
   </p>
 </section>
 
-<section class="cam-grid-4ch" id="cam-grid">
+{% if cameras %}
+<section class="cam-grid-4ch {% if cameras|length == 1 %}cols-1{% endif %}" id="cam-grid">
   {% for cam in cameras %}
-  <article class="card cam-slot {% if not cam.is_active %}cam-slot-disabled{% endif %}"
+  <article class="card cam-slot"
            data-device-id="{{ cam.id }}"
            data-camera-code="{{ cam.code }}"
            data-direction="{{ cam.direction }}"
            data-role="{{ cam.cctv_role }}"
            data-source="{{ cam.source_type }}"
-           data-active="{{ '1' if cam.is_active else '0' }}"
+           data-active="1"
            data-roi="{{ cam.roi_json }}"
            data-webcam-id="{{ cam.webcam_device_id or '' }}">
     <div class="card-head">
@@ -57,7 +60,7 @@
     </div>
 
     <div class="cam-stage">
-      {% if cam.source_type == 'rtsp' and cam.is_active %}
+      {% if cam.source_type == 'rtsp' %}
         <img class="slot-rtsp-img snapshot" src="{{ url_for('api_camera_stream', camera_ref=cam.code) }}" alt="Stream {{ cam.code }}">
         <video class="slot-video snapshot is-hidden" autoplay playsinline muted></video>
       {% else %}
@@ -78,15 +81,24 @@
 
     <div class="actions">
       {% if cam.source_type == 'webcam' %}
-        <button type="button" class="slot-start" {% if not cam.is_active %}disabled{% endif %}>Aktifkan</button>
-        <button type="button" class="slot-stop" {% if not cam.is_active %}disabled{% endif %}>Matikan</button>
+        <button type="button" class="slot-start">Aktifkan</button>
+        <button type="button" class="slot-stop">Matikan</button>
       {% endif %}
-      <button type="button" class="slot-scan ok" {% if not cam.is_active %}disabled{% endif %}>Scan &amp; Simpan Log</button>
+      <button type="button" class="slot-scan ok">Scan &amp; Simpan Log</button>
     </div>
-    <p class="muted small slot-status">{{ 'Slot dinonaktifkan di Pengaturan Kamera.' if not cam.is_active else 'Siap.' }}</p>
+    <p class="muted small slot-status">Siap.</p>
   </article>
   {% endfor %}
 </section>
+{% else %}
+<section class="card">
+  <h2>Tidak Ada Kamera Aktif</h2>
+  <p class="muted">Semua slot kamera sedang dinonaktifkan. Aktifkan minimal 1 slot di halaman Pengaturan Kamera.</p>
+  {% if auth.current_role() == 'admin' %}
+    <a class="btn" href="{{ url_for('camera_settings_page') }}">Buka Pengaturan Kamera</a>
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="card">
   <h2>Hasil Scan Terbaru</h2>

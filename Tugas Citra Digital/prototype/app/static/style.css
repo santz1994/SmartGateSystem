@@ -235,6 +235,9 @@ input[type=date], input[type=datetime-local], input[type=number] {
   gap: 16px;
   margin-bottom: 16px;
 }
+.cam-grid-4ch.cols-1 {
+  grid-template-columns: minmax(0, 760px);
+}
 .cam-settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
