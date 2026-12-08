@@ -317,7 +317,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - `Tugas Citra Digital/prototype/app/web.py` (`api_export_logs_csv()`, baris `811–878`)
   - **Deskripsi Masalah & Solusi:**
     - *Masalah:* Export CSV saat ini mencetak kode enum mentah (`CARGO_LOGISTIC`, `APPROVED`, `IN`) dan belum menyertakan kolom `lane_id`, `reason`, serta `assist_used`; selain itu batas `limit=5000` memotong data secara diam-diam tanpa peringatan kepada auditor.
-    - *Solusi:* Petakan nilai arah, kategori kunjungan, dan keputusan ke label Indonesia yang ramah auditor (atau tampilkan label jelas), tambahkan kolom `Jalur (lane_id)`, `Alasan / Sumber Keputusan (reason)`, dan `Bantuan OCR/Stiker (assist_used)`. Bila jumlah baris mencapai batas ekspor (`5000`), tambahkan baris catatan peringatan di akhir CSV dan header HTTP `X-Export-Truncated: true`.
+    - *Solusi:* Petakan nilai arah, kategori kunjungan, dan keputusan ke label Indonesia yang ramah auditor (atau tampilkan label jelas), tambahkan kolom `Jalur (lane_id)`, `Alasan / Sumber Keputusan (reason)`, dan `Cross-Lane Assist (assist_used)`. Bila jumlah baris mencapai batas ekspor (`5000`), tambahkan baris catatan peringatan di akhir CSV dan header HTTP `X-Export-Truncated: true`.
   - **Acceptance Criteria / Definition of Done (DoD):**
     - File CSV dibuka bersih di Microsoft Excel (UTF-8 BOM tetap terjaga) dengan kolom `lane_id`, `reason`, `assist_used` serta label ramah auditor.
     - Proteksi CSV injection (`_csv_safe`) tetap diterapkan pada semua kolom baru.

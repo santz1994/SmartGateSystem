@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS users (
     full_name     TEXT NOT NULL,
     role          TEXT NOT NULL CHECK (role IN ('admin', 'satpam', 'hrga', 'beacukai')),
     password_hash TEXT,
-    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS gate_devices (
@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS vehicle_bookings (
     status                 TEXT NOT NULL DEFAULT 'ACTIVE'
                            CHECK (status IN ('ACTIVE', 'USED', 'EXPIRED', 'CANCELLED')),
     created_by             TEXT NOT NULL DEFAULT '',
-    created_at             TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at             TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS detection_events (
@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS detection_events (
     is_best_frame      INTEGER NOT NULL DEFAULT 0,
     ocr_backend        TEXT,
     vehicle_class      TEXT,
-    created_at         TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at         TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS gate_logs (
@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS gate_logs (
     primary_device_id      INTEGER REFERENCES gate_devices(id),
     lane_id                TEXT,
     assist_used            INTEGER NOT NULL DEFAULT 0,
-    created_at             TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at             TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     -- Audit wajib: bypass tanpa jejak tidak boleh masuk DB.
     CHECK (decision <> 'MANUAL_OVERRIDE'
            OR (override_by IS NOT NULL AND override_note IS NOT NULL))
@@ -183,7 +183,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     target_id    TEXT NOT NULL DEFAULT '',
     details_json TEXT NOT NULL DEFAULT '{}',
     ip_address   TEXT NOT NULL DEFAULT '',
-    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at   TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_detection_session ON detection_events(session_id);
@@ -379,7 +379,7 @@ def _migrate_users_roles(conn: sqlite3.Connection) -> None:
             full_name     TEXT NOT NULL,
             role          TEXT NOT NULL CHECK (role IN ('admin', 'satpam', 'hrga', 'beacukai')),
             password_hash TEXT,
-            created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+            created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
         )
         """
     )
@@ -593,7 +593,7 @@ def find_vehicle(plate_text: str | None, sticker_code: str | None) -> sqlite3.Ro
         return None
     sql = (
         "SELECT * FROM master_vehicles WHERE is_active = 1 "
-        "AND (valid_until IS NULL OR valid_until >= datetime('now')) "
+        "AND (valid_until IS NULL OR valid_until >= datetime('now', 'localtime')) "
         f"AND ({' OR '.join(clauses)}) LIMIT 1"
     )
     with session() as conn:
@@ -605,7 +605,7 @@ def active_booking(plate_number: str) -> sqlite3.Row | None:
     with session() as conn:
         return conn.execute(
             "SELECT * FROM car_bookings WHERE REPLACE(UPPER(plate_number), ' ', '') = ? AND status = 'active' "
-            "AND valid_from <= datetime('now') AND valid_to >= datetime('now') "
+            "AND valid_from <= datetime('now', 'localtime') AND valid_to >= datetime('now', 'localtime') "
             "ORDER BY valid_to DESC LIMIT 1",
             (plate_key,),
         ).fetchone()
@@ -618,18 +618,32 @@ def active_vehicle_booking(plate_number: str) -> sqlite3.Row | None:
         return conn.execute(
             "SELECT * FROM vehicle_bookings "
             "WHERE REPLACE(UPPER(plate_number), ' ', '') = ? AND status = 'ACTIVE' "
-            "AND valid_from <= datetime('now') AND valid_until >= datetime('now') "
+            "AND valid_from <= datetime('now', 'localtime') AND valid_until >= datetime('now', 'localtime') "
             "ORDER BY valid_until DESC, id DESC LIMIT 1",
             (plate_key,),
         ).fetchone()
 
 
 def list_vehicle_bookings(status: str | None = None, limit: int = 100) -> list[sqlite3.Row]:
-    sql = "SELECT * FROM vehicle_bookings"
+    effective_status = (
+        "CASE WHEN status = 'ACTIVE' AND valid_until < datetime('now', 'localtime') "
+        "THEN 'EXPIRED' ELSE status END"
+    )
+    sql = (
+        "SELECT id, plate_number, visit_category, driver_or_guest_name, company_or_vendor, "
+        "visit_purpose_or_host, bc_doc_type, bc_doc_number, valid_from, valid_until, "
+        f"{effective_status} AS status, created_by, created_at "
+        "FROM vehicle_bookings"
+    )
     params: list[Any] = []
     if status and status in BOOKING_STATUSES:
-        sql += " WHERE status = ?"
-        params.append(status)
+        if status == "ACTIVE":
+            sql += " WHERE status = 'ACTIVE' AND valid_until >= datetime('now', 'localtime')"
+        elif status == "EXPIRED":
+            sql += " WHERE status = 'EXPIRED' OR (status = 'ACTIVE' AND valid_until < datetime('now', 'localtime'))"
+        else:
+            sql += " WHERE status = ?"
+            params.append(status)
     sql += " ORDER BY id DESC LIMIT ?"
     params.append(limit)
     with session() as conn:
@@ -908,19 +922,21 @@ def stats() -> dict[str, int]:
         agg = conn.execute(
             "SELECT COUNT(*) AS total, "
             "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL THEN 1 ELSE 0 END), 0) AS unclosed_in, "
-            "COALESCE(SUM(CASE WHEN visit_category = 'CARGO_LOGISTIC' AND date(created_at) = date('now') THEN 1 ELSE 0 END), 0) AS cargo_today, "
+            "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL AND visit_category = 'CARGO_LOGISTIC' THEN 1 ELSE 0 END), 0) AS unclosed_cargo_in, "
+            "COALESCE(SUM(CASE WHEN visit_category = 'CARGO_LOGISTIC' AND date(created_at) = date('now', 'localtime') THEN 1 ELSE 0 END), 0) AS cargo_today, "
             "COALESCE(SUM(CASE WHEN visit_category IN ('GUEST', 'COMPANY_CAR') AND direction = 'IN' AND paired_log_id IS NULL THEN 1 ELSE 0 END), 0) AS active_guest_company "
             "FROM gate_logs"
         ).fetchone()
         vehicles = conn.execute("SELECT COUNT(*) FROM master_vehicles WHERE is_active = 1").fetchone()[0]
         active_bookings = conn.execute(
             "SELECT COUNT(*) FROM vehicle_bookings WHERE status = 'ACTIVE' "
-            "AND valid_from <= datetime('now') AND valid_until >= datetime('now')"
+            "AND valid_from <= datetime('now', 'localtime') AND valid_until >= datetime('now', 'localtime')"
         ).fetchone()[0]
     out = {row["decision"]: row["n"] for row in rows}
     out["TOTAL"] = int(agg["total"])
     out["VEHICLES"] = int(vehicles)
     out["UNCLOSED_IN"] = int(agg["unclosed_in"])
+    out["UNCLOSED_CARGO_IN"] = int(agg["unclosed_cargo_in"])
     out["CARGO_TODAY"] = int(agg["cargo_today"])
     out["ACTIVE_GUEST_COMPANY"] = int(agg["active_guest_company"])
     out["ACTIVE_BOOKINGS"] = int(active_bookings)
@@ -940,7 +956,7 @@ def resolve_override(
     extra_vals = [meta[k] for k in _ALLOWED_LOG_METADATA if k in meta and meta[k] is not None]
 
     set_clause = (
-        "decision = ?, override_by = ?, override_note = ?, override_at = datetime('now')"
+        "decision = ?, override_by = ?, override_note = ?, override_at = datetime('now', 'localtime')"
         + ((", " + ", ".join(extra_cols)) if extra_cols else "")
     )
     with session() as conn:
@@ -962,9 +978,20 @@ def update_gate_log_metadata(log_id: int, metadata: dict[str, Any]) -> bool:
         return False
     vals = [metadata[k] for k in _ALLOWED_LOG_METADATA if k in metadata and metadata[k] is not None]
     with session() as conn:
+        prev = conn.execute(
+            "SELECT direction, paired_log_id FROM gate_logs WHERE id = ?",
+            (log_id,),
+        ).fetchone()
+        if prev is None:
+            return False
         cur = conn.execute(f"UPDATE gate_logs SET {', '.join(cols)} WHERE id = ?", [*vals, log_id])
         if cur.rowcount <= 0:
             return False
+        if prev["direction"] == "OUT" and metadata.get("direction") == "IN" and prev["paired_log_id"] is not None:
+            conn.execute(
+                "UPDATE gate_logs SET paired_log_id = NULL, dwell_minutes = NULL WHERE id IN (?, ?)",
+                (log_id, prev["paired_log_id"]),
+            )
         _maybe_pair_after_update(conn, log_id)
         return True
 
@@ -1106,12 +1133,12 @@ def touch_device_status(code_or_id: int | str, status: str) -> bool:
     with session() as conn:
         if isinstance(code_or_id, int):
             cur = conn.execute(
-                "UPDATE gate_devices SET status = ?, last_seen_at = datetime('now') WHERE id = ?",
+                "UPDATE gate_devices SET status = ?, last_seen_at = datetime('now', 'localtime') WHERE id = ?",
                 (norm_status, code_or_id),
             )
         else:
             cur = conn.execute(
-                "UPDATE gate_devices SET status = ?, last_seen_at = datetime('now') WHERE code = ?",
+                "UPDATE gate_devices SET status = ?, last_seen_at = datetime('now', 'localtime') WHERE code = ?",
                 (norm_status, str(code_or_id)),
             )
         return cur.rowcount > 0

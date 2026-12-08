@@ -91,6 +91,12 @@ class CameraManager:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._slots: dict[str, _CameraSlotState] = {}
+        self._motion_gate_enabled: bool = True
+
+    def set_motion_gate_enabled(self, enabled: bool) -> None:
+        """Perbarui cache motion gate agar loop RTSP tidak perlu polling DB per frame."""
+        with self._lock:
+            self._motion_gate_enabled = bool(enabled)
 
     def _active_stream_url(self, dev: dict[str, Any]) -> str:
         return (dev.get("sub_rtsp_url") or dev.get("rtsp_url") or "").strip()
@@ -98,6 +104,7 @@ class CameraManager:
     def reload(self) -> None:
         """Hot-reload seluruh worker RTSP mengikuti konfigurasi terbaru di ``gate_devices``."""
         rows = db.list_devices()
+        motion_gate = bool(db.settings().get("motion_gate_enabled", 1.0) >= 0.5)
         desired: dict[str, dict[str, Any]] = {}
         for row in rows:
             dev = db.serialize_device(row, mask_credentials=False)
@@ -105,6 +112,7 @@ class CameraManager:
             desired[code] = dev
 
         with self._lock:
+            self._motion_gate_enabled = motion_gate
             # Hentikan slot yang hilang dari DB.
             for code in list(self._slots):
                 if code not in desired:
@@ -241,7 +249,7 @@ class CameraManager:
                             slot.last_error = "Stream RTSP terputus, menyambung ulang..."
                         break
                     now = time.monotonic()
-                    motion_enabled = bool(db.settings().get("motion_gate_enabled", 1.0) >= 0.5)
+                    motion_enabled = self._motion_gate_enabled
                     if motion_enabled:
                         motion, prev_gray = detect_motion(prev_gray, frame, slot.roi)
                     else:
@@ -417,9 +425,18 @@ class CameraManager:
         """Generator MJPEG ringan (~4 FPS) dari ring buffer untuk live preview RTSP di UI."""
         cv2 = pipeline._cv2()
         while True:
+            slot = self._resolve_slot(code_or_id)
+            if (
+                slot is None
+                or not slot.is_active
+                or slot.source_type != "rtsp"
+                or slot.stop_event.is_set()
+            ):
+                break
             latest = self.get_latest_frame(code_or_id)
             if latest is None:
-                time.sleep(0.4)
+                if slot.stop_event.wait(0.4):
+                    break
                 continue
             _, frame = latest
             h, w = frame.shape[:2]
@@ -433,7 +450,8 @@ class CameraManager:
                     b"--frame\r\n"
                     b"Content-Type: image/jpeg\r\n\r\n" + payload + b"\r\n"
                 )
-            time.sleep(interval)
+            if slot.stop_event.wait(interval):
+                break
 
 
 manager = CameraManager()

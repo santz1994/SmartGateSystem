@@ -635,7 +635,9 @@ def create_app() -> Flask:
     def api_update_cameras_global() -> Any:
         payload = request.get_json(silent=True) or {}
         if "motion_gate_enabled" in payload:
-            db.set_setting("motion_gate_enabled", 1.0 if bool(payload["motion_gate_enabled"]) else 0.0)
+            motion_enabled = bool(payload["motion_gate_enabled"])
+            db.set_setting("motion_gate_enabled", 1.0 if motion_enabled else 0.0)
+            camera_manager.manager.set_motion_gate_enabled(motion_enabled)
         if "cross_lane_assist_enabled" in payload:
             db.set_setting("cross_lane_assist_enabled", 1.0 if bool(payload["cross_lane_assist_enabled"]) else 0.0)
         if "cross_dir_cooldown_seconds" in payload:
@@ -927,11 +929,19 @@ def create_app() -> Flask:
         role = auth.current_role()
         latest_rows = db.list_gate_logs(limit=1)
         latest_id = int(latest_rows[0]["id"]) if latest_rows else 0
+        pending = service.pending_logs(limit=10) if role in ("admin", "satpam") else []
+        cameras = camera_manager.manager.statuses()
+        camera_signature = "|".join(
+            f"{c.get('code', c.get('id'))}:{c.get('live_status', 'OFFLINE')}:{int(bool(c.get('is_active')))}"
+            for c in cameras
+        )
         return jsonify(
             {
-                "pending": service.pending_logs(limit=10) if role in ("admin", "satpam") else [],
+                "pending": pending,
+                "pending_count": len(pending),
                 "stats": db.stats(),
-                "cameras": camera_manager.manager.statuses(),
+                "cameras": cameras,
+                "camera_signature": camera_signature,
                 "latest_id": latest_id,
             }
         )
@@ -970,6 +980,8 @@ def create_app() -> Flask:
                 updated[key] = float(value)
             except (TypeError, ValueError):
                 return jsonify({"error": f"Nilai tidak valid untuk {key}"}), 400
+        if "motion_gate_enabled" in updated:
+            camera_manager.manager.set_motion_gate_enabled(updated["motion_gate_enabled"] >= 0.5)
         if updated:
             _audit("SETTINGS_UPDATE", "system_settings", "global", updated)
         return jsonify({"updated": updated, "settings": db.settings()})

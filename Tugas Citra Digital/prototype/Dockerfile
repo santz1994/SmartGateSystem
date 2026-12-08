@@ -14,9 +14,14 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libglib2.0-0 libgl1 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Opsional untuk build ringan CI tanpa engine OCR:
+#   docker build --build-arg INSTALL_OCR=0 -t smartgate:ci .
+ARG INSTALL_OCR=1
+
 COPY requirements.txt requirements-ocr.txt ./
 RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir onnxruntime
+    && pip install --no-cache-dir onnxruntime \
+    && if [ "$INSTALL_OCR" = "1" ]; then pip install --no-cache-dir -r requirements-ocr.txt; fi
 
 COPY . .
 

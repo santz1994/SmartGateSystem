@@ -7,7 +7,7 @@
 <section class="kpi-grid" id="kpi-strip">
   <a class="kpi-card" href="{{ url_for('logs_page', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if is_bc else None) }}">
     <span class="kpi-label">{{ 'Kargo di Dalam Area (Unclosed IN)' if is_bc else 'Kendaraan di Dalam Area (Unclosed IN)' }}</span>
-    <strong class="kpi-value warn">{{ stats.get('UNCLOSED_IN', 0) }}</strong>
+    <strong class="kpi-value warn">{{ stats.get('UNCLOSED_CARGO_IN', 0) if is_bc else stats.get('UNCLOSED_IN', 0) }}</strong>
   </a>
   <a class="kpi-card" href="{{ url_for('logs_page', visit_category='CARGO_LOGISTIC') }}">
     <span class="kpi-label">Pergerakan Kargo / Bea Cukai Hari Ini</span>

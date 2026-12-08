@@ -771,7 +771,7 @@ if (modelForm) {
 
 /* --- Polling alert dashboard --- */
 if (document.querySelector('meta[name="sgs-poll"]')) {
-  let lastId = 0;
+  let lastSig = null;
   let timer = null;
 
   // Patch parsial (M5): ganti panel yang berubah, bukan reload seluruh halaman.
@@ -789,8 +789,9 @@ if (document.querySelector('meta[name="sgs-poll"]')) {
     try {
       const res = await fetch('/api/alerts');
       const data = await res.json();
-      if (lastId && data.latest_id > lastId) await refreshPanels();
-      lastId = data.latest_id;
+      const sig = `${data.latest_id ?? 0}|${data.pending_count ?? 0}|${data.camera_signature ?? ''}`;
+      if (lastSig !== null && sig !== lastSig) await refreshPanels();
+      lastSig = sig;
     } catch {
       /* dashboard tetap jalan walau polling gagal */
     }

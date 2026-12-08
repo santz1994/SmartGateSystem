@@ -84,7 +84,7 @@
           <td class="small">{{ row.visit_purpose_or_host or '—' }}</td>
           <td class="small">{{ row.bc_doc_type if row.bc_doc_type != 'NONE' else '—' }}{% if row.bc_doc_number %} <code>{{ row.bc_doc_number }}</code>{% endif %}</td>
           <td class="muted small">{{ row.valid_from }}<br>s.d. {{ row.valid_until }}</td>
-          <td><span class="badge {{ 'GREEN' if row.status == 'ACTIVE' else ('AMBER' if row.status == 'USED' else 'RED') }}">{{ row.status }}</span></td>
+          <td><span class="badge {{ 'GREEN' if row.status == 'ACTIVE' else ('AMBER' if row.status == 'USED' else ('MUTED' if row.status == 'EXPIRED' else 'RED')) }}">{{ row.status }}</span></td>
           <td>
             {% if row.status == 'ACTIVE' %}
             <form method="post" action="{{ url_for('bookings_status', booking_id=row.id) }}" class="inline-form">

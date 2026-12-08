@@ -1358,6 +1358,176 @@ def test_logging_and_audit_trail() -> None:
         logging_config._CONFIGURED = False
 
 
+def test_phase1_bugfixes_regression() -> None:
+    """Regresi Fase 1 (BUG-01 s.d. BUG-07): KPI BC, localtime, unpair, RTSP cache, MJPEG stop, alerts, EXPIRED."""
+    import inspect
+    import tempfile
+    from datetime import datetime, timedelta
+    from app import camera_manager, config, db, web
+
+    old_db = config.DB_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            config.DB_PATH = Path(tmp) / "phase1_reg.db"
+            db._settings_cache.clear()
+            db.init_db(force=True)
+
+            # BUG-01: UNCLOSED_CARGO_IN terpisah dari UNCLOSED_IN & KPI role beacukai konsisten
+            db.insert_gate_log(
+                session_id="b01_guest",
+                decision="AUTO_OPEN",
+                plate_text="B 1001 GST",
+                fused_score=0.95,
+                direction="IN",
+                visit_category="GUEST",
+            )
+            db.insert_gate_log(
+                session_id="b01_cargo",
+                decision="AUTO_OPEN",
+                plate_text="B 2002 CRG",
+                fused_score=0.95,
+                direction="IN",
+                visit_category="CARGO_LOGISTIC",
+            )
+            st = db.stats()
+            check("BUG-01: UNCLOSED_IN=2 & UNCLOSED_CARGO_IN=1", st["UNCLOSED_IN"] == 2 and st["UNCLOSED_CARGO_IN"] == 1)
+
+            app = web.create_app()
+            client = app.test_client()
+            client.post("/login", data={"username": "beacukai1", "password": config.BEACUKAI_PASSWORD})
+            bc_html = client.get("/").get_data(as_text=True)
+            check(
+                "BUG-01: KPI dashboard beacukai tampilkan 1 (UNCLOSED_CARGO_IN)",
+                "Kargo di Dalam Area (Unclosed IN)" in bc_html and '<strong class="kpi-value warn">1</strong>' in bc_html,
+            )
+
+            # BUG-02: Zona waktu lokal untuk active_vehicle_booking() & CARGO_TODAY
+            now_local = datetime.now()
+            vf = (now_local - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+            vu = (now_local + timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+            db.insert_vehicle_booking(
+                plate_number="B 3030 WIB",
+                visit_category="GUEST",
+                driver_or_guest_name="Budi Lokal",
+                company_or_vendor="PT Nusantara",
+                visit_purpose_or_host="HRGA",
+                bc_doc_type="NONE",
+                bc_doc_number="",
+                valid_from=vf,
+                valid_until=vu,
+                status="ACTIVE",
+                created_by="hrga1",
+            )
+            check("BUG-02: active_vehicle_booking() temukan jadwal WIB lokal", db.active_vehicle_booking("B 3030 WIB") is not None)
+            check("BUG-02: CARGO_TODAY menghitung log kargo hari ini (localtime)", db.stats()["CARGO_TODAY"] >= 1)
+
+            # BUG-03: Unpair atomik saat arah log OUT diubah kembali ke IN
+            t_in = (now_local - timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M:%S")
+            t_out = (now_local - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+            in_id = db.insert_gate_log(
+                session_id="b03_in",
+                decision="AUTO_OPEN",
+                plate_text="B 7777 UNP",
+                fused_score=0.95,
+                direction="IN",
+                created_at=t_in,
+            )
+            out_id = db.insert_gate_log(
+                session_id="b03_out",
+                decision="AUTO_OPEN",
+                plate_text="B 7777 UNP",
+                fused_score=0.95,
+                direction="OUT",
+                created_at=t_out,
+            )
+            check(
+                "BUG-03: pra-kondisi IN & OUT berpasangan",
+                db.get_gate_log(out_id)["paired_log_id"] == in_id and db.get_gate_log(in_id)["paired_log_id"] == out_id,
+            )
+            ok_upd = db.update_gate_log_metadata(out_id, {"direction": "IN"})
+            in_after = db.get_gate_log(in_id)
+            out_after = db.get_gate_log(out_id)
+            check(
+                "BUG-03: ubah OUT->IN meng-unpair kedua baris secara atomik",
+                ok_upd
+                and in_after["paired_log_id"] is None
+                and in_after["dwell_minutes"] is None
+                and out_after["paired_log_id"] is None
+                and out_after["dwell_minutes"] is None,
+            )
+
+            # BUG-04: Cache motion_gate_enabled di CameraManager tanpa polling db.settings() di _rtsp_loop
+            rtsp_src = inspect.getsource(camera_manager.CameraManager._rtsp_loop)
+            check("BUG-04: _rtsp_loop tidak memanggil db.settings()", "db.settings(" not in rtsp_src)
+            db.set_setting("motion_gate_enabled", 0.0)
+            camera_manager.manager.reload()
+            check("BUG-04: reload() menyinkronkan cache _motion_gate_enabled=False", camera_manager.manager._motion_gate_enabled is False)
+            camera_manager.manager.set_motion_gate_enabled(True)
+            check("BUG-04: set_motion_gate_enabled(True) memperbarui cache", camera_manager.manager._motion_gate_enabled is True)
+
+            # BUG-05: mjpeg_generator berhenti bersih saat kamera nonaktif / non-RTSP
+            cm = camera_manager.CameraManager()
+            cm._slots["cam_off"] = camera_manager._CameraSlotState(
+                code="cam_off", device_id=91, source_type="rtsp", is_active=False
+            )
+            cm._slots["cam_web"] = camera_manager._CameraSlotState(
+                code="cam_web", device_id=92, source_type="webcam", is_active=True
+            )
+            check("BUG-05: mjpeg_generator berhenti saat is_active=False", list(cm.mjpeg_generator("cam_off")) == [])
+            check("BUG-05: mjpeg_generator berhenti saat source_type=webcam", list(cm.mjpeg_generator("cam_web")) == [])
+            check("BUG-05: mjpeg_generator berhenti saat slot tidak ada", list(cm.mjpeg_generator("cam_missing")) == [])
+
+            # BUG-06: /api/alerts menyertakan pending_count & camera_signature
+            client.get("/")
+            with client.session_transaction() as sess:
+                csrf_bc = str(sess.get("csrf", ""))
+            client.post("/logout", data={"csrf": csrf_bc})
+            client.post("/login", data={"username": "admin", "password": config.ADMIN_PASSWORD})
+            r_alerts = client.get("/api/alerts")
+            alerts_data = r_alerts.get_json()
+            check(
+                "BUG-06: /api/alerts kembalikan pending_count & camera_signature",
+                r_alerts.status_code == 200
+                and isinstance(alerts_data.get("pending_count"), int)
+                and isinstance(alerts_data.get("camera_signature"), str)
+                and len(alerts_data["camera_signature"]) > 0,
+            )
+
+            # BUG-07: Booking kadaluarsa tampil & tersaring sebagai EXPIRED
+            past_from = (now_local - timedelta(hours=4)).strftime("%Y-%m-%d %H:%M:%S")
+            past_until = (now_local - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
+            exp_id = db.insert_vehicle_booking(
+                plate_number="B 9999 EXP",
+                visit_category="GUEST",
+                driver_or_guest_name="Tamu Lama",
+                company_or_vendor="PT Lama",
+                visit_purpose_or_host="Meeting",
+                bc_doc_type="NONE",
+                bc_doc_number="",
+                valid_from=past_from,
+                valid_until=past_until,
+                status="ACTIVE",
+                created_by="hrga1",
+            )
+            all_b = {r["id"]: r["status"] for r in db.list_vehicle_bookings()}
+            active_ids = {r["id"] for r in db.list_vehicle_bookings(status="ACTIVE")}
+            expired_ids = {r["id"] for r in db.list_vehicle_bookings(status="EXPIRED")}
+            check(
+                "BUG-07: booking lewat valid_until berstatus efektif EXPIRED & tersaring benar",
+                all_b.get(exp_id) == "EXPIRED" and exp_id not in active_ids and exp_id in expired_ids,
+            )
+            r_bk = client.get("/bookings?status=EXPIRED")
+            bk_html = r_bk.get_data(as_text=True)
+            check(
+                "BUG-07: /bookings?status=EXPIRED tampilkan badge EXPIRED tanpa tombol Batalkan",
+                r_bk.status_code == 200 and "B 9999 EXP" in bk_html and "EXPIRED" in bk_html and "Batalkan" not in bk_html,
+            )
+            camera_manager.manager.stop_all()
+    finally:
+        config.DB_PATH = old_db
+        db._settings_cache.clear()
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -1378,6 +1548,7 @@ def main() -> int:
         test_integrated_logs_rbac_and_export,
         test_multi_camera_4ch_and_settings,
         test_logging_and_audit_trail,
+        test_phase1_bugfixes_regression,
         test_real_plat_nomor_dataset,
         test_signed_sticker_token,
         test_read_plate_robust,

@@ -94,6 +94,7 @@ table.kv td:first-child { color: var(--muted); width: 45%; }
 .badge.GREEN { background: rgba(46, 204, 113, .18); color: var(--ok); }
 .badge.RED { background: rgba(231, 76, 60, .18); color: var(--bad); }
 .badge.AMBER { background: rgba(241, 196, 15, .18); color: var(--warn); }
+.badge.MUTED { background: rgba(148, 163, 184, .18); color: var(--muted); }
 
 .thumb { width: 96px; border-radius: 4px; border: 1px solid var(--line); display: block; }
 .snapshot { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
