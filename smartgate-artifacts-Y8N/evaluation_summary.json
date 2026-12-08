@@ -1,31 +1,38 @@
 {
-  "model": "/content/smartgate-sources/runs/detect/smartgate-colab-v6-yolov8n/weights/best.pt",
-  "onnx_model": "/content/smartgate-sources/runs/detect/smartgate-colab-v6-yolov8n/weights/best.onnx",
+  "model": "/content/smartgate-sources/runs/detect/smartgate-colab-v7-yolov8n/weights/best.pt",
+  "onnx_model": "/content/smartgate-sources/runs/detect/smartgate-colab-v7-yolov8n/weights/best.onnx",
   "cv_folds": [
     {
       "fold": 0,
-      "mAP50": 0.8488,
-      "mAP50_95": 0.5669,
-      "weights": "/content/smartgate-sources/runs/detect/smartgate-colab-v6-yolov8n/weights/best.pt"
+      "mAP50": 0.8387,
+      "mAP50_95": 0.567,
+      "weights": "/content/smartgate-sources/runs/detect/smartgate-colab-v7-yolov8n/weights/best.pt"
     }
   ],
-  "cv_mAP50_mean": 0.8488,
+  "cv_mAP50_mean": 0.8387,
   "cv_mAP50_std": 0.0,
   "validation": {
-    "mAP50": 0.8488146990184473,
-    "mAP50_95": 0.5668924480707024
+    "mAP50": 0.8387356615855152,
+    "mAP50_95": 0.5670167650176889
   },
   "test": {
     "images": 84,
-    "mAP50": 0.9616567586494231,
-    "mAP50_95": 0.5931419207095157
+    "mAP50": 0.9368579087496542,
+    "mAP50_95": 0.5969399523672041
+  },
+  "onnx_cpu_benchmark": {
+    "samples": 30,
+    "intra_op_num_threads": 1,
+    "avg_latency_ms": 113.14,
+    "p95_latency_ms": 156.49
   },
   "ocr_and_gate_benchmark": {
-    "total_detected_plates": 104,
-    "valid_indonesian_format_count": 79,
-    "valid_format_rate": 0.7596,
-    "avg_end_to_end_latency_ms": 76.5,
-    "p95_end_to_end_latency_ms": 157.19
+    "ocr_engine_note": "EasyOCR Colab benchmark (bukan PaddleOCR produksi web)",
+    "total_detected_plates": 114,
+    "valid_indonesian_format_count": 83,
+    "valid_format_rate": 0.7281,
+    "avg_end_to_end_latency_ms": 96.37,
+    "p95_end_to_end_latency_ms": 184.24
   },
   "detector_target_mAP50": 0.98,
   "detector_target_met": false,
@@ -34,80 +41,80 @@
     {
       "file": "pl_test (1).jpg",
       "bbox": [
-        238,
-        504,
-        483,
+        239,
+        507,
+        480,
         614
       ],
-      "plate_number": "4L",
-      "raw_ocr": "4L",
+      "plate_number": "6541",
+      "raw_ocr": "6541",
       "is_valid_format": false,
       "plate_color": "WHITE",
-      "det_conf": 0.8352,
-      "ocr_conf": 0.4444,
+      "det_conf": 0.8292,
+      "ocr_conf": 0.1428,
       "quality": {
-        "blur_score": 143.26,
-        "brightness": 170.14,
+        "blur_score": 148.52,
+        "brightness": 175.6,
         "is_usable": true
       }
     },
     {
       "file": "pl_test (10).jpg",
       "bbox": [
-        325,
-        384,
+        327,
+        386,
         476,
-        454
+        453
       ],
-      "plate_number": "DD 5677 US",
-      "raw_ocr": "O05677US",
+      "plate_number": "DD 5677 USL",
+      "raw_ocr": "ID05677USL",
       "is_valid_format": true,
       "plate_color": "WHITE",
-      "det_conf": 0.8113,
-      "ocr_conf": 0.4205,
+      "det_conf": 0.8725,
+      "ocr_conf": 0.3609,
       "quality": {
-        "blur_score": 3416.74,
-        "brightness": 106.83,
+        "blur_score": 3557.48,
+        "brightness": 109.86,
         "is_usable": true
       }
     },
     {
       "file": "pl_test (11).jpg",
       "bbox": [
-        89,
+        88,
         670,
-        273,
-        762
+        268,
+        761
       ],
-      "plate_number": "DD 5441 XS",
-      "raw_ocr": "DD5441XS",
+      "plate_number": "D 541 XS",
+      "raw_ocr": "D541XS",
       "is_valid_format": true,
       "plate_color": "WHITE",
-      "det_conf": 0.8352,
-      "ocr_conf": 0.7223,
+      "det_conf": 0.8673,
+      "ocr_conf": 0.9163,
       "quality": {
-        "blur_score": 1258.33,
-        "brightness": 140.31,
+        "blur_score": 1301.39,
+        "brightness": 142.78,
         "is_usable": true
       }
     },
     {
       "file": "pl_test (12).jpg",
       "bbox": [
-        317,
-        434,
-        475,
-        502
+        318,
+        436,
+        476,
+        501
       ],
-      "plate_number": "DD 2977 XBI",
-      "raw_ocr": "DD2977XBI",
+      "plate_number": "DD 2947 XBI",
+      "raw_ocr": "DD2947XBI",
       "is_valid_format": true,
       "plate_color": "WHITE",
-      "det_conf": 0.8137,
-      "ocr_conf": 0.8102,
+      "det_conf": 0.7959,
+      "ocr_conf": 0.6025,
       "quality": {
-        "blur_score": 2697.03,
-        "brightness": 118.99,
+        "blur_score": 2734.88,
+        "brightness": 121.3,
         "is_usable": true
       }
     },
@@ -115,19 +122,19 @@
       "file": "pl_test (13).jpg",
       "bbox": [
         395,
-        361,
+        359,
         539,
-        411
+        423
       ],
-      "plate_number": "DD 1407 OM",
-      "raw_ocr": "IDD14070M",
+      "plate_number": "DD 1407 QA",
+      "raw_ocr": "DD1407QA",
       "is_valid_format": true,
       "plate_color": "WHITE",
-      "det_conf": 0.6358,
-      "ocr_conf": 0.3672,
+      "det_conf": 0.7609,
+      "ocr_conf": 0.8752,
       "quality": {
-        "blur_score": 1047.52,
-        "brightness": 148.85,
+        "blur_score": 874.65,
+        "brightness": 132.24,
         "is_usable": true
       }
     },
@@ -135,39 +142,39 @@
       "file": "pl_test (14).jpg",
       "bbox": [
         432,
-        533,
+        535,
         571,
-        602
+        599
       ],
-      "plate_number": "02270",
-      "raw_ocr": "02270",
-      "is_valid_format": false,
+      "plate_number": "DD 2270",
+      "raw_ocr": "DD2270",
+      "is_valid_format": true,
       "plate_color": "BLACK",
-      "det_conf": 0.834,
-      "ocr_conf": 0.662,
+      "det_conf": 0.8265,
+      "ocr_conf": 0.7375,
       "quality": {
-        "blur_score": 446.43,
-        "brightness": 86.43,
+        "blur_score": 477.95,
+        "brightness": 87.99,
         "is_usable": true
       }
     },
     {
       "file": "pl_test (15).jpg",
       "bbox": [
-        293,
-        567,
-        444,
-        642
+        292,
+        570,
+        442,
+        640
       ],
       "plate_number": "DD 2978 NT",
       "raw_ocr": "DD2978NT",
       "is_valid_format": true,
       "plate_color": "WHITE",
-      "det_conf": 0.7806,
-      "ocr_conf": 0.9318,
+      "det_conf": 0.8132,
+      "ocr_conf": 0.8827,
       "quality": {
-        "blur_score": 1516.07,
-        "brightness": 126.95,
+        "blur_score": 1639.45,
+        "brightness": 131.97,
         "is_usable": true
       }
     },
@@ -175,59 +182,59 @@
       "file": "pl_test (16).jpg",
       "bbox": [
         262,
-        558,
-        447,
-        650
+        562,
+        444,
+        646
       ],
       "plate_number": "B 2287 TXO",
       "raw_ocr": "B2287TXO",
       "is_valid_format": true,
       "plate_color": "WHITE",
-      "det_conf": 0.8129,
-      "ocr_conf": 0.8214,
+      "det_conf": 0.8361,
+      "ocr_conf": 0.6542,
       "quality": {
-        "blur_score": 1623.39,
-        "brightness": 103.24,
+        "blur_score": 1797.58,
+        "brightness": 109.28,
         "is_usable": true
       }
     },
     {
       "file": "pl_test (17).jpg",
       "bbox": [
-        179,
-        566,
+        177,
+        567,
         383,
-        668
+        667
       ],
-      "plate_number": "DDEZ",
-      "raw_ocr": "DDEZ",
+      "plate_number": "9DEZ",
+      "raw_ocr": "9DEZ",
       "is_valid_format": false,
       "plate_color": "WHITE",
-      "det_conf": 0.848,
-      "ocr_conf": 0.6191,
+      "det_conf": 0.8756,
+      "ocr_conf": 0.2515,
       "quality": {
-        "blur_score": 617.96,
-        "brightness": 179.74,
+        "blur_score": 621.52,
+        "brightness": 180.37,
         "is_usable": true
       }
     },
     {
       "file": "pl_test (18).jpg",
       "bbox": [
-        255,
-        463,
-        386,
-        523
+        253,
+        462,
+        385,
+        525
       ],
-      "plate_number": "DD 8671 IZM",
-      "raw_ocr": "DD867112MD",
+      "plate_number": "DD 2671 IHD",
+      "raw_ocr": "IDD26711HD",
       "is_valid_format": true,
       "plate_color": "WHITE",
-      "det_conf": 0.7902,
-      "ocr_conf": 0.3765,
+      "det_conf": 0.784,
+      "ocr_conf": 0.5134,
       "quality": {
-        "blur_score": 1235.5,
-        "brightness": 146.06,
+        "blur_score": 1166.86,
+        "brightness": 141.66,
         "is_usable": true
       }
     }

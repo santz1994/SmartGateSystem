@@ -31,7 +31,7 @@
 
 | Komponen | Versi / Keterangan |
 | :--- | :--- |
-| Deteksi plat | YOLOv8n / YOLOv11n (`best.onnx` murni via `onnxruntime` / `cv2.dnn` tanpa PyTorch; fallback `.pt` Ultralytics & OpenCV klasik) |
+| Deteksi plat | **YOLOv11n v7** (default produksi, `best.onnx` `10,17 MB`) / YOLOv8n v7 (`12,18 MB`) murni via `onnxruntime` (`ORT_ENABLE_ALL`, tanpa PyTorch; fallback `.pt` Ultralytics & OpenCV klasik) |
 | OCR | PaddleOCR (`PP-OCRv6_medium_rec` jalur cepat), murni CPU (`SGS_ENABLE_SECONDARY_OCR=0` default untuk mencegah *dual-runtime RAM bloat*) |
 | Web server | Flask (dev) / Waitress (mode produksi `--prod`) |
 | Database | SQLite (WAL) |
@@ -113,8 +113,8 @@ Pada pengujian mode produksi (`python run.py --prod`) di lingkungan Windows 11 d
 | Jalur cepat OCR: recognizer `PP-OCRv6_medium_rec` tanpa deteksi teks | Satu pembacaan OCR turun dari ±2,9 detik menjadi **±0,45 detik** |
 
 *Catatan: seluruh perbaikan logika, keamanan, efisiensi, dan kompatibilitas runtime
-dijaga oleh test suite otomatis (**151/151 pemeriksaan lulus**, termasuk uji
-deteksi & OCR pada dataset nyata `plat-nomor/test`). Detail audit lengkap
+dijaga oleh test suite otomatis (**234/234 pemeriksaan lulus**, termasuk uji
+deteksi & OCR pada dataset nyata `plat-nomor/test` dengan bobot default `YOLOv11n` v7 ONNX). Detail audit lengkap
 tersedia di [`AUDIT_FULL_CODE_ML.md`](AUDIT_FULL_CODE_ML.md).*
 
 ---
@@ -123,7 +123,7 @@ tersedia di [`AUDIT_FULL_CODE_ML.md`](AUDIT_FULL_CODE_ML.md).*
 
 1. **Gunakan PC/laptop khusus minimal 16 GB RAM** — beban utama bukan deteksi,
    melainkan OCR di CPU. Perangkat uji (12 GB) sudah berada di batas.
-2. **Pertahankan mode ONNX (`SGS_USE_ONNX=1`, default aktif)** — model deteksi `best.onnx` (`10,66 MB` YOLOv11n / `12,77 MB` YOLOv8n) kini sudah berjalan otomatis tanpa PyTorch; bila dibutuhkan latensi < 1 detik konsisten pada beban tinggi, tambahkan paket `onnxruntime` atau akselerator GPU kecil / NPU.
+2. **Pertahankan mode ONNX (`SGS_USE_ONNX=1`, default aktif)** — model deteksi v7 `best.onnx` (**`10,17 MB` YOLOv11n default** — `91,57 ms` avg / `105,84 ms` P95 di CPU 1-thread; atau `12,18 MB` YOLOv8n) kini sudah berjalan otomatis tanpa PyTorch; bila dibutuhkan latensi lebih rendah pada beban multi-kamera tinggi, tambahkan akselerator GPU kecil / NPU.
 3. **Kamera Logitech C920 sudah memadai**; yang krusial adalah **pencahayaan dan
    sudut**: usahakan plat terisi ±70% lebar frame, tidak menyorot layar.
 4. Interval auto scan **1,5 detik kini tercapai** setelah optimasi (scan cepat

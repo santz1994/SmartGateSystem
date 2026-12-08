@@ -479,10 +479,19 @@ def test_model_variant() -> None:
         print("  skip  bobot YOLO tidak ada — jalankan tools/fetch_weights.py dulu")
         return
 
+    check("varian default produksi = yolo11n", detect_yolo.current_variant() == "yolo11n")
+    default_path = detect_yolo.weights_path()
+    check(
+        "default yolo11n memprioritaskan best.onnx v7",
+        default_path is not None
+        and default_path.suffix.lower() == ".onnx"
+        and ("yolo11n" in str(default_path) or "Y11N" in str(default_path)),
+        f"(dapat {default_path})",
+    )
     detect_yolo.set_variant("yolov8n")
     path_n = detect_yolo.weights_path()
     check(
-        "varian yolov8n -> bobot v6-n",
+        "varian yolov8n -> bobot v7-yolov8n",
         path_n is not None and ("yolov8n" in str(path_n) or "Y8N" in str(path_n)),
         f"(dapat {path_n})",
     )
@@ -490,14 +499,13 @@ def test_model_variant() -> None:
     path_x = detect_yolo.weights_path()
     if detect_yolo.available_variants()["yolo11n"]["ready"]:
         check(
-            "varian yolo11n -> bobot yolo11n",
+            "varian yolo11n -> bobot v7-yolo11n",
             path_x is not None and ("yolo11n" in str(path_x) or "Y11N" in str(path_x)),
             f"(dapat {path_x})",
         )
     else:
-        check("varian yolo11n tanpa bobot -> fallback ke v6-n", path_x == path_n, f"(dapat {path_x})")
-    detect_yolo.set_variant("yolov8n")
-    check("current_variant kembali yolov8n", detect_yolo.current_variant() == "yolov8n")
+        check("varian yolo11n tanpa bobot -> fallback ke yolov8n", path_x == path_n, f"(dapat {path_x})")
+    check("current_variant kembali yolo11n", detect_yolo.current_variant() == "yolo11n")
     try:
         detect_yolo.set_variant("salah")
         check("varian tak dikenal ditolak", False, "tidak melempar ValueError")
@@ -505,9 +513,11 @@ def test_model_variant() -> None:
         check("varian tak dikenal ditolak", True)
     variants = detect_yolo.available_variants()
     check(
-        "daftar varian lengkap (yolov8n & yolo11n) + bobot siap + metrik evaluasi",
+        "daftar varian lengkap (yolo11n & yolov8n) + bobot siap + metrik evaluasi",
         set(variants) == {"yolov8n", "yolo11n"}
+        and variants["yolo11n"]["ready"]
         and variants["yolov8n"]["ready"]
+        and "metrics" in variants["yolo11n"]
         and "metrics" in variants["yolov8n"],
         f"(dapat {variants})",
     )

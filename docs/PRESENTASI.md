@@ -16,9 +16,8 @@ rawan salah catat, dan tidak ada jejak audit.
 mencocokkannya dengan database kendaraan, lalu membuka gerbang otomatis —
 dengan satpam tetap memegang kendali penuh.
 
-**Hasil:** Akurasi deteksi Test Hold-out mAP50 **96,93%** (YOLOv11n, bobot `5,48 MB`),
-Valid Format OCR Rate **75,96%** dengan latensi rata-rata **76,50 ms** (YOLOv8n, bobot `6,48 MB`),
-kepatuhan penuh **Perpol No. 7 Tahun 2021**, dan seluruh keputusan tercatat dalam log audit.
+**Hasil:** Akurasi deteksi Test Hold-out mAP@50 **96,47%** dan Validation mAP@50 **86,11%** (**YOLOv11n v7**, 70 epoch, bobot ONNX **`10,17 MB`**, inferensi ONNX CPU rata-rata **`91,57 ms` / P95 `105,84 ms`**),
+kepatuhan penuh **Perpol No. 7 Tahun 2021** pada produksi web (**PaddleOCR** + **Flask/Waitress + SQLite WAL**), dan seluruh keputusan tercatat dalam log audit.
 
 **Prinsip utama:** *sistem tidak pernah membuka gerbang bila ragu* (fail-safe).
 
@@ -55,7 +54,7 @@ plat juga dibatasi ke **zona gerbang** (ROI) — langit, pohon, dan layar di
 luar zona tidak ikut diproses.
 
 ### Tahap 3 — Cari Plat
-Model **YOLOv8n (Nano)** — varian teringan — menemukan kotak plat. Bila model
+Model **YOLOv11n v7 (Nano, ONNX `10,17 MB`)** — default produksi CPU-only (dapat ditukar ke YOLOv8n di `/training`) — menemukan kotak plat. Bila model
 ragu, detektor klasik OpenCV menjadi cadangan. Kandidat dinilai dari
 **kemiripannya dengan papan plat** (ada bingkai gelap, struktur huruf/angka),
 bukan sekadar "objek yang mirip teks". Inilah yang menahan distraktor seperti
@@ -117,22 +116,21 @@ cocok** gerbang membuka sendiri. Selain itu, satpam yang memutuskan.
 
 ---
 
-## 6. Hasil & Kejujuran Angka (Eksperimen v6 Multi-Domain Fold 0)
+## 6. Hasil & Kejujuran Angka (Eksperimen v7 Multi-Domain Fold 0 — 70 Epoch)
 
-| Metrik | YOLOv8n (`v6-yolov8n`) | YOLOv11n (`v6-yolo11n`) |
+| Metrik | YOLOv8n (`v7-yolov8n`) | YOLOv11n (`v7-yolo11n`, **Default**) |
 | --- | ---: | ---: |
-| Validation Fold 0 mAP50 *(multi-domain ~813 citra)* | **84,88%** | 84,64% |
-| **Test Hold-out mAP50** *(84 citra)* | 96,17% | **96,93%** |
-| Test Hold-out mAP50-95 | 59,31% | **61,50%** |
-| **Format plat OCR valid (Perpol 7/2021)** | **75,96% (79/104)** | 74,07% (80/108) |
-| Latency rata-rata / P95 | **76,50 ms / 157,19 ms** | 87,43 ms / 161,03 ms |
-| Ukuran Bobot `.pt` / `.onnx` | 6,48 MB / 12,77 MB | **5,48 MB / 10,66 MB** |
+| Validation Fold 0 mAP@50 *(multi-domain)* | 83,87% | **86,11%** |
+| **Test Hold-out mAP@50** *(84 citra)* | 93,69% | **96,47%** |
+| Test Hold-out mAP@50-95 | 59,69% | **60,53%** |
+| Confusion Matrix (TP / FP / FN) | 177 / 24 / 45 | **180 / 21 / 42** |
+| **ONNX CPU Avg / P95 Latency (1 thread)** | 113,14 ms / 156,49 ms | **91,57 ms / 105,84 ms** |
+| OCR Valid Format Rate *(EasyOCR Colab)* | 72,81% (83/114) | 70,09% (82/117) |
+| Ukuran Bobot `.pt` / `.onnx` | 6,18 MB / 12,18 MB | **5,23 MB / 10,17 MB** |
 
-**Target 98% belum tercapai — dan itu disampaikan apa adanya.** Pelatihan
-berhenti wajar di epoch 50 tanpa overfitting ekstrem; menambah epoch tidak akan
-mengejar sisa target. Jalannya adalah **data-centric**: menambah variasi dataset
-kondisi ekstrem (kemiringan tinggi, pantulan cahaya, plat kusam) — bukan
-memperbanyak iterasi.
+*(Catatan: benchmark OCR di Colab menggunakan EasyOCR; produksi web memakai **PaddleOCR `PP-OCRv6_medium_rec` + parser Perpol No. 7 Tahun 2021**.)*
+
+**Target 98% belum tercapai (`detector_target_met: false`, `production_kpi_status: NOT_CLAIMED`) — dan itu disampaikan apa adanya.** Pelatihan v7 (70 epoch) mengonfirmasi **YOLOv11n** unggul di akurasi, latensi CPU ONNX, dan ukuran bobot; untuk mengejar sisa target ke 98%, jalannya adalah **data-centric**: menambah hard-negative background 8–10% dan variasi kondisi ekstrem.
 
 ---
 
@@ -180,11 +178,7 @@ pembatasan thread CPU, dan jalur cepat OCR (recognizer tanpa deteksi teks)
 menjaga scan tetap di bawah 2 detik.
 
 **Q: Kenapa memilih model ringan (YOLOv11n & YOLOv8n), bukan model besar?**
-Model *nano* generasi baru (**YOLOv11n**, `5,48 MB`) mencapai **Test mAP50 96,93%**,
-sedangkan **YOLOv8n** (`6,48 MB`) mencapai **Valid Format OCR 75,96%** dengan latensi
-**76,50 ms** — jauh lebih cepat dan hemat RAM di CPU standar tanpa GPU. Konsisten
-dengan Ramadhani dkk. (2026): akurasi deteksi tidak otomatis berarti akurasi OCR
-lebih baik. Keduanya dapat dibandingkan langsung di aplikasi lewat pemilih model di `/training`.
+Model *nano* generasi baru (**YOLOv11n v7**, `5,23 MB` `.pt` / `10,17 MB` `.onnx`) mencapai **Test mAP@50 96,47%** dan **Val mAP@50 86,11%** dengan inferensi ONNX CPU rata-rata **`91,57 ms` (P95 `105,84 ms`)** — 19,1% lebih cepat dan 16,5% lebih kecil dibanding YOLOv8n (`12,18 MB` ONNX, `113,14 ms`), sangat ideal untuk server web CPU-only tanpa GPU. Keduanya tetap dapat dibandingkan langsung di aplikasi lewat pemilih model di `/training`.
 
 ---
 

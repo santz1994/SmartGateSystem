@@ -85,7 +85,7 @@ def _latest_train_run() -> Path:
         d.parent for d in config.BASE_DIR.glob("runs/detect/*/results.csv") if d.parent.is_dir()
     ]
     if not candidates:
-        return config.BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolo11n"
+        return config.BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolo11n"
     return max(candidates, key=lambda d: (d / "results.csv").stat().st_mtime)
 
 
@@ -164,7 +164,8 @@ def create_app() -> Flask:
     camera_manager.manager.reload()
 
     try:
-        detect_yolo.set_variant(db.raw_setting("yolo_variant", "yolov8n"))
+        default_variant = os.getenv("SGS_YOLO_VARIANT", "yolo11n").strip() or "yolo11n"
+        detect_yolo.set_variant(db.raw_setting("yolo_variant", default_variant))
     except ValueError:
         pass  # nilai tersimpan tidak valid -> pakai default
 

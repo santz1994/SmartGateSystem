@@ -1,8 +1,8 @@
 # API Specification — Enterprise Smart Gate System
 
-> **Catatan lingkup:** Fitur stiker QR dan RFID dalam dokumen ini adalah
-> **rencana pengembangan mendatang / bahan skripsi**. Lingkup prototipe saat ini:
-> pengenalan plat nomor (YOLOv8 + aturan NRKB + keputusan fail-safe).
+> **Catatan lingkup & implementasi aktual:** Fitur stiker QR dan RFID dalam dokumen ini adalah
+> **rencana pengembangan mendatang / bahan skripsi**. Lingkup produksi/prototipe aktual saat ini:
+> pengenalan plat nomor TNKB (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLOv11n v7 ONNX + PaddleOCR** + aturan NRKB Perpol No. 7 Tahun 2021 + keputusan *fail-safe*).
 
 > **Status implementasi prototipe:** autentikasi **sudah berjalan** pada
 > prototipe (`Tugas Citra Digital/prototype`) memakai sesi login Flask + password

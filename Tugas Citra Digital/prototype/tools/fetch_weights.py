@@ -30,11 +30,11 @@ MIN_WEIGHT_BYTES = 1024
 LFS_HEADER = b"version https://git-lfs.github.com/spec/v1"
 
 VARIANTS = {
-    "yolov8n": "Y8N",
     "yolo11n": "Y11N",
+    "yolov8n": "Y8N",
 }
 TARGETS = {
-    name: PROTOTYPE / "runs" / "detect" / f"smartgate-colab-v6-{name}" / "weights" / "best.pt"
+    name: PROTOTYPE / "runs" / "detect" / f"smartgate-colab-v7-{name}" / "weights" / "best.pt"
     for name in VARIANTS
 }
 # File pendukung untuk halaman /training (metrik evaluasi per varian).

@@ -534,6 +534,10 @@ def init_db(force: bool = False) -> None:
             )
         for key, value in config.DEFAULTS.items():
             conn.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES (?,?)", (key, str(value)))
+        conn.execute(
+            "INSERT OR IGNORE INTO system_settings (key, value) VALUES ('yolo_variant', ?)",
+            (os.getenv("SGS_YOLO_VARIANT", "yolo11n").strip() or "yolo11n",),
+        )
 
 
 # --- Query helpers -----------------------------------------------------------

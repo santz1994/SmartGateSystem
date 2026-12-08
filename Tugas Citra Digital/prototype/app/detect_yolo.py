@@ -38,9 +38,9 @@ from .pipeline import (
 ENV_VAR = "SGS_YOLO_WEIGHTS"
 CONF_ENV = "SGS_YOLO_CONF"
 IOU_ENV = "SGS_YOLO_IOU"
-# Ambang default produksi CPU-only (audit v6): menekan false positive background
-# (~3.622 FP di conf rendah) dan menjaga latensi P95 < 150 ms tanpa mengorbankan
-# recall plat asli. Tetap dapat dioverride via env SGS_YOLO_CONF / SGS_YOLO_IOU.
+# Ambang default produksi CPU-only (v7): menekan false positive background
+# dan menjaga latensi P95 < 150 ms tanpa mengorbankan recall plat asli.
+# Tetap dapat dioverride via env SGS_YOLO_CONF / SGS_YOLO_IOU.
 DEFAULT_CONF = config.YOLO_CONF_THRESHOLD
 DEFAULT_IOU = config.YOLO_IOU_THRESHOLD
 MIN_PLAUSIBILITY = 0.10
@@ -60,23 +60,23 @@ ASPECT_RANGES = {
 VARIANT_ENV = "SGS_YOLO_VARIANT"
 ONNX_ENV = "SGS_USE_ONNX"
 VARIANTS: dict[str, str] = {
-    "yolov8n": "runs/detect/smartgate-colab-v6-yolov8n/weights/best.pt",
-    "yolo11n": "runs/detect/smartgate-colab-v6-yolo11n/weights/best.pt",
+    "yolo11n": "runs/detect/smartgate-colab-v7-yolo11n/weights/best.pt",
+    "yolov8n": "runs/detect/smartgate-colab-v7-yolov8n/weights/best.pt",
 }
 ONNX_VARIANTS: dict[str, str] = {
-    "yolov8n": "runs/detect/smartgate-colab-v6-yolov8n/weights/best.onnx",
-    "yolo11n": "runs/detect/smartgate-colab-v6-yolo11n/weights/best.onnx",
+    "yolo11n": "runs/detect/smartgate-colab-v7-yolo11n/weights/best.onnx",
+    "yolov8n": "runs/detect/smartgate-colab-v7-yolov8n/weights/best.onnx",
 }
 ARTIFACT_FALLBACKS: dict[str, Path] = {
-    "yolov8n": config.REPO_ROOT / "smartgate-artifacts-Y8N" / "best.pt",
     "yolo11n": config.REPO_ROOT / "smartgate-artifacts-Y11N" / "best.pt",
+    "yolov8n": config.REPO_ROOT / "smartgate-artifacts-Y8N" / "best.pt",
 }
 ARTIFACT_ONNX_FALLBACKS: dict[str, Path] = {
-    "yolov8n": config.REPO_ROOT / "smartgate-artifacts-Y8N" / "best.onnx",
     "yolo11n": config.REPO_ROOT / "smartgate-artifacts-Y11N" / "best.onnx",
+    "yolov8n": config.REPO_ROOT / "smartgate-artifacts-Y8N" / "best.onnx",
 }
-_raw_variant = os.getenv(VARIANT_ENV, "yolov8n").strip()
-_variant: str = _raw_variant if _raw_variant in VARIANTS else "yolov8n"
+_raw_variant = os.getenv(VARIANT_ENV, "yolo11n").strip()
+_variant: str = _raw_variant if _raw_variant in VARIANTS else "yolo11n"
 
 
 def _use_onnx() -> bool:
@@ -271,7 +271,7 @@ def available_variants() -> dict[str, dict[str, Any]]:
 
 
 def _default_weights(*, prefer_onnx: bool | None = None) -> Path | None:
-    """Pilih bobot training v6: prioritaskan .onnx bila onnxruntime aktif, fallback .pt."""
+    """Pilih bobot training v7: prioritaskan .onnx bila onnxruntime aktif, fallback .pt."""
     use_onnx = _use_onnx() if prefer_onnx is None else prefer_onnx
     candidates: list[Path] = _variant_candidates(_variant, prefer_onnx=use_onnx)
     for name in VARIANTS:

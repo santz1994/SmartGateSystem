@@ -103,20 +103,20 @@ YOLO_IOU_THRESHOLD = float(os.getenv("SGS_YOLO_IOU", "0.45"))
 # agar inferensi CPU lebih hemat RAM & cepat. Set SGS_USE_ONNX=0 untuk paksa .pt.
 USE_ONNX = os.getenv("SGS_USE_ONNX", "1").strip().lower() not in {"0", "false", "no"}
 
-# Urutan pencarian default bobot detektor YOLO: memprioritaskan YOLOv8n v6
-# (pemenang audit CPU-only: OCR Valid Rate lebih tinggi, lebih cepat, dan ~30%
-# lebih sedikit FP background dibanding YOLOv11n), lalu fallback ke YOLOv11n.
+# Urutan pencarian default bobot detektor YOLO: memprioritaskan YOLOv11n v7
+# (pemenang audit v7 70 epoch: Val mAP@50 86,11%, Test mAP@50 96,47%, ONNX CPU
+# Avg 91,57 ms / P95 105,84 ms, ukuran 10,17 MB), lalu fallback ke YOLOv8n v7.
 YOLO_ONNX_CANDIDATES: tuple[Path, ...] = (
-    BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolov8n" / "weights" / "best.onnx",
-    REPO_ROOT / "smartgate-artifacts-Y8N" / "best.onnx",
-    BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolo11n" / "weights" / "best.onnx",
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolo11n" / "weights" / "best.onnx",
     REPO_ROOT / "smartgate-artifacts-Y11N" / "best.onnx",
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolov8n" / "weights" / "best.onnx",
+    REPO_ROOT / "smartgate-artifacts-Y8N" / "best.onnx",
 )
 YOLO_MODEL_CANDIDATES: tuple[Path, ...] = (
-    BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolov8n" / "weights" / "best.pt",
-    REPO_ROOT / "smartgate-artifacts-Y8N" / "best.pt",
-    BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolo11n" / "weights" / "best.pt",
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolo11n" / "weights" / "best.pt",
     REPO_ROOT / "smartgate-artifacts-Y11N" / "best.pt",
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolov8n" / "weights" / "best.pt",
+    REPO_ROOT / "smartgate-artifacts-Y8N" / "best.pt",
 )
 
 
