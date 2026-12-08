@@ -36,9 +36,13 @@ from .pipeline import (
 )
 
 ENV_VAR = "SGS_YOLO_WEIGHTS"
-# Threshold awal dibuat lebih rendah agar plat motor kecil/blur tetap masuk ke
-# quality gate; validasi geometri, tekstur, dan glyph tetap menentukan kelolosan.
-DEFAULT_CONF = 0.10
+CONF_ENV = "SGS_YOLO_CONF"
+IOU_ENV = "SGS_YOLO_IOU"
+# Ambang default produksi CPU-only (audit v6): menekan false positive background
+# (~3.622 FP di conf rendah) dan menjaga latensi P95 < 150 ms tanpa mengorbankan
+# recall plat asli. Tetap dapat dioverride via env SGS_YOLO_CONF / SGS_YOLO_IOU.
+DEFAULT_CONF = config.YOLO_CONF_THRESHOLD
+DEFAULT_IOU = config.YOLO_IOU_THRESHOLD
 MIN_PLAUSIBILITY = 0.10
 OCR_PADDING_X = 0.08
 OCR_PADDING_Y = 0.12
@@ -56,20 +60,20 @@ ASPECT_RANGES = {
 VARIANT_ENV = "SGS_YOLO_VARIANT"
 ONNX_ENV = "SGS_USE_ONNX"
 VARIANTS: dict[str, str] = {
-    "yolo11n": "runs/detect/smartgate-colab-v6-yolo11n/weights/best.pt",
     "yolov8n": "runs/detect/smartgate-colab-v6-yolov8n/weights/best.pt",
+    "yolo11n": "runs/detect/smartgate-colab-v6-yolo11n/weights/best.pt",
 }
 ONNX_VARIANTS: dict[str, str] = {
-    "yolo11n": "runs/detect/smartgate-colab-v6-yolo11n/weights/best.onnx",
     "yolov8n": "runs/detect/smartgate-colab-v6-yolov8n/weights/best.onnx",
+    "yolo11n": "runs/detect/smartgate-colab-v6-yolo11n/weights/best.onnx",
 }
 ARTIFACT_FALLBACKS: dict[str, Path] = {
-    "yolo11n": config.REPO_ROOT / "smartgate-artifacts-Y11N" / "best.pt",
     "yolov8n": config.REPO_ROOT / "smartgate-artifacts-Y8N" / "best.pt",
+    "yolo11n": config.REPO_ROOT / "smartgate-artifacts-Y11N" / "best.pt",
 }
 ARTIFACT_ONNX_FALLBACKS: dict[str, Path] = {
-    "yolo11n": config.REPO_ROOT / "smartgate-artifacts-Y11N" / "best.onnx",
     "yolov8n": config.REPO_ROOT / "smartgate-artifacts-Y8N" / "best.onnx",
+    "yolo11n": config.REPO_ROOT / "smartgate-artifacts-Y11N" / "best.onnx",
 }
 _raw_variant = os.getenv(VARIANT_ENV, "yolov8n").strip()
 _variant: str = _raw_variant if _raw_variant in VARIANTS else "yolov8n"
@@ -107,6 +111,7 @@ class _OnnxYoloRunner:
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = config.CPU_THREADS
             opts.inter_op_num_threads = 1
+            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             self._ort_session = ort.InferenceSession(
                 str(weight_file), sess_options=opts, providers=["CPUExecutionProvider"]
             )
@@ -119,7 +124,7 @@ class _OnnxYoloRunner:
             self.backend = "opencv-dnn-onnx"
 
     def predict_boxes(
-        self, image: Any, conf: float = DEFAULT_CONF, iou: float = 0.45
+        self, image: Any, conf: float = DEFAULT_CONF, iou: float = DEFAULT_IOU
     ) -> list[tuple[float, float, float, float, float, int]]:
         import cv2
         import numpy as np
@@ -379,13 +384,40 @@ def _box_geometry_ok(
     return 1.20 <= aspect <= 5.00 and area_ratio <= MAX_BOX_AREA_RATIO
 
 
+def _effective_conf(conf: float | None = None) -> float:
+    if conf is not None:
+        return float(conf)
+    raw = os.getenv(CONF_ENV, "").strip()
+    if raw:
+        try:
+            return float(raw)
+        except ValueError:
+            pass
+    return float(DEFAULT_CONF)
+
+
+def _effective_iou(iou: float | None = None) -> float:
+    if iou is not None:
+        return float(iou)
+    raw = os.getenv(IOU_ENV, "").strip()
+    if raw:
+        try:
+            return float(raw)
+        except ValueError:
+            pass
+    return float(DEFAULT_IOU)
+
+
 def _predict_boxes(
-    model: Any, image: Any, conf: float = DEFAULT_CONF
+    model: Any,
+    image: Any,
+    conf: float = DEFAULT_CONF,
+    iou: float = DEFAULT_IOU,
 ) -> list[tuple[float, float, float, float, float, int]]:
     """Seragamkan keluaran kotak dari :class:`_OnnxYoloRunner` maupun Ultralytics YOLO."""
     if isinstance(model, _OnnxYoloRunner):
-        return model.predict_boxes(image, conf=conf)
-    result = model.predict(image, conf=conf, verbose=False)[0]
+        return model.predict_boxes(image, conf=conf, iou=iou)
+    result = model.predict(image, conf=conf, iou=iou, verbose=False)[0]
     if result.boxes is None:
         return []
     out: list[tuple[float, float, float, float, float, int]] = []
@@ -396,7 +428,12 @@ def _predict_boxes(
     return out
 
 
-def detect(image: Any, max_candidates: int = 4) -> list[Detection]:
+def detect(
+    image: Any,
+    max_candidates: int = 4,
+    conf: float | None = None,
+    iou: float | None = None,
+) -> list[Detection]:
     """Deteksi plat dengan YOLO; kontrak sama dengan pipeline klasik.
 
     Gate tekstur/kelayakan tetap dijalankan agar skor kandidat sebanding dengan
@@ -406,7 +443,9 @@ def detect(image: Any, max_candidates: int = 4) -> list[Detection]:
     if model is None:
         return []
 
-    raw_boxes = _predict_boxes(model, image, conf=DEFAULT_CONF)
+    raw_boxes = _predict_boxes(
+        model, image, conf=_effective_conf(conf), iou=_effective_iou(iou)
+    )
     if not raw_boxes:
         return []
 

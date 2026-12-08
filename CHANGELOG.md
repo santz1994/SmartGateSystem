@@ -15,6 +15,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **24 Pemeriksaan Otomatis Baru (`tests/test_pipeline.py`)**: Mencakup sanitasi log, `RotatingFileHandler`, `PRAGMA journal_mode=wal` & `busy_timeout`, *stale pairing guard*, `audit_logs` & `/audit-logs` RBAC lintas 4 peran, deteksi stub Git LFS di `tools/fetch_weights.py`, `persist_only_if_plate`, dan penyembunyian kamera nonaktif di `/camera` (**total 221 pemeriksaan lulus**).
 
 ### Changed
+- **Tuning Inferensi Web CPU-Only v6 (`app/config.py`, `app/detect_yolo.py`, `app/pipeline.py`)**:
+  - Memprioritaskan bobot **`YOLOv8n` (`best.onnx`)** sebagai varian default pada runner ONNX murni (`SGS_USE_ONNX=1`) sesuai hasil audit bobot v6 (OCR Valid Rate lebih tinggi, latensi lebih rendah, dan ~30% lebih sedikit FP background dibanding `YOLOv11n`).
+  - Mengoptimalkan `onnxruntime.SessionOptions()` dengan `intra_op_num_threads=SGS_CPU_THREADS`, `inter_op_num_threads=1`, dan `graph_optimization_level=ORT_ENABLE_ALL`.
+  - Menaikkan ambang deteksi default ke `SGS_YOLO_CONF=0.35` dan `SGS_YOLO_IOU=0.45` (dapat dioverride via env/parameter `detect_plates`) untuk menekan false positive background tanpa mengorbankan recall plat asli (**232/232 pemeriksaan lulus**).
+- **Pembaruan Notebook Training Colab ke v7 (`plat-nomor/a_YOLOv8n.ipynb`, `plat-nomor/a_YOLOv11n.ipynb`)**:
+  - Menaikkan `EXPERIMENT_NAME` ke `smartgate-colab-v7-*`, membersihkan `DOWNLOAD_DIR` sebelum pengemasan ZIP, dan memperbarui panduan akhir agar menyertakan penyalinan `best.onnx`.
+  - Memperbarui hiperparameter training ke `epochs=70`, `cls=0.7`, `hsv_v=0.55`, `degrees=10.0`, `perspective=0.0006` (mempertahankan `fliplr=0.0`, `flipud=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) serta menambahkan slot opsional `no-plate-backgrounds.zip` di `DRIVE_FILES` untuk hard-negative background 8–10%.
+  - Menambahkan benchmark inferensi `onnxruntime` CPU pada `best.onnx` di cell evaluasi serta memberi label eksplisit bahwa benchmark OCR Colab menggunakan EasyOCR (bukan PaddleOCR produksi).
 - **Audit Teknis & Refactoring Menyeluruh (`app/db.py`, `app/service.py`, `app/web.py`, `app/static/app.js`, `app/templates/partials/macros.html`)**:
   - Menghilangkan pola multi-query 3-koneksi di `service.pending_logs()` menjadi 1 query tunggal `db.list_pending_gate_logs()`, serta mengonsolidasikan 5 query `gate_logs` di `db.stats()` menjadi 1 agregasi `SUM(CASE WHEN ...)`.
   - Menambahkan indeks SQLite `idx_gate_logs_unclosed(direction, paired_log_id, created_at DESC)` dan `idx_audit_logs_actor(actor, created_at DESC)`.

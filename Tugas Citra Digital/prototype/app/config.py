@@ -66,6 +66,8 @@ DEFAULTS: dict[str, float] = {
     "motion_gate_enabled": 1.0 if MOTION_GATE_ENABLED else 0.0,
     "cross_lane_assist_enabled": 1.0 if ENABLE_CROSS_LANE_ASSIST else 0.0,
     "cross_dir_cooldown_seconds": CROSS_DIR_COOLDOWN_SECONDS,
+    "yolo_conf_threshold": float(os.getenv("SGS_YOLO_CONF", "0.35")),
+    "yolo_iou_threshold": float(os.getenv("SGS_YOLO_IOU", "0.45")),
 }
 
 # Bobot fusi: stiker adalah *penguat*, bukan syarat.
@@ -92,24 +94,29 @@ MAX_UPLOAD_MB = 16
 
 REPO_ROOT = BASE_DIR.parent.parent
 
+# Ambang deteksi YOLO produksi CPU-only (menekan FP background tanpa mengorbankan
+# recall plat asli; tetap bisa dioverride via env SGS_YOLO_CONF / SGS_YOLO_IOU).
+YOLO_CONF_THRESHOLD = float(os.getenv("SGS_YOLO_CONF", "0.35"))
+YOLO_IOU_THRESHOLD = float(os.getenv("SGS_YOLO_IOU", "0.45"))
+
 # Prioritaskan artefak best.onnx (ONNX Runtime) bila paket onnxruntime terpasang
 # agar inferensi CPU lebih hemat RAM & cepat. Set SGS_USE_ONNX=0 untuk paksa .pt.
 USE_ONNX = os.getenv("SGS_USE_ONNX", "1").strip().lower() not in {"0", "false", "no"}
 
-# Urutan pencarian default bobot detektor YOLO (memprioritaskan v6 Multi-Domain Fold 0:
-# runs/detect/smartgate-colab-v6-* lalu langsung ke folder artefak hasil training
-# smartgate-artifacts-Y11N dan smartgate-artifacts-Y8N di root repositori).
+# Urutan pencarian default bobot detektor YOLO: memprioritaskan YOLOv8n v6
+# (pemenang audit CPU-only: OCR Valid Rate lebih tinggi, lebih cepat, dan ~30%
+# lebih sedikit FP background dibanding YOLOv11n), lalu fallback ke YOLOv11n.
 YOLO_ONNX_CANDIDATES: tuple[Path, ...] = (
-    BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolo11n" / "weights" / "best.onnx",
     BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolov8n" / "weights" / "best.onnx",
-    REPO_ROOT / "smartgate-artifacts-Y11N" / "best.onnx",
     REPO_ROOT / "smartgate-artifacts-Y8N" / "best.onnx",
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolo11n" / "weights" / "best.onnx",
+    REPO_ROOT / "smartgate-artifacts-Y11N" / "best.onnx",
 )
 YOLO_MODEL_CANDIDATES: tuple[Path, ...] = (
-    BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolo11n" / "weights" / "best.pt",
     BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolov8n" / "weights" / "best.pt",
-    REPO_ROOT / "smartgate-artifacts-Y11N" / "best.pt",
     REPO_ROOT / "smartgate-artifacts-Y8N" / "best.pt",
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v6-yolo11n" / "weights" / "best.pt",
+    REPO_ROOT / "smartgate-artifacts-Y11N" / "best.pt",
 )
 
 

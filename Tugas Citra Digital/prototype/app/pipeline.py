@@ -731,11 +731,13 @@ def detect_plates(
     image: Any,
     max_candidates: int = 12,
     roi: tuple[float, float, float, float] | None = None,
+    conf: float | None = None,
+    iou: float | None = None,
 ) -> list[Detection]:
     """Cari kandidat plat.
 
     Backend dipilih otomatis: bila ``app.detect_yolo`` punya bobot YOLO yang
-    siap (env ``SGS_YOLO_WEIGHTS`` + paket ``ultralytics``), pakai itu; kalau
+    siap (env ``SGS_YOLO_WEIGHTS`` atau bobot ONNX/PT bawaan), pakai itu; kalau
     tidak, jalur klasik OpenCV di bawah. Pemanggil tidak perlu tahu bedanya.
     """
     from . import detect_yolo
@@ -750,7 +752,7 @@ def detect_plates(
     detector_image = detection_preprocess(roi_image)
 
     if detect_yolo.available():
-        detections = detect_yolo.detect(detector_image, max_candidates)
+        detections = detect_yolo.detect(detector_image, max_candidates, conf=conf, iou=iou)
         # Rekaman monitor dapat membuat pola plat berbeda jauh dari data
         # training YOLO (moire, pantulan, dan refresh layar). Dalam kondisi
         # itu YOLO bisa kosong meskipun papan plat terlihat jelas. Jalankan

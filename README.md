@@ -27,7 +27,7 @@ pip install -r requirements.txt
 # 2. (Opsional tapi disarankan) Pasang runtime deteksi YOLO
 pip install -r requirements-yolo.txt
 
-# 3. Salin/unduh bobot YOLO ke runs/detect/smartgate-colab-v6-*/weights/best.pt
+# 3. Salin/unduh bobot YOLO (`best.onnx` & `best.pt`) ke runs/detect/smartgate-colab-v6-*/weights/
 python tools\fetch_weights.py
 
 # 4. Jalankan server (development, produksi via Waitress, atau Docker)
@@ -65,7 +65,7 @@ Pipeline pengenalan dirancang berlapis di [`app/pipeline.py`](Tugas%20Citra%20Di
    - Memotong area atas frame kamera lebar (`SGS_DETECTION_ROI=0.05,0.35,0.95,1.0`) sebelum pra-pemrosesan agar wajah/jaket/latar atas tidak memicu false positive dan menghemat komputasi CPU.
    - Menyaring kandidat di luar zona gerbang dan memilih kendaraan terdekat kamera.
 2. **Deteksi Plat & Gerbang Kualitas Visual (`detect_plates`)**:
-   - Menggunakan model YOLO aktif (`yolo11n` / `yolov8n`) dengan fallback detektor morfologi-kontur OpenCV klasik.
+   - Menggunakan model YOLO aktif (**default produksi CPU-only: `yolov8n` via `ONNX Runtime` `SGS_USE_ONNX=1` dengan `ORT_ENABLE_ALL`, `SGS_YOLO_CONF=0.35`, `SGS_YOLO_IOU=0.45`**, dapat diganti runtime ke `yolo11n`) dengan fallback detektor morfologi-kontur OpenCV klasik.
    - Setiap kandidat wajib lolos *geometry gate* (rasio aspek & proporsi luas), *texture gate* (tepi Canny pada kanal LAB), *plate border score* (bingkai gelap mengelilingi bidang plat untuk menolak subtitle/video), serta *glyph plausibility* (jumlah karakter minimum per baris sesuai profil kelas kendaraan di `app/vehicles.py`).
 3. **Penyempitan Pita Teks & Restorasi Crop (`snap_to_text_band`, `pad_crop`, `enhance_plate`, `deglare`)**:
    - Memangkas bodi/lampu dari kandidat plat, mengembalikan margin tepi (`pad_crop`) agar lengan huruf seperti `Y`, `G`, `4` tidak terpotong, serta menerapkan median blur 3×3 (anti-moiré monitor), CLAHE, penutupan morfologi, dan *unsharp mask* pada saat retry.
@@ -108,7 +108,7 @@ Sistem menegakkan aturan identifikasi plat nomor kendaraan Indonesia mengacu pad
 
 ## Perbandingan Model Detektor (v6 Multi-Domain Fold 0 — Runtime-Switchable)
 
-Kedua model dilatih dengan protokol **5-Fold Stratified Group Cross-Validation (Fold 0: ~3.253 train : ~813 val multi-domain, anti-leakage `dHash` 64-bit + SHA-256)** dan regularisasi anti-degradasi selama 50 epoch di Google Colab GPU T4. Bobot ditempatkan di `runs/detect/smartgate-colab-v6-yolo11n/weights/best.pt` dan `runs/detect/smartgate-colab-v6-yolov8n/weights/best.pt` serta dapat diganti langsung saat runtime dari halaman **`/training`**:
+Kedua model dilatih dengan protokol **5-Fold Stratified Group Cross-Validation (Fold 0: ~3.253 train : ~813 val multi-domain, anti-leakage `dHash` 64-bit + SHA-256)** dan regularisasi anti-degradasi selama 50 epoch di Google Colab GPU T4 (notebook `plat-nomor/a_YOLOv8n.ipynb` & `a_YOLOv11n.ipynb` telah diperbarui ke profil **v7** dengan `epochs=70`, `cls=0.7`, `hsv_v=0.55`, slot hard-negative background, dan benchmark ONNX CPU untuk sesi training berikutnya). Bobot default produksi CPU-only memakai **`YOLOv8n` (`best.onnx`)** dan dapat diganti langsung saat runtime dari halaman **`/training`**:
 
 | Metrik Evaluasi | YOLOv8n (`smartgate-colab-v6-yolov8n`) | YOLOv11n (`smartgate-colab-v6-yolo11n`) |
 | :--- | ---: | ---: |
