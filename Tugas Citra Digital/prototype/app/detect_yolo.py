@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import Any
 
 from . import config
-from . import vehicles
 from .pipeline import (
     Detection,
     four_point_transform,

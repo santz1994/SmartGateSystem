@@ -153,3 +153,19 @@ Sumber: `smartgate-artifacts-Y8N/results.csv` & `smartgate-artifacts-Y11N/result
 
 ### Final Technical & ML Sign-Off
 **APPROVED — ALL CODE AUDIT ITEMS CLOSED (`M-1`, `L-1`, `L-2`, `L-3`, `L-4` + Windows `shm.dll` / Pure ONNX Runner SELESAI ✅)** — Seluruh perbaikan kode minor hasil audit akhir, runner ONNX murni (`_OnnxYoloRunner` via `onnxruntime` / `cv2.dnn.readNetFromONNX` tanpa mengimpor `torch`/`ultralytics`), serta perbaikan urutan import `paddlex` sebelum `paddle` telah diimplementasikan dan diverifikasi di `.venv` dengan **`151/151` pemeriksaan otomatis lulus 100%** (`backend=paddleocr` + `runtime=opencv-dnn-onnx`, 0 Critical, 0 High).
+
+---
+
+## 7. Audit Teknis Lanjutan (8 Desember 2026): Duplikasi, Template, Dead Code & Performa DB
+
+Audit baris-per-baris dilakukan pada seluruh `Tugas Citra Digital/prototype/` (`app/`, `tools/`, `tests/`, `templates/`, `static/`) dengan hasil & remediasi berikut:
+
+| Severity | Kategori | Lokasi Bukti | Temuan | Remediasi & Status |
+| :---: | :--- | :--- | :--- | :--- |
+| **High** | N+1 / Multi-Query DB | `app/service.py:pending_logs()` | Membuka 3 koneksi & 3 query terpisah dalam loop `PENDING_DECISIONS` setiap 3 detik polling `/api/alerts`. | Diganti 1 query tunggal `db.list_pending_gate_logs()` (`WHERE decision IN (...)`). ✅ |
+| **Medium** | Query & Index DB | `app/db.py:stats()`, `_migrate()` | 5 query terpisah ke `gate_logs` di `stats()`; indeks `gate_logs(direction, paired_log_id, created_at DESC)` dan `audit_logs(actor, created_at DESC)` belum ada. | Dikonsolidasikan menjadi 1 query agregasi `SUM(CASE WHEN ...)` + penambahan `idx_gate_logs_unclosed` & `idx_audit_logs_actor`. ✅ |
+| **Medium** | Duplikasi Backend | `app/db.py` (`insert_*`, `resolve_override`, `update_gate_log_metadata`), `app/web.py` (`_validate_vehicle`, `_validate_booking`) | Pengulangan pola SQL `INSERT`, daftar kolom metadata, pairing post-update, dan validasi plat nomor. | Diekstrak helper `_insert_row()`, `_maybe_pair_after_update()`, `_ALLOWED_LOG_METADATA`, dan `_validate_plate_input()`. ✅ |
+| **Medium** | Duplikasi Template & JS | `dashboard.html`, `upload.html`, `log_detail.html`, `base.html`, `login.html`, `vehicles.html`, `bookings.html`, `app.js` | Pengulangan blok `dir-switch`, input `csrf`, dan enumerasi `enumerateDevices()` webcam di `/camera` vs `/cameras/settings`. | Diekstrak `app/templates/partials/macros.html` (`csrf_input`, `dir_switch`) dan `populateVideoSelects()` di `app.js`. ✅ |
+| **Low** | Dead Code & Deprecated API | `app/detect_yolo.py:26`, `app/web.py:33`, `app/static/style.css:117,121,248`, `app/simulate.py:83` | Unused imports (`vehicles`, `pipeline`), dead CSS (`.map-bar`, `#cam-overlay`, `.cam-slot-disabled`), dan API OpenCV lama `cv2.QRCodeEncoder_create()`. | Dihapus seluruh unused imports & dead CSS; diperbarui ke `cv2.QRCodeEncoder.create()` dengan fallback aman. ✅ |
+
+- **Verifikasi Akhir (`python tests\test_pipeline.py`):** **`228 / 228 pemeriksaan lulus (100%)`**.

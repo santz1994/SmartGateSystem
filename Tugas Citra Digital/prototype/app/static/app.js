@@ -234,6 +234,30 @@ document.querySelectorAll('button[data-action]').forEach((button) => {
   });
 });
 
+/* --- Helper bersama: enumerasi perangkat webcam browser --- */
+async function populateVideoSelects(entries) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    for (const { select, saved } of entries) {
+      if (!select) continue;
+      const picked = select.value || saved || '';
+      select.textContent = '';
+      const autoOpt = document.createElement('option');
+      autoOpt.value = '';
+      autoOpt.textContent = 'Otomatis';
+      select.append(autoOpt);
+      cams.forEach((cam, idx) => {
+        const opt = document.createElement('option');
+        opt.value = cam.deviceId;
+        opt.textContent = cam.label || `Kamera ${idx + 1}`;
+        select.append(opt);
+      });
+      select.value = picked;
+    }
+  } catch { /* izin kamera belum diberikan */ }
+}
+
 /* --- Multi-Kamera 4CH Grid (2 IN + 2 OUT, Hybrid RTSP + Webcam Round-Robin) --- */
 const camGrid = $('#cam-grid');
 if (camGrid) {
@@ -398,25 +422,12 @@ if (camGrid) {
     }
   }
 
-  async function fillAllSlotWebcams() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-    for (const slot of slots.values()) {
-      if (!slot.deviceSelect) continue;
-      const picked = slot.deviceSelect.value || slot.savedWebcamId || '';
-      slot.deviceSelect.textContent = '';
-      const autoOpt = document.createElement('option');
-      autoOpt.value = '';
-      autoOpt.textContent = 'Otomatis';
-      slot.deviceSelect.append(autoOpt);
-      cams.forEach((cam, idx) => {
-        const opt = document.createElement('option');
-        opt.value = cam.deviceId;
-        opt.textContent = cam.label || `Kamera ${idx + 1}`;
-        slot.deviceSelect.append(opt);
-      });
-      slot.deviceSelect.value = picked;
-    }
+  function fillAllSlotWebcams() {
+    const entries = Array.from(slots.values()).map((s) => ({
+      select: s.deviceSelect,
+      saved: s.savedWebcamId,
+    }));
+    return populateVideoSelects(entries);
   }
 
   async function startSlot(slot) {
@@ -566,26 +577,12 @@ if (camSettingsList) {
     ctx.fillText(`ROI [${x1.toFixed(2)}, ${y1.toFixed(2)}, ${x2.toFixed(2)}, ${y2.toFixed(2)}]`, 8, 18);
   }
 
-  async function populateSettingsWebcams() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    try {
-      const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-      camSettingsList.querySelectorAll('.cs-webcam').forEach((sel) => {
-        const saved = sel.dataset.selected || '';
-        sel.textContent = '';
-        const autoOpt = document.createElement('option');
-        autoOpt.value = '';
-        autoOpt.textContent = 'Otomatis';
-        sel.append(autoOpt);
-        cams.forEach((cam, idx) => {
-          const opt = document.createElement('option');
-          opt.value = cam.deviceId;
-          opt.textContent = cam.label || `Kamera ${idx + 1}`;
-          sel.append(opt);
-        });
-        sel.value = saved;
-      });
-    } catch { /* izin kamera belum diberikan */ }
+  function populateSettingsWebcams() {
+    const entries = Array.from(camSettingsList.querySelectorAll('.cs-webcam')).map((sel) => ({
+      select: sel,
+      saved: sel.dataset.selected || '',
+    }));
+    return populateVideoSelects(entries);
   }
   populateSettingsWebcams();
 

@@ -114,11 +114,6 @@ table.kv td:first-child { color: var(--muted); width: 45%; }
 .filters { margin-bottom: 12px; max-width: 320px; }
 
 .model-choice { display: block; margin-bottom: .6em; }
-.map-bar { background: var(--accent); border-radius: 3px; height: 10px; }
-
-.cam-stage { position: relative; display: inline-block; max-width: 100%; }
-.cam-stage video { display: block; max-width: 100%; }
-#cam-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* --- Log Terpadu, RBAC, KPI & Form Dinamis --- */
 .inline-form { display: inline; }
@@ -246,7 +241,6 @@ input[type=date], input[type=datetime-local], input[type=number] {
 @media (max-width: 900px) {
   .cam-grid-4ch, .cam-settings-grid { grid-template-columns: 1fr; }
 }
-.cam-slot-disabled { opacity: 0.65; }
 .cam-stage { position: relative; display: block; width: 100%; min-height: 180px; background: #0a0d11; border-radius: 8px; overflow: hidden; }
 .cam-stage video, .cam-stage img { display: block; width: 100%; height: auto; }
 .cam-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

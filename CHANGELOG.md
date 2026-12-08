@@ -14,6 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Opsi Auto-Simpan Log Plat Valid (`persist_only_if_plate=1`)**: Mode *Auto Scan* di `/camera` kini menyediakan centang *Auto-simpan log bila plat valid terbaca* (frame kosong tidak menulis log, plat NRKB valid otomatis tersimpan dengan proteksi cooldown).
 - **24 Pemeriksaan Otomatis Baru (`tests/test_pipeline.py`)**: Mencakup sanitasi log, `RotatingFileHandler`, `PRAGMA journal_mode=wal` & `busy_timeout`, *stale pairing guard*, `audit_logs` & `/audit-logs` RBAC lintas 4 peran, deteksi stub Git LFS di `tools/fetch_weights.py`, `persist_only_if_plate`, dan penyembunyian kamera nonaktif di `/camera` (**total 221 pemeriksaan lulus**).
 
+### Changed
+- **Audit Teknis & Refactoring Menyeluruh (`app/db.py`, `app/service.py`, `app/web.py`, `app/static/app.js`, `app/templates/partials/macros.html`)**:
+  - Menghilangkan pola multi-query 3-koneksi di `service.pending_logs()` menjadi 1 query tunggal `db.list_pending_gate_logs()`, serta mengonsolidasikan 5 query `gate_logs` di `db.stats()` menjadi 1 agregasi `SUM(CASE WHEN ...)`.
+  - Menambahkan indeks SQLite `idx_gate_logs_unclosed(direction, paired_log_id, created_at DESC)` dan `idx_audit_logs_actor(actor, created_at DESC)`.
+  - Mengekstrak helper bersama `_insert_row()`, `_maybe_pair_after_update()`, `_ALLOWED_LOG_METADATA` (`app/db.py`), `_validate_plate_input()` (`app/web.py`), `populateVideoSelects()` (`app/static/app.js`), serta Jinja2 macros `csrf_input` & `dir_switch` di `app/templates/partials/macros.html`.
+  - Menghapus unused imports (`vehicles` di `app/detect_yolo.py`, `pipeline` di `app/web.py`), dead CSS (`.map-bar`, `#cam-overlay`, `.cam-slot-disabled`), dan memperbarui `cv2.QRCodeEncoder.create()` di `app/simulate.py` (**total 228 pemeriksaan lulus**).
+
 ### Fixed
 - **Penomoran Heading Duplikat di Dokumentasi**: Merapikan bagian duplikat pada `docs/DATABASE.md` (`## 9.` + urutan `9.4`/`9.5`), `docs/SYSTEM_FLOW.md` (`## 12.`), dan `docs/API.md` (`## 13.`).
 - **Thread-Safety Deduplikasi (`app/service.py`)**: Menambahkan `_RECENT_LOG_LOCK` (`threading.Lock`) pada `_recent_log_plates` untuk mencegah *race condition* pada penulisan log multi-kamera konkuren.

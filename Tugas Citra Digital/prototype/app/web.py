@@ -39,7 +39,6 @@ from . import (
     fusion,
     logging_config,
     ocr,
-    pipeline,
     service,
     simulate,
     sticker,
@@ -1022,12 +1021,18 @@ def _normalize_dt_input(raw: str) -> str:
     return val
 
 
-def _validate_booking(fields: dict[str, Any]) -> str | None:
-    plate = fields.get("plate_number") or ""
+def _validate_plate_input(plate: str) -> str | None:
     if not plate:
         return "Plat nomor wajib diisi."
     if len(plate) > 16 or not _PLATE_INPUT_RE.fullmatch(plate):
         return "Plat nomor maksimal 16 karakter dan hanya boleh berisi huruf, angka, atau spasi."
+    return None
+
+
+def _validate_booking(fields: dict[str, Any]) -> str | None:
+    plate_err = _validate_plate_input(fields.get("plate_number") or "")
+    if plate_err:
+        return plate_err
     _, err = service.validate_log_metadata(fields)
     if err:
         return err
@@ -1094,11 +1099,9 @@ def training_status() -> dict[str, Any]:
 
 
 def _validate_vehicle(fields: dict[str, Any]) -> str | None:
-    plate = fields.get("plate_number") or ""
-    if not plate:
-        return "Plat nomor wajib diisi."
-    if len(plate) > 16 or not _PLATE_INPUT_RE.fullmatch(plate):
-        return "Plat nomor maksimal 16 karakter dan hanya boleh berisi huruf, angka, atau spasi."
+    plate_err = _validate_plate_input(fields.get("plate_number") or "")
+    if plate_err:
+        return plate_err
     sticker_code = fields.get("sticker_code")
     if sticker_code and len(str(sticker_code)) > 64:
         return "Kode stiker maksimal 64 karakter."

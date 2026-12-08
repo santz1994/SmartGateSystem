@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import csrf_input %}
 {% block title %}Jadwal &amp; Izin Kendaraan — Smart Gate{% endblock %}
 
 {% block content %}
@@ -8,7 +9,7 @@
     <p class="muted small">Saat kendaraan dengan plat ini dipindai di gerbang dalam rentang waktu aktif, metadata kategori, tujuan, dan dokumen BC otomatis terisi ke log.</p>
     {% if error %}<p class="badge RED">{{ error }}</p>{% endif %}
     <form method="post" action="{{ url_for('bookings_save') }}">
-      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      {{ csrf_input(csrf_token) }}
       <label>Plat nomor (wajib)
         <input name="plate_number" required maxlength="16" placeholder="B 9012 QWE"
                value="{{ form_data.get('plate_number', '') }}">
@@ -87,7 +88,7 @@
           <td>
             {% if row.status == 'ACTIVE' %}
             <form method="post" action="{{ url_for('bookings_status', booking_id=row.id) }}" class="inline-form">
-              <input type="hidden" name="csrf" value="{{ csrf_token }}">
+              {{ csrf_input(csrf_token) }}
               <input type="hidden" name="status" value="CANCELLED">
               <button class="small bad" type="submit" data-confirm="Batalkan jadwal {{ row.plate_number|e }}?">Batalkan</button>
             </form>

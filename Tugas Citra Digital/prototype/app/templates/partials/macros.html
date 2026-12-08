@@ -1,0 +1,11 @@
+{% macro csrf_input(token) -%}
+<input type="hidden" name="csrf" value="{{ token }}">
+{%- endmacro %}
+
+{% macro dir_switch(target_id, current='IN', aria_label='Arah Gerbang', in_label='Gerbang Masuk (IN)', out_label='Gerbang Keluar (OUT)', input_name=None) -%}
+<div class="dir-switch" role="group" aria-label="{{ aria_label }}">
+  <button type="button" class="dir-btn {% if current == 'IN' %}active{% endif %}" data-dir-target="{{ target_id }}" data-dir="IN" aria-pressed="{{ 'true' if current == 'IN' else 'false' }}">{{ in_label }}</button>
+  <button type="button" class="dir-btn {% if current == 'OUT' %}active{% endif %}" data-dir-target="{{ target_id }}" data-dir="OUT" aria-pressed="{{ 'true' if current == 'OUT' else 'false' }}">{{ out_label }}</button>
+</div>
+<input type="hidden" id="{{ target_id }}"{% if input_name %} name="{{ input_name }}"{% endif %} value="{{ current }}">
+{%- endmacro %}

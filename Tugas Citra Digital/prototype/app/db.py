@@ -193,6 +193,7 @@ CREATE INDEX IF NOT EXISTS idx_bookings_plate ON car_bookings(plate_number, stat
 CREATE INDEX IF NOT EXISTS idx_vehicle_bookings_plate_status ON vehicle_bookings(plate_number, status);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor, created_at DESC);
 """
 
 SEED_USERS = [
@@ -462,6 +463,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action, created_at DESC)"
     )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor, created_at DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_gate_logs_unclosed ON gate_logs(direction, paired_log_id, created_at DESC)"
+    )
 
 
 def init_db(force: bool = False) -> None:
@@ -630,12 +637,37 @@ def get_vehicle_booking(booking_id: int) -> sqlite3.Row | None:
         return conn.execute("SELECT * FROM vehicle_bookings WHERE id = ?", (booking_id,)).fetchone()
 
 
-def insert_vehicle_booking(**fields: Any) -> int:
+_ALLOWED_LOG_METADATA: tuple[str, ...] = (
+    "direction",
+    "visit_category",
+    "driver_or_guest_name",
+    "company_or_vendor",
+    "visit_purpose_or_host",
+    "bc_doc_type",
+    "bc_doc_number",
+    "seal_number",
+)
+
+
+def _insert_row(conn: sqlite3.Connection, table: str, fields: dict[str, Any]) -> int:
     cols = ", ".join(fields)
     marks = ", ".join("?" * len(fields))
+    cur = conn.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", list(fields.values()))
+    return int(cur.lastrowid or 0)
+
+
+def _maybe_pair_after_update(conn: sqlite3.Connection, log_id: int) -> None:
+    row = conn.execute(
+        "SELECT direction, plate_text, paired_log_id, created_at FROM gate_logs WHERE id = ?",
+        (log_id,),
+    ).fetchone()
+    if row and row["direction"] == "OUT" and row["plate_text"] and row["paired_log_id"] is None:
+        _pair_exit_in_tx(conn, log_id, row["plate_text"], row["created_at"])
+
+
+def insert_vehicle_booking(**fields: Any) -> int:
     with session() as conn:
-        cur = conn.execute(f"INSERT INTO vehicle_bookings ({cols}) VALUES ({marks})", list(fields.values()))
-        return int(cur.lastrowid or 0)
+        return _insert_row(conn, "vehicle_bookings", fields)
 
 
 def update_vehicle_booking_status(booking_id: int, status: str) -> bool:
@@ -661,11 +693,8 @@ def get_vehicle(vehicle_id: int) -> sqlite3.Row | None:
 
 
 def insert_vehicle(**fields: Any) -> int:
-    cols = ", ".join(fields)
-    marks = ", ".join("?" * len(fields))
     with session() as conn:
-        cur = conn.execute(f"INSERT INTO master_vehicles ({cols}) VALUES ({marks})", list(fields.values()))
-        return int(cur.lastrowid or 0)
+        return _insert_row(conn, "master_vehicles", fields)
 
 
 def update_vehicle(vehicle_id: int, **fields: Any) -> bool:
@@ -685,11 +714,8 @@ def delete_vehicle(vehicle_id: int) -> bool:
 
 
 def insert_detection_event(**fields: Any) -> int:
-    cols = ", ".join(fields)
-    marks = ", ".join("?" * len(fields))
     with session() as conn:
-        cur = conn.execute(f"INSERT INTO detection_events ({cols}) VALUES ({marks})", list(fields.values()))
-        return int(cur.lastrowid or 0)
+        return _insert_row(conn, "detection_events", fields)
 
 
 # --- Pairing IN <-> OUT & Durasi Kunjungan ------------------------------------
@@ -783,11 +809,8 @@ def pair_exit_log(out_log_id: int) -> tuple[int | None, int | None]:
 
 
 def insert_gate_log(**fields: Any) -> int:
-    cols = ", ".join(fields)
-    marks = ", ".join("?" * len(fields))
     with session() as conn:
-        cur = conn.execute(f"INSERT INTO gate_logs ({cols}) VALUES ({marks})", list(fields.values()))
-        log_id = int(cur.lastrowid or 0)
+        log_id = _insert_row(conn, "gate_logs", fields)
         if fields.get("direction") == "OUT" and fields.get("plate_text") and not fields.get("paired_log_id"):
             _pair_exit_in_tx(conn, log_id, str(fields["plate_text"]), fields.get("created_at"))
         return log_id
@@ -856,6 +879,18 @@ def list_gate_logs(
         return conn.execute(sql, params).fetchall()
 
 
+def list_pending_gate_logs(decisions: tuple[str, ...], limit: int = 20) -> list[sqlite3.Row]:
+    """Ambil log yang menunggu tindakan satpam dalam 1 query tunggal (menghindari N+1/multi-query)."""
+    if not decisions:
+        return []
+    marks = ", ".join("?" * len(decisions))
+    with session() as conn:
+        return conn.execute(
+            f"SELECT * FROM gate_logs WHERE decision IN ({marks}) ORDER BY id DESC LIMIT ?",
+            [*decisions, max(1, int(limit))],
+        ).fetchall()
+
+
 def list_detection_events(session_id: str) -> list[sqlite3.Row]:
     with session() as conn:
         return conn.execute(
@@ -866,31 +901,25 @@ def list_detection_events(session_id: str) -> list[sqlite3.Row]:
 def stats() -> dict[str, int]:
     with session() as conn:
         rows = conn.execute("SELECT decision, COUNT(*) AS n FROM gate_logs GROUP BY decision").fetchall()
-        total = conn.execute("SELECT COUNT(*) FROM gate_logs").fetchone()[0]
+        agg = conn.execute(
+            "SELECT COUNT(*) AS total, "
+            "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL THEN 1 ELSE 0 END), 0) AS unclosed_in, "
+            "COALESCE(SUM(CASE WHEN visit_category = 'CARGO_LOGISTIC' AND date(created_at) = date('now') THEN 1 ELSE 0 END), 0) AS cargo_today, "
+            "COALESCE(SUM(CASE WHEN visit_category IN ('GUEST', 'COMPANY_CAR') AND direction = 'IN' AND paired_log_id IS NULL THEN 1 ELSE 0 END), 0) AS active_guest_company "
+            "FROM gate_logs"
+        ).fetchone()
         vehicles = conn.execute("SELECT COUNT(*) FROM master_vehicles WHERE is_active = 1").fetchone()[0]
-        unclosed_in = conn.execute(
-            "SELECT COUNT(*) FROM gate_logs WHERE direction = 'IN' AND paired_log_id IS NULL"
-        ).fetchone()[0]
-        cargo_today = conn.execute(
-            "SELECT COUNT(*) FROM gate_logs "
-            "WHERE visit_category = 'CARGO_LOGISTIC' AND date(created_at) = date('now')"
-        ).fetchone()[0]
-        active_guest_company = conn.execute(
-            "SELECT COUNT(*) FROM gate_logs "
-            "WHERE visit_category IN ('GUEST', 'COMPANY_CAR') "
-            "AND direction = 'IN' AND paired_log_id IS NULL"
-        ).fetchone()[0]
         active_bookings = conn.execute(
             "SELECT COUNT(*) FROM vehicle_bookings WHERE status = 'ACTIVE' "
             "AND valid_from <= datetime('now') AND valid_until >= datetime('now')"
         ).fetchone()[0]
     out = {row["decision"]: row["n"] for row in rows}
-    out["TOTAL"] = total
-    out["VEHICLES"] = vehicles
-    out["UNCLOSED_IN"] = unclosed_in
-    out["CARGO_TODAY"] = cargo_today
-    out["ACTIVE_GUEST_COMPANY"] = active_guest_company
-    out["ACTIVE_BOOKINGS"] = active_bookings
+    out["TOTAL"] = int(agg["total"])
+    out["VEHICLES"] = int(vehicles)
+    out["UNCLOSED_IN"] = int(agg["unclosed_in"])
+    out["CARGO_TODAY"] = int(agg["cargo_today"])
+    out["ACTIVE_GUEST_COMPANY"] = int(agg["active_guest_company"])
+    out["ACTIVE_BOOKINGS"] = int(active_bookings)
     return out
 
 
@@ -903,22 +932,8 @@ def resolve_override(
 ) -> bool:
     """Catat tindakan satpam (bypass / tolak) beserta metadata operasional opsional."""
     meta = metadata or {}
-    allowed_meta = (
-        "direction",
-        "visit_category",
-        "driver_or_guest_name",
-        "company_or_vendor",
-        "visit_purpose_or_host",
-        "bc_doc_type",
-        "bc_doc_number",
-        "seal_number",
-    )
-    extra_cols: list[str] = []
-    extra_vals: list[Any] = []
-    for key in allowed_meta:
-        if key in meta and meta[key] is not None:
-            extra_cols.append(f"{key} = ?")
-            extra_vals.append(meta[key])
+    extra_cols = [f"{k} = ?" for k in _ALLOWED_LOG_METADATA if k in meta and meta[k] is not None]
+    extra_vals = [meta[k] for k in _ALLOWED_LOG_METADATA if k in meta and meta[k] is not None]
 
     set_clause = (
         "decision = ?, override_by = ?, override_note = ?, override_at = datetime('now')"
@@ -932,41 +947,21 @@ def resolve_override(
         )
         if cur.rowcount <= 0:
             return False
-        row = conn.execute(
-            "SELECT direction, plate_text, paired_log_id, created_at FROM gate_logs WHERE id = ?",
-            (log_id,),
-        ).fetchone()
-        if row and row["direction"] == "OUT" and row["plate_text"] and row["paired_log_id"] is None:
-            _pair_exit_in_tx(conn, log_id, row["plate_text"], row["created_at"])
+        _maybe_pair_after_update(conn, log_id)
         return True
 
 
 def update_gate_log_metadata(log_id: int, metadata: dict[str, Any]) -> bool:
     """Perbarui metadata kunjungan/dokumen BC pada log existing (Satpam/Admin)."""
-    allowed_meta = (
-        "direction",
-        "visit_category",
-        "driver_or_guest_name",
-        "company_or_vendor",
-        "visit_purpose_or_host",
-        "bc_doc_type",
-        "bc_doc_number",
-        "seal_number",
-    )
-    cols = [f"{k} = ?" for k in allowed_meta if k in metadata and metadata[k] is not None]
+    cols = [f"{k} = ?" for k in _ALLOWED_LOG_METADATA if k in metadata and metadata[k] is not None]
     if not cols:
         return False
-    vals = [metadata[k] for k in allowed_meta if k in metadata and metadata[k] is not None]
+    vals = [metadata[k] for k in _ALLOWED_LOG_METADATA if k in metadata and metadata[k] is not None]
     with session() as conn:
         cur = conn.execute(f"UPDATE gate_logs SET {', '.join(cols)} WHERE id = ?", [*vals, log_id])
         if cur.rowcount <= 0:
             return False
-        row = conn.execute(
-            "SELECT direction, plate_text, paired_log_id, created_at FROM gate_logs WHERE id = ?",
-            (log_id,),
-        ).fetchone()
-        if row and row["direction"] == "OUT" and row["plate_text"] and row["paired_log_id"] is None:
-            _pair_exit_in_tx(conn, log_id, row["plate_text"], row["created_at"])
+        _maybe_pair_after_update(conn, log_id)
         return True
 
 

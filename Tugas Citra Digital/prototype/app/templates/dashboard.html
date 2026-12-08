@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import dir_switch %}
 {% block title %}Dashboard — Smart Gate{% endblock %}
 
 {% block content %}
@@ -52,11 +53,7 @@
   <div class="card">
     <h2>Simulasi Multi-Kamera (4CH: IN &amp; OUT)</h2>
     <p class="muted">Hasilkan frame sintetis (approach + gate, atau uji Cross-Lane Assist) lalu jalankan pipeline penuh.</p>
-    <div class="dir-switch" role="group" aria-label="Arah Gerbang">
-      <button type="button" class="dir-btn active" data-dir-target="sim-direction" data-dir="IN">Gerbang Masuk (IN)</button>
-      <button type="button" class="dir-btn" data-dir-target="sim-direction" data-dir="OUT">Gerbang Keluar (OUT)</button>
-    </div>
-    <input type="hidden" id="sim-direction" value="IN">
+    {{ dir_switch('sim-direction', 'IN', 'Arah Gerbang') }}
     <label>Mode Simulasi
       <select id="sim-mode">
         <option value="4ch" selected>4CH (Kamera Jalur IN / OUT)</option>

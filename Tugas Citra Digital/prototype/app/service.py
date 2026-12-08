@@ -1009,11 +1009,7 @@ def guard_action(
 
 
 def pending_logs(limit: int = 20) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for decision in PENDING_DECISIONS:
-        rows.extend(dict(row) for row in db.list_gate_logs(limit=limit, decision=decision))
-    rows.sort(key=lambda row: row["id"], reverse=True)
-    return rows[:limit]
+    return [dict(row) for row in db.list_pending_gate_logs(PENDING_DECISIONS, limit=limit)]
 
 
 def snapshot_path(relative: str) -> Path | None:

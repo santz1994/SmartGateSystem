@@ -80,7 +80,7 @@ def render_plate(text: str, height: int = 110, rows: int = 1, aspect: float | No
 def render_sticker(payload: str, size: int = 130) -> Any:
     """Render QR code sebagai stiker (putih dengan margin)."""
     cv2 = _cv2()
-    encoder = cv2.QRCodeEncoder_create()
+    encoder = cv2.QRCodeEncoder.create() if hasattr(cv2, "QRCodeEncoder") else cv2.QRCodeEncoder_create()
     qr = encoder.encode(payload)
     qr = cv2.resize(qr, (size, size), interpolation=cv2.INTER_NEAREST)
     bgr = cv2.cvtColor(qr, cv2.COLOR_GRAY2BGR)

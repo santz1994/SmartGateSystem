@@ -45,7 +45,7 @@ python run.py
 python run.py --prod --host 0.0.0.0 --port 5000
 docker compose up -d --build
 
-# 3. Jalankan suite regresi otomatis (221 pemeriksaan)
+# 3. Jalankan suite regresi otomatis (228 pemeriksaan)
 python tests\test_pipeline.py
 ```
 

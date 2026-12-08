@@ -1299,6 +1299,24 @@ def test_logging_and_audit_trail() -> None:
                 not fetch_weights._try_source("yolov8n", stub_dir, tmp_path / "out_best.pt"),
             )
 
+            # 6. Regresi query tunggal list_pending_gate_logs, index baru, & template macros
+            db.insert_gate_log(session_id="p1", decision="NO_MATCH", plate_text="B1111AA", fused_score=0.4, direction="IN")
+            db.insert_gate_log(session_id="p2", decision="AUTO_OPEN", plate_text="B2222BB", fused_score=0.95, direction="IN")
+            db.insert_gate_log(session_id="p3", decision="LOW_CONFIDENCE", plate_text="B3333CC", fused_score=0.7, direction="IN")
+            pend = db.list_pending_gate_logs(("NO_MATCH", "OCR_FAILED", "LOW_CONFIDENCE"), limit=10)
+            check("list_pending_gate_logs 1-query hanya kembalikan keputusan pending", len(pend) == 2 and pend[0]["session_id"] == "p3")
+            st = db.stats()
+            check("stats() agregasi tunggal akurat", st["TOTAL"] >= 5 and st["UNCLOSED_IN"] >= 3)
+            with db.session() as c_idx:
+                idx_names = {r[0] for r in c_idx.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+            check(
+                "index idx_gate_logs_unclosed & idx_audit_logs_actor terbentuk",
+                {"idx_gate_logs_unclosed", "idx_audit_logs_actor"}.issubset(idx_names),
+            )
+            for path in ("/", "/upload", "/vehicles", "/bookings"):
+                resp = client.get(path)
+                check(f"halaman {path} (macros.html) 200 & CSP-safe", resp.status_code == 200 and 'style="' not in resp.get_data(as_text=True))
+
             # Tutup handler sebelum temp dir dihapus di Windows
             for h in list(logger.handlers):
                 logger.removeHandler(h)

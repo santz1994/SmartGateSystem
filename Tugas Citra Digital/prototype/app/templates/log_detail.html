@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import dir_switch %}
 {% block title %}Log #{{ log.id }} — Smart Gate{% endblock %}
 
 {% block content %}
@@ -75,11 +76,7 @@
     </label>
 
     <label>Arah Gerbang</label>
-    <div class="dir-switch" role="group" aria-label="Arah Log">
-      <button type="button" class="dir-btn {% if log.direction == 'IN' %}active{% endif %}" data-dir-target="log-direction" data-dir="IN" aria-pressed="{{ 'true' if log.direction == 'IN' else 'false' }}">Masuk (IN)</button>
-      <button type="button" class="dir-btn {% if log.direction == 'OUT' %}active{% endif %}" data-dir-target="log-direction" data-dir="OUT" aria-pressed="{{ 'true' if log.direction == 'OUT' else 'false' }}">Keluar (OUT)</button>
-    </div>
-    <input type="hidden" id="log-direction" value="{{ log.direction }}">
+    {{ dir_switch('log-direction', log.direction, 'Arah Log', 'Masuk (IN)', 'Keluar (OUT)') }}
 
     <label>Kategori Kunjungan</label>
     <div class="cat-switch" role="group" aria-label="Kategori Kunjungan">
