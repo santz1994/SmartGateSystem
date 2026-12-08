@@ -176,7 +176,7 @@ smart-gate-system/
 3. Pilih *frame* dengan skor `sharpness × detect_conf` tertinggi.
 4. Crop ROI deteksi **sebelum** pemrosesan berat; gamma + CLAHE hanya pada kotak
    ROI/plat, tidak pernah pada seluruh frame CCTV (kunci latensi rendah).
-5. Deteksi plat (YOLOv8n, fallback klasik) → penyempitan ke pita teks →
+5. Deteksi plat (YOLOv11n / YOLOv8n ONNX, fallback klasik) → penyempitan ke pita teks →
    **kembalikan margin** (`pad_crop`) agar lengan huruf tepi tidak terpotong →
    koreksi perspektif (4 *point transform*) → *resize* tinggi tetap.
 6. Enhancement crop plat: deglare → CLAHE kanal L → median blur 3×3
@@ -224,11 +224,11 @@ Hasil akhir yang tetap melanggar struktur NRKB (bagian depan wajib kode wilayah 
 
 ### 5.5 Pemilihan Varian Model Deteksi
 
-Dua bobot custom tersedia dan dapat ditukar saat runtime (model dimuat ulang
-otomatis): `yolo11n` dan `yolov8n` — dipetakan di
-`app/detect_yolo.py::VARIANTS` (dan `app/config.py::YOLO_MODEL_CANDIDATES`) ke
-`runs/detect/smartgate-colab-v6-yolo11n/weights/best.pt` dan
-`runs/detect/smartgate-colab-v6-yolov8n/weights/best.pt`.
+Dua bobot custom **v7 (70 epoch)** tersedia dan dapat ditukar saat runtime (model dimuat ulang
+otomatis): **`yolo11n` (default produksi, prioritas `best.onnx` 10,17 MB)** dan `yolov8n` — dipetakan di
+`app/detect_yolo.py::ONNX_VARIANTS` / `VARIANTS` (dan `app/config.py::YOLO_ONNX_CANDIDATES` / `YOLO_MODEL_CANDIDATES`) ke
+`runs/detect/smartgate-colab-v7-yolo11n/weights/best.onnx` (`best.pt`) dan
+`runs/detect/smartgate-colab-v7-yolov8n/weights/best.onnx` (`best.pt`).
 
 - Pilih lewat halaman **/training** ("Pilih Model Deteksi Aktif") atau
   `POST /api/settings {"yolo_variant": "yolo11n"}`.
@@ -475,7 +475,7 @@ Log terstruktur JSON dengan `session_id` sebagai korelasi utama; dikumpulkan ole
 ### Status Hardening Implementasi Prototipe (`Tugas Citra Digital/prototype/`, 8 Des 2026)
 - **DevOps & Container (`Dockerfile`)**: Mendukung `ARG INSTALL_OCR=1` untuk menginstal `requirements-ocr.txt` secara default di image produksi (tidak jatuh ke fallback template OCR) serta `--build-arg INSTALL_OCR=0` untuk build ringan CI.
 - **Konkurensi & Efisiensi Runtime**: SQLite `WAL` + `busy_timeout=5000` + konsistensi waktu lokal (`localtime`), unpair atomik `OUT → IN`, cache `_motion_gate_enabled` di `CameraManager` (tanpa polling `db.settings()` di loop RTSP), penghentian bersih `mjpeg_generator()` saat kamera nonaktif/non-RTSP, dan filter `SGS_MIN_LOG_SCORE=0.60` (skor `< 60%` tidak masuk `gate_logs`).
-- **UI/UX CSP-Safe (`style-src 'self'`, `script-src 'self'`)**: Topbar dropdown admin **Sistem ▾**, RBAC ketat simulasi 4CH & `Health` khusus `admin`, feature flag `SGS_SHOW_STICKER_UI=0`, toast/modal `<dialog>` non-blocking, lightbox `.thumb`, kalibrasi ROI drag-select, serta panel lipat **Kendaraan Sedang di Dalam Area** di `/logs` — terverifikasi **268 pemeriksaan lulus** (`tests/test_pipeline.py`).
+- **UI/UX CSP-Safe (`style-src 'self'`, `script-src 'self'`) & Arsitektur Modular**: Topbar dropdown admin **Sistem ▾**, RBAC ketat simulasi 4CH & `Health` khusus `admin`, feature flag `SGS_SHOW_STICKER_UI=0`, toast/modal `<dialog>` non-blocking, lightbox `.thumb`, kalibrasi ROI drag-select, panel lipat **Kendaraan Sedang di Dalam Area** + paginasi/ringkasan/cetak `@media print` di `/logs`, serta modularisasi penuh **6 Flask Blueprints (`app/routes/`)**, **paket repository SQLite (`app/db/`)**, isolasi worker (`create_app(start_workers=...)` + `atexit`), dan **modul frontend JS (`app/static/js/`)** — terverifikasi **301 pemeriksaan lulus** (`tests/test_pipeline.py`).
 
 ---
 

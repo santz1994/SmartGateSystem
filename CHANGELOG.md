@@ -3,6 +3,23 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-08 (Fase 3–4)] — Laporan & Master Data, Modularisasi Blueprints, DB Repository, Worker Lifecycle & Frontend JS (Audit 27/27 Tuntas)
+
+### Added
+- **Paginasi & Ringkasan Dinamis `/logs` (`REP-01`, `REP-02`)**: Menambahkan `_build_gate_log_where()`, `db.count_gate_logs()`, `db.summarize_gate_logs()` (agregasi 1-pass: Total Pergerakan, IN, OUT, Masih di Dalam non-REJECTED, Kargo/BC, Rata-rata Dwell), serta navigasi halaman (`?page=`, `?per_page=25|50|100`) di `logs.html`.
+- **Preset Tanggal Cepat & Mode Cetak Laporan (`REP-03`)**: Tombol preset **Hari Ini**, **Kemarin**, **7 Hari Terakhir**, **Bulan Ini** (`data-date-preset`), tombol **Cetak Laporan** (`#logs-print-btn`), dan gaya `@media print` bersih (latar putih, teks hitam, menyembunyikan `.topbar`, `footer`, `.no-print`).
+- **Pencarian & Edit Master Data (`REP-05`)**: Pencarian + filter status di `/vehicles` (`db.list_vehicles(q, status)`), serta pencarian, form edit (`?edit=<id>`), `db.update_vehicle_booking()`, dan pencatatan audit `BOOKING_UPDATE` di `/bookings`.
+- **33 Pemeriksaan Regresi Baru (`tests/test_pipeline.py`)**: Menambahkan `test_phase3_reports_and_master_data()` (`REP-01`–`REP-05`) dan `test_phase4_architecture_regression()` (`ARCH-01`–`ARCH-04`) — **total 301 pemeriksaan lulus**.
+
+### Changed
+- **Penyempurnaan Export CSV (`REP-04`)**: Memetakan Arah (`Masuk (IN)`/`Keluar (OUT)`), Kategori (`VISIT_CATEGORY_LABELS`), dan Keputusan (`DECISION_LABEL`) ke label Indonesia ramah auditor; menambahkan kolom `Jalur (Lane)`, `Alasan / Sumber Keputusan`, dan `Cross-Lane Assist` (`Ya`/`Tidak`); serta menambahkan deteksi batas `5000` baris dengan catatan peringatan + header HTTP `X-Export-Truncated`.
+- **Modularisasi Flask Blueprints (`ARCH-01`)**: Memecah `app/web.py` menjadi app factory ringan (`135` baris) + paket `app/routes/` (`common.py`, `auth.py`, `dashboard.py`, `logs.py`, `cameras.py`, `vehicles.py`, `admin.py`, `__init__.py`) dengan 6 Blueprints terdaftar.
+- **Paket Schema & Repository SQLite (`ARCH-02`)**: Memecah `app/db.py` menjadi paket `app/db/` (`connection.py`, `schema.py`, `logs_repo.py`, `vehicles_repo.py`, `cameras_repo.py`, `audit_repo.py`, `__init__.py`) dengan re-export penuh 72 simbol publik (`from app import db` 100% backward-compatible).
+- **Isolasi Lifecycle Background Worker (`ARCH-03`)**: Menambahkan `create_app(start_workers: bool = False)` di `app/web.py` agar unit test/CLI tidak menyalakan thread RTSP/warmup, sementara `run.py` memanggil `create_app(start_workers=True)` dengan `atexit.register(camera_manager.manager.stop_all)`.
+- **Modularisasi Frontend JS (`ARCH-04`)**: Memecah `app/static/app.js` menjadi `app/static/js/` (`core.js` via `window.SGS`, `dashboard.js`, `camera.js`, `camera_settings.js`, `logs.js`, `log_detail.js`, `upload.js`, `training.js`, `audit_logs.js`) yang dimuat spesifik per halaman via `{% block scripts %}`.
+
+---
+
 ## [2026-12-08 (Fase 0–2 & Operasional)] — Perbaikan DevOps, Bug Kritis, UI/UX CSP-Safe & Filter Skor Log
 
 ### Added

@@ -18,7 +18,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 - **Centralized logging:** Modul `Tugas Citra Digital/prototype/app/logging_config.py` yang diinisialisasi di `Tugas Citra Digital/prototype/run.py` (baris `29`).
 - **Halaman Audit Operator (`/audit-logs` & `/api/audit-logs`):** Route di `app/web.py` (baris `379`, `913`) beserta template `app/templates/audit_logs.html` dan pemisahan label navbar `Log Kendaraan` vs `Audit Operator` (`app/templates/base.html:36, 39`).
 - **Upgrade bobot produksi YOLOv11n v7 (70 epoch) & sinkronisasi dokumentasi KP (`MDL-01`):** Sudah mendarat pada commit `b189727` (bobot `best.onnx` 10,17 MB & `best.pt` 5,23 MB sudah berada di `runs/detect/smartgate-colab-v7-yolo11n/weights/` serta `runs/detect/smartgate-colab-v7-yolov8n/weights/`).
-- **Eksekusi Fase 0 (`OPS-01`), Fase 1 (`BUG-01`–`BUG-07`), Fase 2 (`UX-01`–`UX-09`) & Tambahan Operasional:** Sudah selesai dan terverifikasi **268 pemeriksaan lulus** (`tests/test_pipeline.py`), termasuk filter skor minimum log `SGS_MIN_LOG_SCORE=0.60` (skor `< 60%` tidak masuk `gate_logs`) serta panel lipat **Kendaraan Sedang di Dalam Area** (`db.list_inside_vehicles()`) di `/logs`.
+- **Eksekusi Seluruh Fase 0–4 (`MDL-01`, `OPS-01`, `BUG-01`–`BUG-07`, `UX-01`–`UX-09`, `REP-01`–`REP-05`, `ARCH-01`–`ARCH-04`) & Tambahan Operasional:** Seluruh **27/27 tugas (100%)** selesai dan terverifikasi **301 pemeriksaan lulus** (`tests/test_pipeline.py`), termasuk filter skor minimum log `SGS_MIN_LOG_SCORE=0.60` serta panel lipat **Kendaraan Sedang di Dalam Area** (`db.list_inside_vehicles()`) di `/logs`.
 
 ---
 
@@ -29,9 +29,9 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 | **Fase 0** | Model Produksi v7 & Perbaikan DevOps | `MDL-01`, `OPS-01` | 2 (2 selesai, 0 terbuka) | ✅ Selesai | Pra-rilis / Immediate |
 | **Fase 1** | Perbaikan Bug Kritis & Logika | `BUG-01` s.d. `BUG-07` | 7 (7 selesai, 0 terbuka) | ✅ Selesai | Sprint 1 (Prioritas P0/P1) |
 | **Fase 2** | Perbaikan UI/UX, Navigasi & Operasional | `UX-01` s.d. `UX-09` | 9 (9 selesai, 0 terbuka) | ✅ Selesai | Sprint 2 (Operasional Pos) |
-| **Fase 3** | Peningkatan Laporan, Audit & Master Data | `REP-01` s.d. `REP-05` | 5 | ⚪ Belum Dimulai | Sprint 3 (HRGA & Bea Cukai) |
-| **Fase 4** | Refactoring Arsitektur & Maintainability | `ARCH-01` s.d. `ARCH-04` | 4 | ⚪ Belum Dimulai | Sprint 4 (Hardening Kode) |
-| **Total** | **Seluruh Audit Remediation** | **27 Tugas** | **27 (18 selesai, 9 terbuka)** | **66,7% Selesai** | **4 Fase Terukur** |
+| **Fase 3** | Peningkatan Laporan, Audit & Master Data | `REP-01` s.d. `REP-05` | 5 (5 selesai, 0 terbuka) | ✅ Selesai | Sprint 3 (HRGA & Bea Cukai) |
+| **Fase 4** | Refactoring Arsitektur & Maintainability | `ARCH-01` s.d. `ARCH-04` | 4 (4 selesai, 0 terbuka) | ✅ Selesai | Sprint 4 (Hardening Kode) |
+| **Total** | **Seluruh Audit Remediation** | **27 Tugas** | **27 (27 selesai, 0 terbuka)** | **100% Selesai** | **4 Fase Terukur** |
 
 ---
 
@@ -276,7 +276,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 
 ### Fase 3 — Peningkatan Halaman Laporan, Audit & Master Data (`REP-01` s.d. `REP-05`)
 
-- [ ] **`REP-01` `[P1-Tinggi]` Paginasi Halaman Log Kendaraan**
+- [x] **`REP-01` `[P1-Tinggi]` Paginasi Halaman Log Kendaraan**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/db.py` (`list_gate_logs()`, baris `828–903`, + fungsi hitung total `count_gate_logs()`)
     - `Tugas Citra Digital/prototype/app/web.py` (`logs_page()`, baris `306–322`, `_query_logs_from_filters()`)
@@ -289,7 +289,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Berpindah halaman tetap mempertahankan filter (`plate`, `decision`, `direction`, `visit_category`, `date_from`, `date_to`).
     - Unit test memverifikasi `offset`, `limit`, dan `total_count` di `db.py`.
 
-- [ ] **`REP-02` `[P1-Tinggi]` Strip Ringkasan Laporan Dinamis**
+- [x] **`REP-02` `[P1-Tinggi]` Strip Ringkasan Laporan Dinamis**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/db.py` (fungsi agregasi ringkasan berdasarkan filter aktif)
     - `Tugas Citra Digital/prototype/app/web.py` (`logs_page()`, baris `306–322`)
@@ -301,7 +301,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Strip ringkasan otomatis berubah mengikuti filter tanggal/kategori/keputusan yang diterapkan.
     - Nilai rata-rata dwell time aman saat tidak ada data berpasangan (tampil `—` atau `0` tanpa error pembagian nol).
 
-- [ ] **`REP-03` `[P2-Sedang]` Preset Tanggal & Mode Cetak Laporan**
+- [x] **`REP-03` `[P2-Sedang]` Preset Tanggal & Mode Cetak Laporan**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/templates/logs.html` (baris `58–68`)
     - `Tugas Citra Digital/prototype/app/static/app.js`
@@ -313,7 +313,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Keempat preset tanggal mengisi rentang tanggal lokal yang tepat dan menyaring tabel.
     - Pratinjau cetak (`Ctrl+P` / tombol Cetak) menampilkan header laporan, strip ringkasan, dan tabel bersih tanpa topbar/filter/tombol.
 
-- [ ] **`REP-04` `[P2-Sedang]` Penyempurnaan Export CSV**
+- [x] **`REP-04` `[P2-Sedang]` Penyempurnaan Export CSV**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/web.py` (`api_export_logs_csv()`, baris `811–878`)
   - **Deskripsi Masalah & Solusi:**
@@ -324,7 +324,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Proteksi CSV injection (`_csv_safe`) tetap diterapkan pada semua kolom baru.
     - Test regresi memverifikasi header kolom baru dan perilaku tanda batas ekspor.
 
-- [ ] **`REP-05` `[P2-Sedang]` Pencarian & Edit Master Data (Kendaraan & Jadwal/Izin)**
+- [x] **`REP-05` `[P2-Sedang]` Pencarian & Edit Master Data (Kendaraan & Jadwal/Izin)**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/db.py` (`list_vehicles()`, `list_vehicle_bookings()`, `update_vehicle_booking()`)
     - `Tugas Citra Digital/prototype/app/web.py` (`vehicles_page()` baris `449–486`, `bookings_page()` baris `404–448`, `_bookings_page()` baris `1057–1072`)
@@ -340,7 +340,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 
 ### Fase 4 — Refactoring Arsitektur & Maintainability (`ARCH-01` s.d. `ARCH-04`)
 
-- [ ] **`ARCH-01` `[P3-Arsitektur]` Modularisasi `app/web.py` dengan Flask Blueprints**
+- [x] **`ARCH-01` `[P3-Arsitektur]` Modularisasi `app/web.py` dengan Flask Blueprints**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/web.py` (saat ini `1.151` baris)
     - Paket baru `Tugas Citra Digital/prototype/app/routes/` (`auth.py`, `dashboard.py`, `logs.py`, `cameras.py`, `vehicles.py`, `admin.py`, `__init__.py`)
@@ -351,7 +351,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - `app/web.py` menjadi factory ringan (`< 200` baris) yang mendaftarkan blueprint dan error/context handler.
     - Seluruh URL route, template `url_for(...)`, dan suite `pytest` tetap 100% kompatibel tanpa regresi.
 
-- [ ] **`ARCH-02` `[P3-Arsitektur]` Pemisahan Schema & Repository di `app/db.py`**
+- [x] **`ARCH-02` `[P3-Arsitektur]` Pemisahan Schema & Repository di `app/db.py`**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/db.py` (saat ini `1.179` baris)
     - Paket baru `Tugas Citra Digital/prototype/app/db/` (`connection.py`, `schema.py`, `logs_repo.py`, `vehicles_repo.py`, `cameras_repo.py`, `audit_repo.py`, `__init__.py`)
@@ -362,7 +362,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - DDL/migrasi terpisah di `schema.py` dan query terpisah per domain (`logs`, `vehicles`, `cameras`, `audit`).
     - Semua impor `from app import db` dan seluruh suite `pytest` berjalan hijau tanpa perubahan kontrak API internal.
 
-- [ ] **`ARCH-03` `[P3-Arsitektur]` Isolasi Lifecycle Background Worker (`web.py`, `run.py`)**
+- [x] **`ARCH-03` `[P3-Arsitektur]` Isolasi Lifecycle Background Worker (`web.py`, `run.py`)**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/web.py` (`create_app()`, baris `160–180`)
     - `Tugas Citra Digital/prototype/run.py` (baris `35–46`)
@@ -374,7 +374,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - Pemanggilan `create_app()` dalam `pytest` tidak menyalakan thread RTSP atau warmup yang tidak diperlukan.
     - Menjalankan `python run.py` (dev maupun `--prod`) tetap menyalakan `camera_manager` + warmup dan memanggil `stop_all()` bersih saat aplikasi berhenti.
 
-- [ ] **`ARCH-04` `[P3-Arsitektur]` Modularisasi Frontend `app/static/app.js`**
+- [x] **`ARCH-04` `[P3-Arsitektur]` Modularisasi Frontend `app/static/app.js`**
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/app/static/app.js` (saat ini `810` baris)
     - Modul baru `Tugas Citra Digital/prototype/app/static/js/` (`core.js`, `dashboard.js`, `camera.js`, `camera_settings.js`, `logs.js`, `audit_logs.js`)
