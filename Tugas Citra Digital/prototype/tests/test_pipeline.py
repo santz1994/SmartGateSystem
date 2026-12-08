@@ -1328,6 +1328,14 @@ def test_logging_and_audit_trail() -> None:
             check("GET /snapshots/*.png mengembalikan Content-Type image/png", r_snap.status_code == 200 and r_snap.mimetype == "image/png")
             r_snap.close()
 
+            # 8. Regresi Tolak Akses (reject) tanpa wajib catatan / metadata kunjungan
+            rej_id = db.insert_gate_log(session_id="rej1", decision="NO_MATCH", plate_text="B9999REJ", fused_score=0.5, direction="IN")
+            ok_rej, _ = service.guard_action(rej_id, "reject", "satpam1", "", metadata=None)
+            check("Tolak Akses (reject) berhasil 1-klik tanpa wajib catatan/data", ok_rej)
+            byp_id = db.insert_gate_log(session_id="byp1", decision="NO_MATCH", plate_text="B9999BYP", fused_score=0.5, direction="IN")
+            ok_byp_empty, _ = service.guard_action(byp_id, "bypass", "satpam1", "", metadata=None)
+            check("Bypass (MANUAL_OVERRIDE) tetap menolak catatan kosong", not ok_byp_empty)
+
             # Tutup handler sebelum temp dir dihapus di Windows
             for h in list(logger.handlers):
                 logger.removeHandler(h)

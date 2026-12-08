@@ -992,6 +992,12 @@ def guard_action(
     """Bypass (MANUAL_OVERRIDE), tolak (REJECTED), atau lengkapi metadata kunjungan oleh satpam."""
     if action not in ("bypass", "reject", "update"):
         return False, "Aksi tidak dikenal"
+    if action == "reject":
+        final_note = note.strip() or "Akses ditolak oleh satpam"
+        ok = db.resolve_override(log_id, fusion.REJECTED, username, final_note, metadata=None)
+        if not ok:
+            return False, "Log tidak ditemukan atau sudah final"
+        return True, DECISION_LABEL[fusion.REJECTED]
     clean_meta, err = validate_log_metadata(metadata)
     if err:
         return False, err
@@ -1001,12 +1007,11 @@ def guard_action(
         ok = db.update_gate_log_metadata(log_id, clean_meta)
         return (True, "Metadata log berhasil disimpan") if ok else (False, "Log tidak ditemukan")
     if not note.strip():
-        return False, "Catatan wajib diisi untuk audit"
-    decision = fusion.MANUAL_OVERRIDE if action == "bypass" else fusion.REJECTED
-    ok = db.resolve_override(log_id, decision, username, note.strip(), metadata=clean_meta)
+        return False, "Catatan wajib diisi untuk Bypass (buka pintu manual)"
+    ok = db.resolve_override(log_id, fusion.MANUAL_OVERRIDE, username, note.strip(), metadata=clean_meta)
     if not ok:
         return False, "Log tidak ditemukan atau sudah final"
-    return True, DECISION_LABEL[decision]
+    return True, DECISION_LABEL[fusion.MANUAL_OVERRIDE]
 
 
 def pending_logs(limit: int = 20) -> list[dict[str, Any]]:

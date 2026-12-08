@@ -66,7 +66,7 @@
   <div class="card">
     <h2>{{ 'Tindakan Satpam &amp; Pencatatan Log' if pending else 'Lengkapi Metadata Kunjungan' }}</h2>
     {% if pending %}
-      <p class="muted small">Bypass dan penolakan wajib disertai catatan — tercatat permanen di log audit.</p>
+      <p class="muted small">Bypass wajib disertai catatan (tercatat permanen di log audit). Tolak Akses dapat langsung diklik tanpa wajib mengisi data kunjungan.</p>
     {% else %}
       <p class="muted small">Keputusan sudah final (<code>{{ log.decision }}</code>). Anda tetap dapat melengkapi data pengemudi, tamu, atau dokumen Bea Cukai.</p>
     {% endif %}
@@ -144,7 +144,7 @@
     </div>
 
     {% if pending %}
-    <label>Catatan Audit (wajib untuk Bypass / Tolak)
+    <label>Catatan Audit (wajib untuk Bypass, opsional untuk Tolak Akses)
       <textarea id="guard-note" rows="3" placeholder="mis. Sudah dicek KTP, STNK, dan dokumen BC 4.0 sesuai."></textarea>
     </label>
     <div class="actions">

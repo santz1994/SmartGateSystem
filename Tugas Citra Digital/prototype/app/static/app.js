@@ -220,15 +220,14 @@ document.querySelectorAll('button[data-action]').forEach((button) => {
   button.addEventListener('click', async () => {
     const action = button.dataset.action;
     const note = ($('#guard-note')?.value || '').trim();
-    if (action !== 'update' && !note) {
-      $('#guard-msg').textContent = 'Catatan wajib diisi untuk audit.';
+    if (action === 'bypass' && !note) {
+      $('#guard-msg').textContent = 'Catatan wajib diisi untuk Bypass (buka pintu manual).';
       return;
     }
-    const { ok, data } = await postJSON(`/api/logs/${button.dataset.log}/action`, {
-      action,
-      note,
-      ...collectVisitPayload(),
-    });
+    const body = action === 'reject'
+      ? { action, note }
+      : { action, note, ...collectVisitPayload() };
+    const { ok, data } = await postJSON(`/api/logs/${button.dataset.log}/action`, body);
     $('#guard-msg').textContent = data.message || data.error || '';
     if (ok) setTimeout(() => window.location.reload(), 650);
   });
