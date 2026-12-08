@@ -312,3 +312,25 @@ input[type=date], input[type=datetime-local], input[type=number] {
 .badge.cam-OFFLINE { background: rgba(231, 76, 60, .18); color: var(--bad); }
 .badge.cam-DISABLED { background: rgba(139, 152, 168, .18); color: var(--muted); }
 .badge.ASSIST { background: rgba(155, 89, 182, .24); color: #d2a8ff; }
+
+/* --- Operator Audit Logs (/audit-logs) --- */
+.audit-details summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+  user-select: none;
+}
+.audit-json {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 360px;
+  max-height: 220px;
+  overflow: auto;
+}

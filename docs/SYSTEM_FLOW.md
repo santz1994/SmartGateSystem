@@ -258,7 +258,7 @@ Pada prototype Flask saat ini (`Tugas Citra Digital/prototype/`):
 
 ---
 
-## 7. Alur Log Kendaraan Terpadu & Kepatuhan (Satpam, HRGA, Bea Cukai)
+## 12. Alur Log Kendaraan Terpadu & Kepatuhan (Satpam, HRGA, Bea Cukai)
 
 ```mermaid
 flowchart TD

@@ -467,11 +467,11 @@ curl -X POST http://gate-backend.local:8000/api/v1/gate/3f8c1e42/override \
 
 ---
 
-## 9. Endpoint Prototipe Flask Terkini — Log Terpadu, RBAC & Ekspor CSV (`app/web.py`)
+## 13. Endpoint Prototipe Flask Terkini — Log Terpadu, RBAC & Ekspor CSV (`app/web.py`)
 
 Autentikasi prototipe menggunakan sesi Flask + PBKDF2-HMAC-SHA256 + CSRF token (`X-CSRF-Token` / hidden field `csrf`) dengan 4 peran RBAC: `admin`, `satpam`, `hrga`, dan `beacukai`.
 
-### 9.1 `GET /api/logs` *(role: semua peran terautentikasi)*
+### 13.1 `GET /api/logs` *(role: semua peran terautentikasi)*
 Query parameter filter yang didukung:
 - `q`: pencarian parsial pada plat nomor, nama pengemudi/tamu, perusahaan/vendor, tujuan/PIC, nomor dokumen BC, dan nomor segel.
 - `direction`: `IN` atau `OUT`.
@@ -481,10 +481,10 @@ Query parameter filter yang didukung:
 - `date_from` & `date_to`: rentang tanggal `YYYY-MM-DD`.
 - `limit`: batas baris (default `100`, maksimum `500`).
 
-### 9.2 `GET /api/logs/export.csv` *(role: semua peran terautentikasi)*
+### 13.2 `GET /api/logs/export.csv` *(role: semua peran terautentikasi)*
 Menghasilkan berkas CSV UTF-8 dengan BOM (`\ufeff`, siap dibuka langsung di Microsoft Excel) sesuai seluruh filter query di atas, dilengkapi sanitasi *CSV formula injection* (`_csv_safe`).
 
-### 9.3 `POST /api/logs/<log_id>/action` *(role: `admin`, `satpam` — `hrga` & `beacukai` ditolak HTTP 403)*
+### 13.3 `POST /api/logs/<log_id>/action` *(role: `admin`, `satpam` — `hrga` & `beacukai` ditolak HTTP 403)*
 Payload JSON terstruktur untuk `bypass` (`MANUAL_OVERRIDE`), `reject` (`REJECTED`), atau `update` (lengkapi metadata pada log final):
 ```json
 {
@@ -501,10 +501,10 @@ Payload JSON terstruktur untuk `bypass` (`MANUAL_OVERRIDE`), `reject` (`REJECTED
 }
 ```
 
-### 9.4 `GET /bookings`, `POST /bookings/save`, `POST /bookings/<id>/status` *(role: `admin`, `hrga`)*
+### 13.4 `GET /bookings`, `POST /bookings/save`, `POST /bookings/<id>/status` *(role: `admin`, `hrga`)*
 Manajemen jadwal/izin kendaraan operasional, tamu, dan kargo pada tabel `vehicle_bookings`. Akses dari `satpam` dan `beacukai` ditolak dengan `HTTP 403`.
 
-### 9.5 Endpoint Multi-Kamera 4 Channel & Pengaturan Kamera UI (Terimplementasi di `app/web.py`)
+### 13.5 Endpoint Multi-Kamera 4 Channel, Pengaturan Kamera & Audit Logs UI (Terimplementasi di `app/web.py`)
 Sesuai [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md), prototipe Flask kini menyediakan endpoint 4 kamera (`cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate`) berikut:
 - `GET /cameras/settings` *(role: `admin` — role lain ditolak HTTP 403)* — halaman UI pengaturan 1–4 slot kamera, kalibrasi ROI visual, *Test Stream*, dan pengaturan global 4CH.
 - `GET /api/cameras` *(role: terautentikasi)* — mengembalikan status 4 perangkat kamera dari `gate_devices` (`code`, `lane_id`, `direction`, `cctv_role`, `source_type`, `live_status`, `fps`, `roi`, dengan password RTSP tersamar `********`) beserta pengaturan global 4CH.
@@ -514,4 +514,5 @@ Sesuai [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md), prototipe Fla
 - `GET /api/cameras/<code_or_id>/stream` & `GET /api/cameras/<code_or_id>/snapshot` *(role: `admin`, `satpam`)* — *live preview* MJPEG ringan / snapshot terbaru dari ring buffer kamera server.
 - Perluasan `POST /api/evaluate` — menerima parameter opsional `camera_code` / `device_id`, `cctv_role` (`approach`, `gate`, `assist`), dan `persist_only_if_plate=1` (khusus mode auto-save di `/camera`: hanya menulis log & snapshot jika plat NRKB valid terbaca) selain `direction` (`IN`/`OUT`).
 - Perluasan `POST /api/simulate` — mendukung mode simulasi `4ch`, `2ch`, dan `assist` (*Controlled Cross-Lane Assist*).
+- `GET /audit-logs` *(role: `admin` — role lain ditolak HTTP 403)* — halaman UI penampil jejak audit operator dengan filter `action`, `actor`, `limit`, tombol Refresh, dan penampil `details_json` terformat.
 - `GET /api/audit-logs` *(role: `admin` — role lain ditolak HTTP 403)* — mengembalikan jejak audit operator dari tabel `audit_logs` dengan filter opsional `action`, `actor`, dan `limit` (default `100`, maks `500`).

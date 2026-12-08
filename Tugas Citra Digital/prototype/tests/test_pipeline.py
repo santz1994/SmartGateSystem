@@ -1248,22 +1248,56 @@ def test_logging_and_audit_trail() -> None:
                 out_row is not None and out_row["paired_log_id"] is None and in_row is not None and in_row["paired_log_id"] is None,
             )
 
-            # 4. Operator audit_logs & RBAC GET /api/audit-logs
+            # 4. Operator audit_logs & RBAC GET /audit-logs + GET /api/audit-logs
             app = web.create_app()
             client = app.test_client()
             client.post("/login", data={"username": "admin", "password": "wrong_password"})
-            client.post("/login", data={"username": "satpam1", "password": config.SATPAM_PASSWORD})
-            check("satpam ditolak 403 di GET /api/audit-logs", client.get("/api/audit-logs").status_code == 403)
-            client.get("/")
-            with client.session_transaction() as sess:
-                csrf_s = str(sess.get("csrf", ""))
-            client.post("/logout", data={"csrf": csrf_s})
+
+            for role_user, role_pw in (
+                ("satpam1", config.SATPAM_PASSWORD),
+                ("hrga1", config.HRGA_PASSWORD),
+                ("beacukai1", config.BEACUKAI_PASSWORD),
+            ):
+                client.post("/login", data={"username": role_user, "password": role_pw})
+                check(f"{role_user} ditolak 403 di GET /audit-logs", client.get("/audit-logs").status_code == 403)
+                check(f"{role_user} ditolak 403 di GET /api/audit-logs", client.get("/api/audit-logs").status_code == 403)
+                client.get("/")
+                with client.session_transaction() as sess:
+                    csrf_u = str(sess.get("csrf", ""))
+                client.post("/logout", data={"csrf": csrf_u})
 
             client.post("/login", data={"username": "admin", "password": config.ADMIN_PASSWORD})
+            r_ui = client.get("/audit-logs")
+            check(
+                "admin dapat membuka GET /audit-logs (200, CSP-safe)",
+                r_ui.status_code == 200 and 'style="' not in r_ui.get_data(as_text=True),
+            )
             r_audit = client.get("/api/audit-logs")
             check("admin dapat membaca GET /api/audit-logs (200)", r_audit.status_code == 200)
             actions = {item["action"] for item in r_audit.get_json()["audit_logs"]}
             check("audit_logs merekam LOGIN_FAILED & LOGIN_SUCCESS", {"LOGIN_FAILED", "LOGIN_SUCCESS"}.issubset(actions))
+
+            # 5. Deteksi Git LFS pointer stub di tools/fetch_weights.py
+            from tools import fetch_weights
+
+            stub_dir = tmp_path / "stub_art"
+            stub_dir.mkdir()
+            stub_pt = stub_dir / "best.pt"
+            stub_pt.write_text(
+                "version https://git-lfs.github.com/spec/v1\n"
+                "oid sha256:0000000000000000000000000000000000000000000000000000000000000000\n"
+                "size 6480000\n",
+                encoding="utf-8",
+            )
+            real_pt = tmp_path / "real_best.pt"
+            real_pt.write_bytes(b"PK\x03\x04" + b"\x00" * 2048)
+            check("fetch_weights mendeteksi stub Git LFS (133 B)", fetch_weights.is_lfs_pointer(stub_pt))
+            check("fetch_weights menolak stub sebagai bobot valid", not fetch_weights.is_valid_weight_file(stub_pt))
+            check("fetch_weights menerima bobot biner >= 1 KB", fetch_weights.is_valid_weight_file(real_pt))
+            check(
+                "fetch_weights._try_source menolak folder berisi stub LFS",
+                not fetch_weights._try_source("yolov8n", stub_dir, tmp_path / "out_best.pt"),
+            )
 
             # Tutup handler sebelum temp dir dihapus di Windows
             for h in list(logger.handlers):

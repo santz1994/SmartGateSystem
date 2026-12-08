@@ -30,10 +30,13 @@ pip install -r requirements-yolo.txt
 # 3. Salin/unduh bobot YOLO ke runs/detect/smartgate-colab-v6-*/weights/best.pt
 python tools\fetch_weights.py
 
-# 4. Jalankan server (development atau produksi via Waitress)
+# 4. Jalankan server (development, produksi via Waitress, atau Docker)
 python run.py
-# atau mode produksi:
+# mode produksi lokal:
 python run.py --prod --host 127.0.0.1 --port 5000
+# atau via Docker Compose (salin .env.example -> .env terlebih dahulu):
+copy .env.example .env
+docker compose up -d --build
 ```
 
 Buka `http://localhost:5000` dan login terlebih dahulu (seluruh halaman dan endpoint `/api/*` dilindungi autentikasi sesi + RBAC + CSRF):
@@ -50,7 +53,7 @@ Buka `http://localhost:5000` dan login terlebih dahulu (seluruh halaman dan endp
 - **Penjadwalan Kendaraan (`vehicle_bookings`)**: Jadwal aktif dari HRGA otomatis mengisi metadata kategori, tujuan/PIC, dan nomor dokumen BC ke `gate_logs` saat kendaraan dipindai di gerbang.
 - **Ekspor Laporan Excel-Ready**: Endpoint `GET /api/logs/export.csv` menghasilkan berkas CSV UTF-8 dengan BOM sesuai filter aktif (`q`, `direction`, `visit_category`, `status=UNCLOSED_IN`, `bc_doc_type`, `date_from`, `date_to`). Lihat rincian perubahan di [`CHANGELOG.md`](CHANGELOG.md).
 - **Multi-Kamera 4 Channel (4CH) & Pengaturan Kamera UI (`/camera` & `/cameras/settings`)**: Mendukung 1–4 slot kamera fleksibel (**2 kamera `IN`**: `cam_in_approach` + `cam_in_gate`, **2 kamera `OUT`**: `cam_out_approach` + `cam_out_gate`) dalam mode hybrid **IP Camera RTSP + USB Webcam WebRTC**, kalibrasi ROI visual per kamera, *Test Stream*, *hot-reload* worker, *motion gate*, *Latest-Frame-Only Priority Queue* (`GATE > APPROACH > ASSIST`), *cross-direction cooldown*, opsi *Auto-simpan log bila plat valid terbaca* (`persist_only_if_plate=1`), dan *Controlled Cross-Lane Assist* pasif. Detail arsitektur di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
-- **Logging Terpusat, Sanitasi Kredensial & Jejak Audit Operator (`app/logging_config.py` & `audit_logs`)**: Rotasi log otomatis (`data/logs/smartgate.log` & `error.log`, 10 MB × 5 backup) dengan `SensitiveDataFilter` yang menyamarkan password RTSP & token `SGS1.*`, SQLite `WAL` + `busy_timeout=5000` per koneksi, *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`), serta tabel `audit_logs` & endpoint `GET /api/audit-logs` *(role: `admin`)* untuk melacak login, override, serta perubahan kendaraan/booking/kamera/pengaturan.
+- **Logging Terpusat, Sanitasi Kredensial & Jejak Audit Operator (`app/logging_config.py`, `audit_logs`, `/audit-logs`)**: Rotasi log otomatis (`data/logs/smartgate.log` & `error.log`, 10 MB × 5 backup) dengan `SensitiveDataFilter` yang menyamarkan password RTSP & token `SGS1.*`, SQLite `WAL` + `busy_timeout=5000` per koneksi, *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`), serta halaman UI **`/audit-logs`** & endpoint `GET /api/audit-logs` *(khusus `admin`)* untuk memfilter dan meninjau jejak login, override, serta perubahan kendaraan/booking/kamera/pengaturan.
 
 ---
 
@@ -193,7 +196,7 @@ Detail lengkap hasil pengecekan menyeluruh terhadap efisiensi CPU/RAM, akurasi p
 
 ## Pengujian & Evaluasi
 
-Jalankan suite pemeriksaan mandiri (**211 pemeriksaan** regresi utama, 4CH, logging & audit trail di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
+Jalankan suite pemeriksaan mandiri (**221 pemeriksaan** regresi utama, 4CH, logging, audit UI & LFS guard di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
 
 ```powershell
 cd "Tugas Citra Digital/prototype"

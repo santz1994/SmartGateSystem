@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Audit Logs Operator — Smart Gate{% endblock %}
+
+{% block content %}
+<section class="card" id="audit-logs-page">
+  <div class="card-head">
+    <h2>Jejak Audit Operator &amp; Keamanan (<span id="audit-count">0</span>)</h2>
+    <div class="actions">
+      <button type="button" id="audit-refresh">Refresh</button>
+    </div>
+  </div>
+  <p class="muted small">
+    Menampilkan aktivitas sensitif operator &amp; admin dari tabel <code>audit_logs</code>
+    (autentikasi, bypass/tolak gerbang, perubahan kendaraan/booking, konfigurasi kamera 4CH, dan pengaturan sistem).
+  </p>
+
+  <form id="audit-filter-form" class="filter-bar">
+    <label>Aksi (Action)
+      <select id="audit-action">
+        <option value="">Semua Aksi</option>
+        <option value="LOGIN_SUCCESS">LOGIN_SUCCESS</option>
+        <option value="LOGIN_FAILED">LOGIN_FAILED</option>
+        <option value="LOGIN_RATE_LIMITED">LOGIN_RATE_LIMITED</option>
+        <option value="LOGOUT">LOGOUT</option>
+        <option value="MANUAL_OVERRIDE">MANUAL_OVERRIDE</option>
+        <option value="REJECTED">REJECTED</option>
+        <option value="LOG_METADATA_UPDATE">LOG_METADATA_UPDATE</option>
+        <option value="VEHICLE_CREATE">VEHICLE_CREATE</option>
+        <option value="VEHICLE_UPDATE">VEHICLE_UPDATE</option>
+        <option value="VEHICLE_DELETE">VEHICLE_DELETE</option>
+        <option value="BOOKING_CREATE">BOOKING_CREATE</option>
+        <option value="BOOKING_STATUS">BOOKING_STATUS</option>
+        <option value="CAMERA_CONFIG_UPDATE">CAMERA_CONFIG_UPDATE</option>
+        <option value="CAMERA_GLOBAL_UPDATE">CAMERA_GLOBAL_UPDATE</option>
+        <option value="SETTINGS_UPDATE">SETTINGS_UPDATE</option>
+      </select>
+    </label>
+    <label>Actor (Username)
+      <input type="text" id="audit-actor" placeholder="mis. admin, satpam1">
+    </label>
+    <label>Batas Baris (Limit)
+      <select id="audit-limit">
+        <option value="50">50</option>
+        <option value="100" selected>100</option>
+        <option value="250">250</option>
+        <option value="500">500</option>
+      </select>
+    </label>
+    <div class="filter-actions">
+      <button type="submit">Terapkan Filter</button>
+      <button type="button" id="audit-reset">Reset</button>
+    </div>
+  </form>
+
+  <p id="audit-status" class="muted small">Memuat jejak audit…</p>
+
+  <div class="table-scroll">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Waktu</th>
+          <th>Actor</th>
+          <th>Role</th>
+          <th>Action</th>
+          <th>Target</th>
+          <th>IP Address</th>
+          <th>Detail JSON</th>
+        </tr>
+      </thead>
+      <tbody id="audit-table-body">
+        <tr><td colspan="7" class="muted">Memuat data…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

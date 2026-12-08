@@ -34,18 +34,24 @@ Varian model aktif (`yolo11n` atau `yolov8n`) dapat diganti langsung saat runtim
 
 ---
 
-## 2. Menjalankan Aplikasi & Pengujian
+## 2. Menjalankan Aplikasi, Docker & Pengujian
 
 ```powershell
-# Jalankan server prototipe
-python run.py
+# 1. Salin template env & ubah password sebelum deployment jaringan
+copy .env.example .env
 
-# Jalankan suite regresi otomatis (211 pemeriksaan)
+# 2. Jalankan server prototipe (lokal / produksi Waitress / Docker Compose)
+python run.py
+python run.py --prod --host 0.0.0.0 --port 5000
+docker compose up -d --build
+
+# 3. Jalankan suite regresi otomatis (221 pemeriksaan)
 python tests\test_pipeline.py
 ```
 
 Fitur operasional utama pada prototipe saat ini:
 - **Multi-Kamera 4CH (`/camera` & `/cameras/settings`)**: 2 kamera `IN` + 2 kamera `OUT` (Hybrid RTSP + Webcam WebRTC), kalibrasi ROI visual, *Test Stream*, *hot-reload*, dan opsi *Auto-simpan log bila plat valid terbaca*.
-- **Logging & Audit Trail (`app/logging_config.py`, `audit_logs`, `GET /api/audit-logs`)**: Rotasi log (`data/logs/smartgate.log` & `error.log`) dengan filter sanitasi kredensial RTSP/token, SQLite `WAL` + `busy_timeout=5000`, *thread-safe cooldown*, serta *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`).
+- **Logging & Audit Trail (`app/logging_config.py`, `audit_logs`, `/audit-logs`, `GET /api/audit-logs`)**: Rotasi log (`data/logs/smartgate.log` & `error.log`) dengan filter sanitasi kredensial RTSP/token, halaman UI `/audit-logs` khusus `admin` dengan penampil `details_json`, SQLite `WAL` + `busy_timeout=5000`, *thread-safe cooldown*, serta *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`).
+- **Deployment Packaging & Guard Bobot LFS**: Dilengkapi `.env.example`, `Dockerfile`, `docker-compose.yml` (volume persisten `data/` & `runs/`), serta deteksi otomatis stub Git LFS (< 1 KB) di `tools/fetch_weights.py`.
 
 Lihat panduan training lengkap di [`../../docs/TRAINING_GUIDE.md`](../../docs/TRAINING_GUIDE.md), rencana 4CH di [`../../docs/RENCANA_MULTI_KAMERA_4CH.md`](../../docs/RENCANA_MULTI_KAMERA_4CH.md), dan laporan tugas di [`../../docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md`](../../docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md).

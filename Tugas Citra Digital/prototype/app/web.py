@@ -376,6 +376,12 @@ def create_app() -> Flask:
             backend=ocr.active_backend(),
         )
 
+    @app.get("/audit-logs")
+    @auth.login_required
+    @auth.admin_required
+    def audit_logs_page() -> str:
+        return render_template("audit_logs.html", backend=ocr.active_backend())
+
     @app.get("/training")
     @auth.login_required
     @auth.admin_required

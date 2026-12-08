@@ -6,12 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [2026-12-08] — Audit & Hardening Sistem Logging, Audit Operator & Concurrency SQLite
 
 ### Added
+- **Halaman UI Audit Logs Operator (`/audit-logs`, Khusus `admin`)**: Template `app/templates/audit_logs.html` (CSP-safe), navigasi khusus `admin` di `base.html`, filter `action`/`actor`/`limit`, tombol Refresh, empty/error state, serta penampil `details_json` terformat di `app/static/app.js` terhubung ke `GET /api/audit-logs` (`satpam`, `hrga`, `beacukai` ditolak HTTP 403).
+- **Packaging Deployment Prototipe**: Penambahan `.env.example`, `Dockerfile`, dan `docker-compose.yml` di `Tugas Citra Digital/prototype/` untuk menjalankan Flask + Waitress (`python run.py --prod`) dengan volume persisten `data/` dan `runs/`.
+- **Deteksi Stub Git LFS (`tools/fetch_weights.py`)**: Penambahan `is_lfs_pointer()` & `is_valid_weight_file()` (`MIN_WEIGHT_BYTES = 1024`) untuk mendeteksi dan menolak stub Git LFS (~132–133 byte) serta menyalin `best.onnx` valid bersama `best.pt`.
 - **Logging Aplikasi Terpusat (`app/logging_config.py`)**: Konfigurasi `RotatingFileHandler` untuk `data/logs/smartgate.log` (INFO+, 10 MB × 5) dan `data/logs/error.log` (ERROR+, 10 MB × 5) dengan `SensitiveDataFilter` otomatis yang menyamarkan kredensial RTSP (`rtsp://user:********@host`), token stiker `SGS1.*`, dan `password=...`.
 - **Tabel Jejak Audit Operator (`audit_logs`) & API `GET /api/audit-logs`** *(role: `admin`)*: Mencatat seluruh aksi operator/admin secara terpisah dari `gate_logs`, meliputi `LOGIN_SUCCESS`, `LOGIN_FAILED`, `LOGIN_RATE_LIMITED`, `LOGOUT`, `MANUAL_OVERRIDE`, `REJECTED`, `LOG_METADATA_UPDATE`, `VEHICLE_CREATE/UPDATE/DELETE`, `BOOKING_CREATE/STATUS`, `CAMERA_CONFIG_UPDATE`, `CAMERA_GLOBAL_UPDATE`, dan `SETTINGS_UPDATE`.
 - **Opsi Auto-Simpan Log Plat Valid (`persist_only_if_plate=1`)**: Mode *Auto Scan* di `/camera` kini menyediakan centang *Auto-simpan log bila plat valid terbaca* (frame kosong tidak menulis log, plat NRKB valid otomatis tersimpan dengan proteksi cooldown).
-- **14 Pemeriksaan Otomatis Baru (`tests/test_pipeline.py`)**: Mencakup sanitasi log, `RotatingFileHandler`, `PRAGMA journal_mode=wal` & `busy_timeout`, *stale pairing guard*, `audit_logs` RBAC, `persist_only_if_plate`, dan penyembunyian kamera nonaktif di `/camera` (**total 211 pemeriksaan lulus**).
+- **24 Pemeriksaan Otomatis Baru (`tests/test_pipeline.py`)**: Mencakup sanitasi log, `RotatingFileHandler`, `PRAGMA journal_mode=wal` & `busy_timeout`, *stale pairing guard*, `audit_logs` & `/audit-logs` RBAC lintas 4 peran, deteksi stub Git LFS di `tools/fetch_weights.py`, `persist_only_if_plate`, dan penyembunyian kamera nonaktif di `/camera` (**total 221 pemeriksaan lulus**).
 
 ### Fixed
+- **Penomoran Heading Duplikat di Dokumentasi**: Merapikan bagian duplikat pada `docs/DATABASE.md` (`## 9.` + urutan `9.4`/`9.5`), `docs/SYSTEM_FLOW.md` (`## 12.`), dan `docs/API.md` (`## 13.`).
 - **Thread-Safety Deduplikasi (`app/service.py`)**: Menambahkan `_RECENT_LOG_LOCK` (`threading.Lock`) pada `_recent_log_plates` untuk mencegah *race condition* pada penulisan log multi-kamera konkuren.
 - **SQLite Concurrency (`app/db.py`)**: Menegakkan `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`, dan `PRAGMA synchronous = NORMAL` pada setiap koneksi di `db.connect()`.
 - **Stale Unclosed-IN Pairing Guard (`app/db.py`)**: Mencegah `_pair_exit_in_tx()` memasangkan log `OUT` ke log `IN` terbuka yang sudah kadaluwarsa melebihi `SGS_MAX_PAIR_DWELL_HOURS` (default `168` jam / 7 hari).

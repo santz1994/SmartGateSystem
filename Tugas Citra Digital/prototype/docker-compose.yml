@@ -1,0 +1,20 @@
+services:
+  smartgate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smartgate-prototype
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SGS_HOST: "0.0.0.0"
+      SGS_PORT: "5000"
+      SGS_USE_ONNX: "1"
+      SGS_ENABLE_SECONDARY_OCR: "0"
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data:/app/data
+      - ./runs:/app/runs
+    restart: unless-stopped

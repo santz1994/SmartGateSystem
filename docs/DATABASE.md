@@ -341,11 +341,11 @@ DELETE FROM gate_logs        WHERE created_at  < now() - INTERVAL '365 days';
 
 ---
 
-## 7. Implementasi Prototipe SQLite Terkini — Log Terpadu & Kepatuhan (`app/db.py`)
+## 9. Implementasi Prototipe SQLite Terkini — Log Terpadu & Kepatuhan (`app/db.py`)
 
 Untuk mendukung operasional Satpam, HRGA, dan pengawasan Bea Cukai pada prototipe (`Tugas Citra Digital/prototype/app/db.py`), tabel `gate_logs` dan `users` diperluas dengan migrasi otomatis idempoten (`_migrate()`) tanpa memutus database SQLite lama:
 
-### 7.1 Kolom Baru pada `gate_logs`
+### 9.1 Kolom Baru pada `gate_logs`
 | Kolom | Tipe & Constraint | Keterangan |
 | :--- | :--- | :--- |
 | `direction` | `TEXT NOT NULL DEFAULT 'IN'` (`'IN'`, `'OUT'`) | Arah pergerakan kendaraan di gerbang. |
@@ -363,7 +363,7 @@ Untuk mendukung operasional Satpam, HRGA, dan pengawasan Bea Cukai pada prototip
 - `idx_gate_logs_dir_cat_created ON gate_logs(direction, visit_category, created_at DESC)` — mempercepat filter HRGA & Bea Cukai.
 - `idx_gate_logs_bc_doc ON gate_logs(bc_doc_number)` — mempercepat pencarian berdasarkan nomor dokumen pabean.
 
-### 7.2 Tabel `vehicle_bookings` (Jadwal & Izin HRGA)
+### 9.2 Tabel `vehicle_bookings` (Jadwal & Izin HRGA)
 ```sql
 CREATE TABLE IF NOT EXISTS vehicle_bookings (
     id                     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -384,15 +384,15 @@ CREATE TABLE IF NOT EXISTS vehicle_bookings (
 CREATE INDEX IF NOT EXISTS idx_vehicle_bookings_plate_status ON vehicle_bookings(plate_number, status);
 ```
 
-### 7.3 Mekanisme Pairing `IN` ↔ `OUT` & Stale Pairing Guard
+### 9.3 Mekanisme Pairing `IN` ↔ `OUT` & Stale Pairing Guard
 Ketika log baru disimpan dengan `direction='OUT'` (atau log diperbarui menjadi `direction='OUT'`), fungsi `_pair_exit_in_tx()` mencari log `direction='IN'` terbaru dengan `paired_log_id IS NULL` dan nomor plat (tanpa spasi, *case-insensitive*) yang cocok, menghubungkan kedua baris secara timbal balik (`paired_log_id`), serta menghitung `dwell_minutes = max(0, round((t_out - t_in) / 60))`. Untuk mencegah salah pasang akibat kendaraan yang pernah terlewat saat keluar, pairing dibatasi maksimal `SGS_MAX_PAIR_DWELL_HOURS` (default `168` jam / 7 hari).
 
-### 7.5 Tabel Jejak Audit Operator (`audit_logs`) & Concurrency SQLite
-- Setiap koneksi SQLite di `app/db.py:connect()` menegakkan `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`, `PRAGMA synchronous = NORMAL`, dan `PRAGMA foreign_keys = ON` agar penulisan log paralel dari 4 kamera bebas error `database is locked`.
-- Tabel **`audit_logs`** (`id, actor, role, action, target_type, target_id, details_json, ip_address, created_at`) mencatat aksi administratif & keamanan secara terpisah dari `gate_logs` (login sukses/gagal/rate-limited, logout, override/tolak/update metadata log, CRUD kendaraan & booking, perubahan konfigurasi kamera 4CH dengan URL RTSP tersamar, dan perubahan `system_settings`).
-
-### 7.4 Ekstensi Skema Multi-Kamera 4 Channel (Terimplementasi di `app/db.py`)
+### 9.4 Ekstensi Skema Multi-Kamera 4 Channel (Terimplementasi di `app/db.py`)
 Untuk mendukung 4 kamera simultan (`2 IN + 2 OUT`) dalam mode hybrid RTSP + USB Webcam serta *Controlled Cross-Lane Assist* (detail lengkap di [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)), skema SQLite prototipe (`app/db.py`) telah diperluas secara idempoten melalui `_migrate()` dengan:
 - **`gate_devices`**: penambahan kolom `code` (`UNIQUE`), `lane_id` (`LANE_IN` / `LANE_OUT`), `source_type` (`rtsp` / `webcam` / `manual`), `sub_rtsp_url`, `webcam_device_id`, `roi_json`, `priority` (`1`=gate, `2`=approach), `assist_source_code`, `status`, dan `last_seen_at`, serta seed default 4 kamera (`cam_in_approach`, `cam_in_gate`, `cam_out_approach`, `cam_out_gate`).
 - **`detection_events`**: penambahan kolom `device_id` (FK ke `gate_devices`), `camera_code`, `direction`, dan `is_assist` (`0`/`1`).
 - **`gate_logs`**: penambahan kolom `primary_device_id` (FK ke `gate_devices`), `lane_id`, dan `assist_used` (`0`/`1`).
+
+### 9.5 Tabel Jejak Audit Operator (`audit_logs`) & Concurrency SQLite
+- Setiap koneksi SQLite di `app/db.py:connect()` menegakkan `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`, `PRAGMA synchronous = NORMAL`, dan `PRAGMA foreign_keys = ON` agar penulisan log paralel dari 4 kamera bebas error `database is locked`.
+- Tabel **`audit_logs`** (`id, actor, role, action, target_type, target_id, details_json, ip_address, created_at`) mencatat aksi administratif & keamanan secara terpisah dari `gate_logs` (login sukses/gagal/rate-limited, logout, override/tolak/update metadata log, CRUD kendaraan & booking, perubahan konfigurasi kamera 4CH dengan URL RTSP tersamar, dan perubahan `system_settings`).
