@@ -162,7 +162,8 @@ def encode_image(image: Any, ext: str = ".jpg") -> bytes:
 def _save(image: Any, relative: str) -> str:
     path = config.SNAPSHOT_DIR / relative
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(encode_image(image))
+    ext = path.suffix.lower() if path.suffix.lower() in (".jpg", ".jpeg", ".png") else ".jpg"
+    path.write_bytes(encode_image(image, ext))
     return f"snapshots/{relative}"
 
 # Siklus hidup snapshot (M1): batasi jumlah folder sesi, buang yang tertua.

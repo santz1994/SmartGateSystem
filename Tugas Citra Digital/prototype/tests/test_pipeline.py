@@ -1182,7 +1182,7 @@ def test_logging_and_audit_trail() -> None:
     print("centralized logging, sanitasi RTSP, SQLite concurrency, stale pairing guard & audit_logs")
     import logging
     import tempfile
-    from app import config, db, logging_config, web
+    from app import config, db, logging_config, service, web
 
     # 1. Sanitasi teks log & RotatingFileHandler
     raw_msg = "RTSP error on rtsp://admin:SuperSecret99@192.168.10.11:554/stream1 token=SGS1.payload.sig password=abc"
@@ -1316,6 +1316,17 @@ def test_logging_and_audit_trail() -> None:
             for path in ("/", "/upload", "/vehicles", "/bookings"):
                 resp = client.get(path)
                 check(f"halaman {path} (macros.html) 200 & CSP-safe", resp.status_code == 200 and 'style="' not in resp.get_data(as_text=True))
+
+            # 7. Regresi PNG stage encoding & MIME magic-byte detection
+            import numpy as _np
+
+            dummy_img = _np.full((40, 120, 3), 200, dtype=_np.uint8)
+            rel_png = service._save(dummy_img, "mime_test/stages/cam_in_plate_crop.png")
+            png_bytes = (config.SNAPSHOT_DIR / "mime_test/stages/cam_in_plate_crop.png").read_bytes()
+            check("_save() menulis header PNG asli untuk ekstensi .png", png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+            r_snap = client.get(f"/{rel_png}")
+            check("GET /snapshots/*.png mengembalikan Content-Type image/png", r_snap.status_code == 200 and r_snap.mimetype == "image/png")
+            r_snap.close()
 
             # Tutup handler sebelum temp dir dihapus di Windows
             for h in list(logger.handlers):

@@ -994,7 +994,17 @@ def create_app() -> Flask:
         path = service.snapshot_path(relative)
         if path is None:
             abort(404)
-        return send_file(path, mimetype="image/jpeg" if path.suffix == ".jpg" else "image/png")
+        # Deteksi magic bytes aktual agar header MIME selalu cocok dengan isi berkas
+        # (wajib saat X-Content-Type-Options: nosniff aktif, termasuk file stage lama).
+        with path.open("rb") as fh:
+            head = fh.read(8)
+        if head.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "image/png"
+        elif head.startswith(b"\xff\xd8\xff"):
+            mime = "image/jpeg"
+        else:
+            mime = "image/jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else "image/png"
+        return send_file(path, mimetype=mime)
 
     @app.get("/diagnostics/<path:relative>")
     @auth.login_required
