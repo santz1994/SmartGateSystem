@@ -2,18 +2,35 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from typing import Any
 
 from .connection import BOOKING_STATUSES, _insert_row, session
+
+# Kunci pencocokan nomor plat: kebal huruf besar-kecil dan SEMUA jenis spasi
+# (spasi, tab, baris baru) sehingga "B 1234 XYZ" == "B1234XYZ".
+_PLATE_KEY_EXPR = (
+    "REPLACE(REPLACE(REPLACE(REPLACE(UPPER({col}), ' ', ''), "
+    "char(9), ''), char(10), ''), char(13), '')"
+)
+
+
+def normalize_plate_key(plate_number: str | None) -> str:
+    """Kunci pencocokan plat: buang semua whitespace lalu hurufkan kapital."""
+    return re.sub(r"\s+", "", plate_number or "").upper()
+
+
+def _plate_key_sql(column: str = "plate_number") -> str:
+    return _PLATE_KEY_EXPR.format(col=column)
 
 
 def find_vehicle(plate_text: str | None, sticker_code: str | None) -> sqlite3.Row | None:
     """Cocokkan plat ATAU stiker ke master_vehicles yang aktif & belum kedaluwarsa."""
     clauses, params = [], []
     if plate_text:
-        clauses.append("REPLACE(UPPER(plate_number), ' ', '') = ?")
-        params.append(plate_text.replace(" ", "").upper())
+        clauses.append(f"{_plate_key_sql()} = ?")
+        params.append(normalize_plate_key(plate_text))
     if sticker_code:
         clauses.append("sticker_code = ?")
         params.append(sticker_code)
@@ -29,10 +46,10 @@ def find_vehicle(plate_text: str | None, sticker_code: str | None) -> sqlite3.Ro
 
 
 def active_booking(plate_number: str) -> sqlite3.Row | None:
-    plate_key = plate_number.replace(" ", "").upper()
+    plate_key = normalize_plate_key(plate_number)
     with session() as conn:
         return conn.execute(
-            "SELECT * FROM car_bookings WHERE REPLACE(UPPER(plate_number), ' ', '') = ? AND status = 'active' "
+            f"SELECT * FROM car_bookings WHERE {_plate_key_sql()} = ? AND status = 'active' "
             "AND valid_from <= datetime('now', 'localtime') AND valid_to >= datetime('now', 'localtime') "
             "ORDER BY valid_to DESC LIMIT 1",
             (plate_key,),
@@ -40,12 +57,16 @@ def active_booking(plate_number: str) -> sqlite3.Row | None:
 
 
 def active_vehicle_booking(plate_number: str) -> sqlite3.Row | None:
-    """Cari jadwal aktif di ``vehicle_bookings`` untuk nomor plat tertentu."""
-    plate_key = plate_number.replace(" ", "").upper()
+    """Cari jadwal aktif di ``vehicle_bookings`` untuk nomor plat tertentu.
+
+    Pencocokan kebal spasi / huruf besar-kecil: input ``POST /bookings/save``
+    (``B 1234 XYZ``) dan hasil OCR (``B1234XYZ``) dianggap sama.
+    """
+    plate_key = normalize_plate_key(plate_number)
     with session() as conn:
         return conn.execute(
             "SELECT * FROM vehicle_bookings "
-            "WHERE REPLACE(UPPER(plate_number), ' ', '') = ? AND status = 'ACTIVE' "
+            f"WHERE {_plate_key_sql()} = ? AND status = 'ACTIVE' "
             "AND valid_from <= datetime('now', 'localtime') AND valid_until >= datetime('now', 'localtime') "
             "ORDER BY valid_until DESC, id DESC LIMIT 1",
             (plate_key,),
@@ -80,9 +101,9 @@ def list_vehicle_bookings(
             params.append(status)
     if q and q.strip():
         needle = f"%{q.strip()}%"
-        compact = f"%{q.strip().replace(' ', '')}%"
+        compact = f"%{normalize_plate_key(q)}%"
         clauses.append(
-            "(plate_number LIKE ? OR REPLACE(plate_number, ' ', '') LIKE ? "
+            f"(plate_number LIKE ? OR {_plate_key_sql()} LIKE ? "
             "OR driver_or_guest_name LIKE ? OR company_or_vendor LIKE ? "
             "OR visit_purpose_or_host LIKE ? OR bc_doc_number LIKE ?)"
         )
@@ -145,9 +166,9 @@ def list_vehicles(*, q: str | None = None, status: str | None = None) -> list[sq
         clauses.append("is_active = 0")
     if q and q.strip():
         needle = f"%{q.strip()}%"
-        compact = f"%{q.strip().replace(' ', '')}%"
+        compact = f"%{normalize_plate_key(q)}%"
         clauses.append(
-            "(plate_number LIKE ? OR REPLACE(plate_number, ' ', '') LIKE ? "
+            f"(plate_number LIKE ? OR {_plate_key_sql()} LIKE ? "
             "OR owner_name LIKE ? OR COALESCE(sticker_code, '') LIKE ?)"
         )
         params.extend([needle, compact, needle, needle])

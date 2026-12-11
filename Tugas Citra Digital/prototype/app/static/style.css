@@ -114,6 +114,20 @@ table.kv td:first-child { color: var(--muted); width: 45%; }
 
 .result-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .result-head .big { font-size: 18px; font-weight: 700; }
+
+/* Panel diagnostik "Gagal Baca" pada hasil scan kamera / upload.
+   Menampilkan alasan spesifik, status deteksi kendaraan, hasil
+   Vehicle-First Containment Gate, dan teks mentah OCR. */
+.gate-diagnostic {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warn);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  background: rgba(241, 196, 15, .08);
+}
+.gate-diagnostic .bad { font-weight: 600; margin: 0 0 6px; }
+.gate-diagnostic table.kv { margin: 0; }
 .filters { margin-bottom: 12px; max-width: 320px; }
 
 .model-choice { display: block; margin-bottom: .6em; }

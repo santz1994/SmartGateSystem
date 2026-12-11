@@ -6,12 +6,16 @@ Tugas Citra Digital/prototype/dataset_merged/
 Tugas Citra Digital/prototype/dataset_extra/
 Tugas Citra Digital/prototype/plat-nomor/**
 !Tugas Citra Digital/prototype/plat-nomor/data.yaml
+!Tugas Citra Digital/prototype/plat-nomor/data_v8_multiclass.yaml
+# Notebook Colab TIDAK pernah di-commit (lokal saja)
 *.ipynb
 /_stage_smartgate_indonesia_training
 
 # Data runtime
 Tugas Citra Digital/prototype/data/diag/
 Tugas Citra Digital/prototype/data/snapshots/
+Tugas Citra Digital/prototype/data/logs/
+Tugas Citra Digital/prototype/data/*.log
 Tugas Citra Digital/prototype/data/*.db
 Tugas Citra Digital/prototype/data/*.csv
 Tugas Citra Digital/prototype/data/secret_key

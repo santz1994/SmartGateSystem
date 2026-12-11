@@ -17,10 +17,11 @@ klasik yang jalan; jadi tidak ada dependensi baru yang wajib dipasang.
 
 from __future__ import annotations
 
+import json
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from . import config
 from .pipeline import (
@@ -59,6 +60,20 @@ ASPECT_RANGES = {
 
 VARIANT_ENV = "SGS_YOLO_VARIANT"
 ONNX_ENV = "SGS_USE_ONNX"
+# Prioritas generasi bobot: v8 Multi-Class (6 kelas, Vehicle-First) dulu,
+# lalu fallback otomatis ke v7 Legacy (1 kelas number-plate).
+GENERATIONS: tuple[str, ...] = ("v8", "v7")
+VARIANT_RUN_DIRS: dict[str, dict[str, str]] = {
+    "yolo11n": {
+        "v8": "runs/detect/smartgate-colab-v8-yolo11n",
+        "v7": "runs/detect/smartgate-colab-v7-yolo11n",
+    },
+    "yolov8n": {
+        "v8": "runs/detect/smartgate-colab-v8-yolov8n",
+        "v7": "runs/detect/smartgate-colab-v7-yolov8n",
+    },
+}
+# Dipertahankan untuk kompatibilitas mundur (test & pemanggil lama).
 VARIANTS: dict[str, str] = {
     "yolo11n": "runs/detect/smartgate-colab-v7-yolo11n/weights/best.pt",
     "yolov8n": "runs/detect/smartgate-colab-v7-yolov8n/weights/best.pt",
@@ -89,6 +104,105 @@ def _onnx_runtime_name() -> str:
     return "onnxruntime" if config.onnxruntime_available() else "opencv-dnn-onnx"
 
 
+def _num_classes_from_names(raw: Any) -> int:
+    """Hitung ``nc`` dari payload ``names`` (JSON / literal Python dict|list)."""
+    if not raw:
+        return 0
+    import ast
+
+    if isinstance(raw, (list, tuple)):
+        return len(raw)
+    if isinstance(raw, dict):
+        return len(raw)
+    text = str(raw).strip()
+    if not text:
+        return 0
+    for parser in (json.loads, ast.literal_eval):
+        try:
+            parsed = parser(text)
+        except (ValueError, SyntaxError, TypeError):
+            continue
+        if isinstance(parsed, (list, tuple, dict)) and parsed:
+            return len(parsed)
+    return 0
+
+
+def _num_classes_from_shape(shape: Any) -> int:
+    """Output YOLOv8/v11 = ``(1, 4 + nc, anchors)`` -> ``nc = channels - 4``."""
+    try:
+        dims = list(shape)
+    except TypeError:
+        return 0
+    if len(dims) != 3:
+        return 0
+    a, b = dims[1], dims[2]
+    for channels, anchors in ((a, b), (b, a)):
+        if isinstance(channels, int) and isinstance(anchors, int) and 5 <= channels < anchors:
+            return channels - 4
+    return 0
+
+
+def _num_classes_from_ort_session(session: Any) -> int:
+    try:
+        meta = session.get_modelmeta()
+        custom = getattr(meta, "custom_metadata_map", None) or {}
+        count = _num_classes_from_names(custom.get("names"))
+        if count:
+            return count
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for output in session.get_outputs():
+            count = _num_classes_from_shape(getattr(output, "shape", None))
+            if count:
+                return count
+    except Exception:  # noqa: BLE001
+        pass
+    return 0
+
+
+def _num_classes_from_onnx_file(weight_file: Path) -> int:
+    """Tebak ``nc`` dari berkas ``.onnx`` tanpa runtime (fallback cv2.dnn)."""
+    try:
+        import onnx
+
+        model = onnx.load(str(weight_file), load_external_data=False)
+        for prop in getattr(model, "metadata_props", []) or []:
+            if getattr(prop, "key", "") == "names":
+                count = _num_classes_from_names(getattr(prop, "value", ""))
+                if count:
+                    return count
+        for output in model.graph.output:
+            count = _num_classes_from_shape(
+                [d.dim_value or d.dim_param for d in output.type.tensor_type.shape.dim]
+            )
+            if count:
+                return count
+    except Exception:  # noqa: BLE001
+        pass
+    # Pemindaian byte terakhir: metadata Ultralytics menyimpan `names` sebagai string.
+    try:
+        blob = weight_file.read_bytes()
+    except OSError:
+        return 0
+    marker = b"names"
+    pos = blob.find(marker)
+    while pos != -1:
+        window = blob[pos : pos + 4096].decode("utf-8", errors="ignore")
+        start = window.find("{")
+        if start == -1:
+            start = window.find("[")
+        if start != -1:
+            for end_char in ("}", "]"):
+                end = window.find(end_char, start)
+                if end != -1:
+                    count = _num_classes_from_names(window[start : end + 1])
+                    if count:
+                        return count
+        pos = blob.find(marker, pos + len(marker))
+    return 0
+
+
 class _OnnxYoloRunner:
     """Runner YOLOv8/YOLOv11 ``.onnx`` murni (tanpa ``torch`` / ``ultralytics``).
 
@@ -101,6 +215,7 @@ class _OnnxYoloRunner:
         self.path = weight_file
         self.imgsz = imgsz
         self.backend = "opencv-dnn-onnx"
+        self.num_classes = 0
         self._ort_session: Any = None
         self._ort_input_name: str = ""
         self._cv_net: Any = None
@@ -117,11 +232,13 @@ class _OnnxYoloRunner:
             )
             self._ort_input_name = self._ort_session.get_inputs()[0].name
             self.backend = "onnxruntime"
+            self.num_classes = _num_classes_from_ort_session(self._ort_session)
         else:
             import cv2
 
             self._cv_net = cv2.dnn.readNetFromONNX(str(weight_file))
             self.backend = "opencv-dnn-onnx"
+            self.num_classes = _num_classes_from_onnx_file(weight_file)
 
     def predict_boxes(
         self, image: Any, conf: float = DEFAULT_CONF, iou: float = DEFAULT_IOU
@@ -224,11 +341,38 @@ def set_variant(name: str) -> None:
 
 
 def _variant_candidates(name: str, prefer_onnx: bool) -> list[Path]:
-    """Urutan kandidat bobot untuk satu varian (ONNX dulu bila diaktifkan)."""
+    """Urutan kandidat bobot satu varian.
+
+    Prioritas: **v8 Multi-Class** (6 kelas, Vehicle-First) lalu **v7 Legacy**
+    (1 kelas ``number-plate``); untuk tiap generasi ``.onnx`` didahulukan bila
+    ``prefer_onnx`` aktif, dengan fallback artefak di akhir.
+    """
     base = Path(__file__).resolve().parent.parent
-    onnx_paths = [base / ONNX_VARIANTS[name], ARTIFACT_ONNX_FALLBACKS[name]]
-    pt_paths = [base / VARIANTS[name], ARTIFACT_FALLBACKS[name]]
-    return (onnx_paths + pt_paths) if prefer_onnx else pt_paths
+    suffixes = (".onnx", ".pt") if prefer_onnx else (".pt",)
+    out: list[Path] = []
+    for generation in GENERATIONS:
+        run_dir = VARIANT_RUN_DIRS[name][generation]
+        for suffix in suffixes:
+            out.append(base / run_dir / "weights" / f"best{suffix}")
+    for suffix in suffixes:
+        artifact = (
+            ARTIFACT_ONNX_FALLBACKS[name] if suffix == ".onnx" else ARTIFACT_FALLBACKS[name]
+        )
+        if artifact not in out:
+            out.append(artifact)
+    return out
+
+
+def generation_of(path: Path | None) -> str | None:
+    """Nilai ``'v8'`` / ``'v7'`` dari path bobot, atau ``None`` bila tak dikenal."""
+    if path is None:
+        return None
+    text = str(path).lower()
+    if "colab-v8" in text or "-v8-" in text:
+        return "v8"
+    if "colab-v7" in text or "colab-v6" in text or "artifacts-y" in text:
+        return "v7"
+    return None
 
 
 def available_variants() -> dict[str, dict[str, Any]]:
@@ -248,12 +392,16 @@ def available_variants() -> dict[str, dict[str, Any]]:
             "weights": str(active_file),
             "runtime": _onnx_runtime_name() if active_file.suffix.lower() == ".onnx" else "pytorch",
             "ready": ready,
+            "generation": generation_of(active_file),
             "size_mb": round(active_file.stat().st_size / 1e6, 1) if ready else 0,
         }
-        summary_path = candidate.parent.parent / "evaluation_summary.json"
-        if not summary_path.is_file():
-            summary_path = artifact_candidate.parent / "evaluation_summary.json"
-        if summary_path.is_file():
+        summary_candidates = [
+            active_file.parent.parent / "evaluation_summary.json",
+            candidate.parent.parent / "evaluation_summary.json",
+            artifact_candidate.parent / "evaluation_summary.json",
+        ]
+        summary_path = next((p for p in summary_candidates if p.is_file()), None)
+        if summary_path is not None:
             try:
                 summary = json.loads(summary_path.read_text(encoding="utf-8"))
                 bench = summary.get("ocr_and_gate_benchmark", {})
@@ -340,6 +488,53 @@ def available() -> bool:
     return _model() is not None
 
 
+def model_num_classes(model: Any | None = None) -> int:
+    """Jumlah kelas (``nc``) model aktif. ``0`` bila model belum terdeteksi.
+
+    ``nc >= 6`` -> model v8 Multi-Class (Vehicle-First Containment Gate aktif);
+    ``nc == 1`` -> model v7 Legacy (hanya ``number-plate``).
+    """
+    model = _model() if model is None else model
+    if model is None:
+        return 0
+    count = getattr(model, "num_classes", 0)
+    if isinstance(count, int) and count > 0:
+        return count
+    names = getattr(model, "names", None)
+    if isinstance(names, dict) and names:
+        return len(names)
+    if isinstance(names, (list, tuple)) and names:
+        return len(names)
+    inner = getattr(model, "model", None)
+    names = getattr(inner, "names", None)
+    if isinstance(names, dict) and names:
+        return len(names)
+    yaml_cfg = getattr(inner, "yaml", None)
+    if isinstance(yaml_cfg, dict):
+        nc = yaml_cfg.get("nc")
+        if isinstance(nc, int) and nc > 0:
+            return nc
+    return 0
+
+
+def model_info() -> dict[str, Any]:
+    """Ringkasan model aktif: path, runtime, generasi, jumlah kelas, mode gate."""
+    path = weights_path()
+    model = _model()
+    nc = model_num_classes(model)
+    return {
+        "weights": str(path) if path is not None else None,
+        "runtime": getattr(model, "backend", "pytorch") if model is not None else None,
+        "generation": generation_of(path),
+        "num_classes": nc,
+        "multi_class": nc >= config.MULTI_CLASS_MIN_NC,
+        "plate_class_id": config.PLATE_CLASS_ID,
+        "vehicle_class_ids": sorted(config.VEHICLE_CLASS_IDS),
+        "person_class_id": config.PERSON_CLASS_ID,
+        "ready": model is not None,
+    }
+
+
 def status() -> dict[str, Any]:
     """Info ringkas untuk halaman dashboard / API ``/api/health``."""
     path = weights_path()
@@ -349,7 +544,16 @@ def status() -> dict[str, Any]:
     if model is None:
         return {"backend": "opencv", "yolo": False, "reason": "backend YOLO tidak tersedia"}
     runtime = getattr(model, "backend", "pytorch")
-    return {"backend": "yolo", "yolo": True, "runtime": runtime, "weights": str(path)}
+    nc = model_num_classes(model)
+    return {
+        "backend": "yolo",
+        "yolo": True,
+        "runtime": runtime,
+        "weights": str(path),
+        "generation": generation_of(path),
+        "num_classes": nc,
+        "multi_class": nc >= config.MULTI_CLASS_MIN_NC,
+    }
 
 
 def _padded_quad(quad: Any, image_shape: Any) -> Any:
@@ -428,31 +632,61 @@ def _predict_boxes(
     return out
 
 
-def detect(
-    image: Any,
-    max_candidates: int = 4,
-    conf: float | None = None,
-    iou: float | None = None,
+CLASS_NAMES: dict[int, str] = {
+    config.PLATE_CLASS_ID: config.MULTI_CLASS_NAMES[0],
+    1: "car",
+    2: "motorcycle",
+    3: "bus",
+    4: "truck",
+    config.PERSON_CLASS_ID: "person",
+}
+
+
+def _class_detections(
+    raw_boxes: list[tuple[float, float, float, float, float, int]],
+    class_ids: Iterable[int],
+    kind: str,
 ) -> list[Detection]:
-    """Deteksi plat dengan YOLO; kontrak sama dengan pipeline klasik.
+    """Konversi kotak YOLO non-plat (kendaraan / person) menjadi :class:`Detection`."""
+    wanted = set(class_ids)
+    out: list[Detection] = []
+    for x1, y1, x2, y2, det_conf, class_id in raw_boxes:
+        if class_id not in wanted:
+            continue
+        quad = order_points([[x1, y1], [x2, y1], [x2, y2], [x1, y2]])
+        out.append(
+            Detection(
+                kind=kind,
+                quad=[[float(x), float(y)] for x, y in quad],
+                confidence=round(float(det_conf), 4),
+                crop=None,
+                meta={
+                    "class_id": int(class_id),
+                    "class_name": CLASS_NAMES.get(int(class_id), kind),
+                    "detector_conf": round(float(det_conf), 4),
+                    "backend": "yolo",
+                },
+            )
+        )
+    out.sort(key=lambda det: det.confidence, reverse=True)
+    return out
+
+
+def _plate_detections(
+    image: Any,
+    raw_boxes: list[tuple[float, float, float, float, float, int]],
+    max_candidates: int,
+) -> list[Detection]:
+    """Bangun kandidat plat dari kotak kelas ``number-plate`` (``class_id`` 0).
 
     Gate tekstur/kelayakan tetap dijalankan agar skor kandidat sebanding dengan
     jalur klasik (dipakai oleh ambang keputusan di :mod:`app.fusion`).
     """
-    model = _model()
-    if model is None:
-        return []
-
-    raw_boxes = _predict_boxes(
-        model, image, conf=_effective_conf(conf), iou=_effective_iou(iou)
-    )
-    if not raw_boxes:
-        return []
-
     candidates: list[tuple[float, Detection]] = []
     for x1, y1, x2, y2, det_conf, class_id in raw_boxes:
-        # Dataset prototype hanya memiliki satu kelas: number-plate.
-        if class_id != 0:
+        # Hanya kelas 0 (number-plate) yang menjadi kandidat plat; kelas lain
+        # (car/motorcycle/bus/truck/person) diperlakukan sebagai objek scene.
+        if class_id != config.PLATE_CLASS_ID:
             continue
         if not _box_geometry_ok(x1, y1, x2, y2, image.shape):
             continue
@@ -506,11 +740,12 @@ def detect(
                     "full_crop": full_crop,
                     "detector_crop": crop,
                     "border": round(border, 4),
+                    "class_id": class_id,
+                    "class_name": config.MULTI_CLASS_NAMES[0],
                     "vehicle_class": vehicle_class,
                     "orientation": orientation,
                     "glyph_count": glyphs,
                     "detector_conf": round(det_conf, 4),
-                    "class_id": class_id,
                     "box_aspect": round(box_aspect, 4),
                     "backend": "yolo",
                 },
@@ -518,3 +753,58 @@ def detect(
         candidates.append((det_conf, detection))
     candidates.sort(key=lambda item: item[0], reverse=True)
     return [detection for _, detection in candidates[:max_candidates]]
+
+
+def detect_objects(
+    image: Any,
+    max_candidates: int = 4,
+    conf: float | None = None,
+    iou: float | None = None,
+) -> Any:
+    """Deteksi satu scene: kendaraan, plat, dan person sekaligus (Single-Pass).
+
+    Mengembalikan :class:`app.pipeline.SceneDetections` berisi ``vehicles``,
+    ``plates``, ``persons`` lengkap dengan ``bbox``, ``class_name``, dan
+    ``confidence``. Model v7 Legacy (``nc == 1``) hanya menghasilkan ``plates``.
+    """
+    from .pipeline import SceneDetections
+
+    model = _model()
+    if model is None:
+        return SceneDetections(plates=[], vehicles=[], persons=[], model_nc=0, backend="none")
+
+    raw_boxes = _predict_boxes(
+        model, image, conf=_effective_conf(conf), iou=_effective_iou(iou)
+    )
+    if not raw_boxes:
+        return SceneDetections(
+            plates=[],
+            vehicles=[],
+            persons=[],
+            model_nc=model_num_classes(model),
+            backend=getattr(model, "backend", "pytorch"),
+        )
+
+    return SceneDetections(
+        plates=_plate_detections(image, raw_boxes, max_candidates),
+        vehicles=_class_detections(raw_boxes, config.VEHICLE_CLASS_IDS, "vehicle"),
+        persons=_class_detections(raw_boxes, (config.PERSON_CLASS_ID,), "person"),
+        model_nc=model_num_classes(model),
+        backend=getattr(model, "backend", "pytorch"),
+    )
+
+
+def detect(
+    image: Any,
+    max_candidates: int = 4,
+    conf: float | None = None,
+    iou: float | None = None,
+) -> list[Detection]:
+    """Deteksi plat dengan YOLO; kontrak sama dengan pipeline klasik.
+
+    Kompatibilitas mundur: hanya kandidat ``number-plate`` yang dikembalikan.
+    Gunakan :func:`detect_objects` untuk memperoleh kendaraan + person juga.
+    """
+    return detect_objects(
+        image, max_candidates=max_candidates, conf=conf, iou=iou
+    ).plates

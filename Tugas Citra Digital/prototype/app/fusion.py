@@ -155,6 +155,35 @@ def fuse_scores(
     )
 
 
+def _row_value(row: Any, key: str) -> Any:
+    """Ambil kolom dari ``sqlite3.Row`` / dict tanpa melempar error bila absen."""
+    if row is None:
+        return None
+    try:
+        return row[key]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def booking_active_reason(vehicle_booking: Any, plate_text: str | None) -> str:
+    """Rangkai detail Jadwal / Izin aktif (HRGA) untuk ditampilkan di log."""
+    valid_from = _row_value(vehicle_booking, "valid_from") or ""
+    valid_until = _row_value(vehicle_booking, "valid_until") or ""
+    window = f" berlaku {valid_from} s.d. {valid_until}" if valid_from or valid_until else ""
+    details: list[str] = []
+    for key, label in (
+        ("driver_or_guest_name", "pengemudi/tamu"),
+        ("company_or_vendor", "perusahaan"),
+        ("visit_purpose_or_host", "tujuan/PIC"),
+        ("bc_doc_number", "dokumen BC"),
+    ):
+        value = _row_value(vehicle_booking, key)
+        if value:
+            details.append(f"{label} {value}")
+    extra = f" ({'; '.join(details)})" if details else ""
+    return f"Jadwal / Izin aktif (HRGA) untuk plat {plate_text or '-'}{window}{extra}"
+
+
 def decide(
     *,
     plate_text: str | None,
@@ -164,6 +193,7 @@ def decide(
     fused_score: float,
     match: Any | None,
     thresholds: dict[str, float],
+    vehicle_booking: Any | None = None,
 ) -> tuple[str, str]:
     """Tentukan kode keputusan + alasan. -> (decision, reason).
 
@@ -171,8 +201,16 @@ def decide(
     * ambang per sumber (plat/stiker) menentukan apakah identitas boleh dipercaya;
     * ambang fusi menentukan apakah bukti gabungan cukup untuk buka otomatis.
 
-    Fail-safe: pemanggil wajib memastikan ``match`` bernilai None bila DB tidak
-    tersedia, sehingga sistem tidak pernah membuka pintu tanpa verifikasi.
+    Otorisasi datang dari **salah satu** sumber berikut:
+
+    * ``match`` — baris ``master_vehicles`` yang cocok, ATAU
+    * ``vehicle_booking`` — Jadwal / Izin (``vehicle_bookings``) yang **masih
+      aktif** (HRGA). Plat yang hanya terdaftar di Jadwal / Izin tetap sah
+      mendapat ``AUTO_OPEN`` asalkan keyakinan memadai.
+
+    Fail-safe: pemanggil wajib memastikan ``match`` **dan** ``vehicle_booking``
+    bernilai None bila DB tidak tersedia, sehingga sistem tidak pernah membuka
+    pintu tanpa verifikasi.
     """
     floor = thresholds.get("low_confidence_floor", 0.60)
     fused_threshold = thresholds.get("fused_confidence_threshold", 0.90)
@@ -181,8 +219,10 @@ def decide(
 
     plate_ok = bool(plate_text) and plate_confidence >= plate_threshold
     sticker_ok = bool(sticker_code) and sticker_confidence >= sticker_threshold
+    booking_active = vehicle_booking is not None
+    authorized = match is not None or booking_active
 
-    if match is None:
+    if not authorized:
         if plate_confidence < floor and sticker_confidence < floor:
             return OCR_FAILED, "Plat & stiker gagal dibaca (di bawah ambang minimum)"
         if plate_text and not plate_ok:
@@ -199,16 +239,36 @@ def decide(
             return NO_MATCH, f"Stiker {sticker_code} tidak terdaftar di database"
         return OCR_FAILED, "Tidak ada identitas kendaraan yang terbaca"
 
+    if plate_confidence < floor and sticker_confidence < floor:
+        return OCR_FAILED, (
+            "Identitas gagal dibaca (di bawah ambang minimum)"
+            + (f" — {booking_active_reason(vehicle_booking, plate_text)}" if booking_active else "")
+        )
+
     if not (plate_ok or sticker_ok):
+        prefix = (
+            f"{booking_active_reason(vehicle_booking, plate_text)} — "
+            if booking_active
+            else "Data cocok tapi "
+        )
         return LOW_CONFIDENCE, (
-            f"Data cocok tapi keyakinan identitas di bawah ambang "
+            f"{prefix}keyakinan identitas di bawah ambang "
             f"(plat {plate_confidence:.2f}/{plate_threshold:.2f}, "
             f"stiker {sticker_confidence:.2f}/{sticker_threshold:.2f})"
         )
 
-    if fused_score >= fused_threshold:
-        return AUTO_OPEN, "Data cocok di database dengan keyakinan tinggi"
+    if fused_score < fused_threshold:
+        prefix = (
+            f"{booking_active_reason(vehicle_booking, plate_text)} — "
+            if booking_active
+            else "Data cocok tapi "
+        )
+        return LOW_CONFIDENCE, (
+            f"{prefix}skor fusi {fused_score:.2f} < ambang {fused_threshold:.2f}"
+        )
 
-    return LOW_CONFIDENCE, (
-        f"Data cocok tapi skor fusi {fused_score:.2f} < ambang {fused_threshold:.2f}"
-    )
+    if booking_active and match is None:
+        return AUTO_OPEN, f"{booking_active_reason(vehicle_booking, plate_text)} — keyakinan tinggi"
+    if booking_active:
+        return AUTO_OPEN, booking_active_reason(vehicle_booking, plate_text)
+    return AUTO_OPEN, "Data cocok di database dengan keyakinan tinggi"

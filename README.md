@@ -1,6 +1,6 @@
 # Smart Gate System
 
-Sistem gerbang otomatis berbasis pengenalan plat nomor Indonesia (**ALPR / ANPR**): menggunakan **YOLOv8 / YOLOv11** untuk deteksi plat nomor, **PaddleOCR / EasyOCR** dengan parser struktur **TNKB & NRKB sesuai Peraturan Kepolisian (Perpol) Nomor 7 Tahun 2021** untuk pengenalan karakter (kode wilayah, nomor urut registrasi, seri huruf akhir, dan pemisahan 4 digit masa berlaku `MMYY`), serta logika keputusan **fail-safe** (tidak pernah melakukan `AUTO_OPEN` saat komponen kritis gagal atau keyakinan di bawah ambang).
+Sistem gerbang otomatis berbasis pengenalan plat nomor Indonesia (**ALPR / ANPR**): menggunakan **YOLOv8 / YOLOv11 Multi-Class (6 kelas, v8)** untuk deteksi **kendaraan → plat di dalam kotak kendaraan** (*Vehicle-First*), **PaddleOCR / EasyOCR** dengan parser struktur **TNKB & NRKB sesuai Peraturan Kepolisian (Perpol) Nomor 7 Tahun 2021** untuk pengenalan karakter (kode wilayah, nomor urut registrasi, seri huruf akhir, dan pemisahan 4 digit masa berlaku `MMYY`), serta logika keputusan **fail-safe** (tidak pernah melakukan `AUTO_OPEN` saat komponen kritis gagal atau keyakinan di bawah ambang).
 
 Hasil OCR yang melanggar tata bahasa plat Indonesia ditolak keras (dianggap tidak terbaca dan dialihkan ke satpam), sementara distraktor visual seperti subtitle video, layar monitor, atau blok warna disaring melalui *plate border score* dan *glyph plausibility gate*. Fitur stiker QR bertanda tangan kriptografis (`SGS1.*`) disertakan sebagai penguat bukti (*confidence fusion*), sedangkan integrasi RFID & mikrokontroler ESP32 disiapkan dalam spesifikasi arsitektur produksi ([`docs/`](docs/)).
 
@@ -27,7 +27,8 @@ pip install -r requirements.txt
 # 2. (Opsional tapi disarankan) Pasang runtime deteksi YOLO
 pip install -r requirements-yolo.txt
 
-# 3. Salin/unduh bobot YOLO v7 (`best.onnx` & `best.pt`) ke runs/detect/smartgate-colab-v7-*/weights/
+# 3. Salin/unduh bobot YOLO (`best.onnx` & `best.pt`) ke runs/detect/
+#    Prioritas otomatis: v8 Multi-Class (smartgate-colab-v8-*) -> fallback v7 (smartgate-colab-v7-*)
 python tools\fetch_weights.py
 
 # 4. Jalankan server (development, produksi via Waitress, atau Docker)
@@ -54,6 +55,47 @@ Buka `http://localhost:5000` dan login terlebih dahulu (seluruh halaman dan endp
 - **Ekspor Laporan Excel-Ready**: Endpoint `GET /api/logs/export.csv` menghasilkan berkas CSV UTF-8 dengan BOM sesuai filter aktif (`q`, `direction`, `visit_category`, `status=UNCLOSED_IN`, `bc_doc_type`, `date_from`, `date_to`). Lihat rincian perubahan di [`CHANGELOG.md`](CHANGELOG.md).
 - **Multi-Kamera 4 Channel (4CH) & Pengaturan Kamera UI (`/camera` & `/cameras/settings`)**: Mendukung 1–4 slot kamera fleksibel (**2 kamera `IN`**: `cam_in_approach` + `cam_in_gate`, **2 kamera `OUT`**: `cam_out_approach` + `cam_out_gate`) dalam mode hybrid **IP Camera RTSP + USB Webcam WebRTC**, kalibrasi ROI visual per kamera, *Test Stream*, *hot-reload* worker, *motion gate*, *Latest-Frame-Only Priority Queue* (`GATE > APPROACH > ASSIST`), *cross-direction cooldown*, opsi *Auto-simpan log bila plat valid terbaca* (`persist_only_if_plate=1`), dan *Controlled Cross-Lane Assist* pasif. Detail arsitektur di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
 - **Logging Terpusat, Sanitasi Kredensial & Jejak Audit Operator (`app/logging_config.py`, `audit_logs`, `/audit-logs`)**: Rotasi log otomatis (`data/logs/smartgate.log` & `error.log`, 10 MB × 5 backup) dengan `SensitiveDataFilter` yang menyamarkan password RTSP & token `SGS1.*`, SQLite `WAL` + `busy_timeout=5000` per koneksi, *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`), serta halaman UI **`/audit-logs`** & endpoint `GET /api/audit-logs` *(khusus `admin`)* untuk memfilter dan meninjau jejak login, override, serta perubahan kendaraan/booking/kamera/pengaturan.
+
+---
+
+## Vehicle-First Multi-Class (v8) & Otorisasi Jadwal / Izin
+
+**Skema 6 kelas** (`plat-nomor/data_v8_multiclass.yaml`, urutan wajib):
+`0 number-plate` · `1 car` · `2 motorcycle` · `3 bus` · `4 truck` · `5 person`.
+
+Satu model **Multi-Class ONNX** (*Single-Pass*, tanpa memuat PyTorch di runtime
+web) mendeteksi kendaraan + plat + person sekaligus. Detektor membaca `nc`
+model otomatis:
+
+- `nc >= 6` (v8) → **Vehicle-First Containment Gate aktif**. Kandidat `number-plate`
+  hanya diteruskan ke OCR bila **berada di dalam kotak kendaraan**
+  (`intersection_area / plate_area >= 0.65` **atau** pusat plat di dalam bbox
+  kendaraan + margin `5%`), dan tidak sekadar berada di kotak `person`.
+- `nc == 1` (v7 Legacy `number-plate`) → gate **dilewat** (kompatibilitas mundur,
+  tanpa regresi).
+
+**Fast-Exit 0 panggilan OCR.** Tanpa kendaraan (hanya `person` membawa plat,
+pohon/dinding, atau frame kosong) pipeline berhenti sebelum PaddleOCR dengan
+alasan *"Tidak ada kendaraan terdeteksi — objek non-kendaraan/manusia membawa
+plat diabaikan"*. Overlay kamera menggambar kotak kendaraan **cyan `#00e5ff`**
+(label `car 0.91` / `motorcycle 0.88` / `truck 0.85`), kotak plat **hijau
+`#22e06a`** di dalamnya, dan `person` tipis/redup sebagai info diagnostik.
+
+**Otorisasi `vehicle_bookings` (perbaikan `/bookings`).** Plat yang hanya
+diinput di **Jadwal / Izin** (`/bookings` → `vehicle_bookings`) tanpa masuk
+`master_vehicles` kini **sah** mendapat `AUTO_OPEN` selama jadwal berstatus
+`ACTIVE` dan berada dalam rentang waktu: alasan *"Cocok dengan Jadwal / Izin
+aktif (HRGA)"* serta metadata kunjungan & dokumen BC otomatis terisi ke
+`gate_logs`. Confidence antara `floor` (0.60) dan ambang (0.85) menghasilkan
+`LOW_CONFIDENCE` dengan detail jadwal aktif. Pencocokan plat kebal spasi dan
+huruf besar-kecil (`B 1234 XYZ` == `B1234XYZ`).
+
+**Tooling dataset v8** — `tools/autolabel_multiclass.py` (semi-auto-label 6 kelas
+dari pretrained COCO, mempertahankan label `0 number-plate`, mode `--dry-run`,
+statistik per kelas, dan profil hard-negative `person_with_plate` / `trees_walls`)
+serta `tools/prepare_kfold.py --multiclass` (stratifikasi 6 kelas + background).
+Detail lengkap di [`docs/TRAINING_GUIDE.md`](docs/TRAINING_GUIDE.md) dan
+[`docs/TECHNICAL.md`](docs/TECHNICAL.md).
 
 ---
 
@@ -205,14 +247,14 @@ Detail lengkap hasil pengecekan menyeluruh terhadap efisiensi CPU/RAM, akurasi p
 
 ## Pengujian & Evaluasi
 
-Jalankan suite pemeriksaan mandiri (**301 pemeriksaan** regresi utama, 4CH, logging, audit UI, LFS guard, Fase 1 bugfixes, Fase 2 UI/UX CSP-safe, Fase 3 laporan/master data, Fase 4 arsitektur modular & filter skor log di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
+Jalankan suite pemeriksaan mandiri (**362 pemeriksaan** regresi utama, 4CH, logging, audit UI, LFS guard, Fase 1 bugfixes, Fase 2 UI/UX CSP-safe, Fase 3 laporan/master data, Fase 4 arsitektur modular & filter skor log, Vehicle-First Containment Gate, otorisasi `vehicle_bookings`, fast-exit 0 OCR, kompatibilitas v7, dan pemetaan COCO→v8 di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
 
 ```powershell
 cd "Tugas Citra Digital/prototype"
 python tests\test_pipeline.py
 ```
 
-Suite ini menguji normalisasi karakter NRKB sesuai Perpol No. 7 Tahun 2021 (`B/8`, `I/1/L`, `O/0/D`, `G/6`, `Q/O`, kode wilayah `L`/`BL`/`DL`/`PG`, penyelamatan awalan `005877US -> DD5877US` & `81234XYZ -> B1234XYZ`, perlindungan angka akhir `DD1407` & `DD2270`), kesesuaian golongan nomor kendaraan (Polda Metro Jaya `B` vs Wilayah Umum), penyaringan 4 digit masa berlaku `MMYY` (`0425`, `1228`), penggabungan plat 2 baris (`B 9012` + `QWE` -> `B9012QWE`), pembacaan plat warna dasar hitam bertulisan putih, perlindungan lebar horizontal bbox YOLO (`keep_horizontal=True`), fusi skor & voting multi-kamera, ketahanan moiré layar monitor, penolakan distraktor subtitle/blok warna, verifikasi tanda tangan QR token `SGS1.*`, rotasi snapshot, dan pipeline end-to-end.
+Suite ini menguji normalisasi karakter NRKB sesuai Perpol No. 7 Tahun 2021 (`B/8`, `I/1/L`, `O/0/D`, `G/6`, `Q/O`, kode wilayah `L`/`BL`/`DL`/`PG`, penyelamatan awalan `005877US -> DD5877US` & `81234XYZ -> B1234XYZ`, perlindungan angka akhir `DD1407` & `DD2270`), kesesuaian golongan nomor kendaraan (Polda Metro Jaya `B` vs Wilayah Umum), penyaringan 4 digit masa berlaku `MMYY` (`0425`, `1228`), penggabungan plat 2 baris (`B 9012` + `QWE` -> `B9012QWE`), pembacaan plat warna dasar hitam bertulisan putih, perlindungan lebar horizontal bbox YOLO (`keep_horizontal=True`), fusi skor & voting multi-kamera, ketahanan moiré layar monitor, penolakan distraktor subtitle/blok warna, verifikasi tanda tangan QR token `SGS1.*`, rotasi snapshot, **Vehicle-First Containment Gate (plat di dalam kotak kendaraan lolos; plat di kotak `person`/pohon/tembok ditolak dengan 0 panggilan OCR)**, **`AUTO_OPEN` untuk plat yang hanya terdaftar di `vehicle_bookings` aktif (plus metadata kunjungan & dokumen BC ke `gate_logs`)**, kompatibilitas mundur model v7 `nc=1`, serta pipeline end-to-end.
 
 Untuk evaluasi akurasi deteksi (IoU/mAP) dan OCR (exact match & character alignment) pada dataset nyata:
 

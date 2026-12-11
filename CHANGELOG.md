@@ -3,6 +3,33 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-11 (v8 Vehicle-First)] — Multi-Class 6 Kelas, Containment Gate, Otorisasi `/bookings`, & Tooling Dataset
+
+### Added
+- **Skema 6 Kelas v8 Multi-Class (`plat-nomor/data_v8_multiclass.yaml`)**: `0 number-plate`, `1 car`, `2 motorcycle`, `3 bus`, `4 truck`, `5 person` dengan konstanta `PLATE_CLASS_ID`, `VEHICLE_CLASS_IDS = {1,2,3,4}`, `PERSON_CLASS_ID`, `MULTI_CLASS_MIN_NC = 6` di `app/config.py`. Detektor membaca `nc` model otomatis dari bentuk keluaran ONNX `(1, 4+nc, anchors)`, metadata `names` Ultralytics, atau `model.names` untuk `.pt`.
+- **Single-Pass Multi-Class Detection (`app/detect_yolo.py`)**: `detect_objects()` mengembalikan `SceneDetections` (`vehicles`, `plates`, `persons`) lengkap dengan `bbox`, `class_name`, dan `confidence` dalam satu kali inferensi ONNX (tanpa memuat PyTorch di runtime web). Prioritas kandidat bobot `runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx` → `smartgate-colab-v8-yolov8n` → fallback otomatis ke artefak **v7** (`smartgate-artifacts-Y11N` / `smartgate-artifacts-Y8N`).
+- **Vehicle-First Containment Gate (`app/pipeline.py`, `app/service.py`)**: Pada `nc >= 6`, kandidat `number-plate` hanya diteruskan ke OCR bila (1) ada minimal satu kotak kendaraan, (2) `intersection_area / plate_area >= 0.65` **atau** pusat plat di dalam bbox kendaraan + margin `5%`, dan (3) plat tidak sekadar di kotak `person` tanpa kendaraan. **Fast-Exit 0 panggilan OCR** dengan alasan *"Tidak ada kendaraan terdeteksi — objek non-kendaraan/manusia membawa plat diabaikan"*.
+- **Backward Compatibility v7 (`nc == 1`)**: Model legacy `number-plate` otomatis melewati containment gate tanpa error maupun regresi perilaku.
+- **Overlay Kendaraan & Plat (`app/static/js/camera.js`)**: Kotak kendaraan **cyan `#00e5ff`** dengan label `car 0.91` / `motorcycle 0.88` / `truck 0.85`, kotak plat **hijau `#22e06a`** di dalam kendaraan, serta `person` tipis/redup sebagai info diagnostik yang tidak pernah memicu OCR.
+- **Panel Diagnostik Gagal Baca (`app/static/js/core.js`, `app/static/style.css`)**: `#cam-result` kini menampilkan alasan spesifik (`data.reason`), status deteksi kendaraan (`vehicle_class` / tidak terdeteksi), status Vehicle-First Gate, dan teks mentah OCR (`plate_raw_text`) untuk status *"Kendaraan Tidak Dikenali (Gagal Baca)"* termasuk mode preview cepat `fast=1`.
+- **`tools/autolabel_multiclass.py`**: Semi-auto-labeling 6 kelas yang **mempertahankan seluruh label `0 number-plate`**, menambahkan kelas `1..5` dari pretrained COCO (`2→1`, `3→2`, `5→3`, `7→4`, `0→5`), mendukung `--dry-run`, ringkasan statistik jumlah label per kelas, `--stats-json`, dan mode hard-negative `person_with_plate` (hanya `5 person`) / `trees_walls` (`.txt` kosong = background negatif).
+- **Stratifikasi 6 Kelas + Background (`tools/prepare_kfold.py --multiclass`)**: Profil kelas (`background`, `plate`, `plate+veh12+person`, `veh34`, `person`, dst.) ikut menjadi dimensi stratifikasi, dan YAML fold ditulis dengan `nc: 6`. Tanpa flag, perilaku k-fold v7 tetap identik.
+- **Notebook Colab v8 (`plat-nomor/a_YOLOv11n.ipynb`, `a_YOLOv8n.ipynb`)**: `EXPERIMENT_NAME = smartgate-colab-v8-{yolo11n|yolov8n}`, cell semi-auto-labeling 6 kelas + slot hard-negative distraktor (manusia bawa plat, pohon, dinding), evaluasi **mAP@50 per kelas**, simulasi *Vehicle-First Containment Gate*, ekspor `best.onnx` CPU-friendly (`opset=18`, `dynamic=False`), dan benchmark **ONNX CPU 1-thread** untuk profil Dell Inspiron 5570.
+- **61 Pemeriksaan Regresi Baru (`tests/test_pipeline.py`)** — `test_vehicle_first_containment_gate`, `test_fast_exit_zero_ocr_calls`, `test_bookings_only_vehicle_auto_open`, `test_autolabel_multiclass_mapping` (total **362 pemeriksaan lulus**).
+
+### Fixed
+- **Otorisasi `vehicle_bookings` pada `/bookings` (`app/fusion.py`, `app/service.py`)**: Plat yang hanya terdaftar di **Jadwal / Izin** (`vehicle_bookings`) tanpa masuk `master_vehicles` sebelumnya selalu ditolak `NO_MATCH` karena `fusion.decide()` hanya memeriksa `match` (`master_vehicles`) dan mengabaikan `vbk`. Kini `fusion.decide(..., vehicle_booking=vbk)` memperlakukan jadwal **aktif** (status `ACTIVE`, dalam rentang `valid_from`–`valid_until` waktu lokal WIB) sebagai sumber otorisasi setara: `plate_confidence >= plat_confidence_threshold` dan `fused_score >= fused_confidence_threshold` → **`AUTO_OPEN`** dengan alasan *"Cocok dengan Jadwal / Izin aktif (HRGA)"* + metadata kunjungan & dokumen BC otomatis terisi ke `gate_logs`; confidence antara `floor` dan ambang → **`LOW_CONFIDENCE`** dengan detail jadwal aktif tampil di log.
+- **Pencocokan Plat Kebal Spasi & Huruf Besar-Kecil (`app/db/vehicles_repo.py`)**: `normalize_plate_key()` + ekspresi SQL yang menghapus spasi/tab/baris-baru dan menyeragamkan kapital pada `master_vehicles`, `car_bookings`, dan `vehicle_bookings` sehingga input `POST /bookings/save` (`B 1234 XYZ`) selalu cocok dengan hasil OCR (`B1234XYZ`).
+
+### Changed
+- **`FrameResult` / `EvaluationResult` (`app/service.py`)**: Menambahkan `vehicle_classes`, `vehicle_detected`, `gate_active`, `gate_passed`, `gate_fast_exit`, `gate_reason`, `model_nc`, `detector_backend`, `matched_vehicle_booking`, dan `plate_raw_text` ke JSON `POST /api/evaluate`; setiap `detections[]` kini memuat `class_name` dan penanda `rejected`.
+- **`pipeline.annotate`**: Warna kotak disamakan dengan overlay kamera (kendaraan cyan, plat hijau, stiker oranye, person abu-abu) dan kandidat yang ditolak gate diberi label `[ditolak gate]`.
+- **`app/config.py`**: Prioritas kandidat bobot v8 → v7, konstanta skema kelas & ambang containment (`CONTAINMENT_OVERLAP_MIN=0.65`, `CONTAINMENT_CENTER_MARGIN=0.05`), serta `APP_VERSION` cache-busting ke `2026.12.11a`.
+- **Dokumentasi (`docs/SYSTEM_FLOW.md`, `docs/TECHNICAL.md`, `docs/TRAINING_GUIDE.md`, `README.md`)**: Diagram Mermaid *flowchart* & *sequence UML* diperbarui ke alur **Vehicle-First** (Deteksi Kendaraan → Validasi Plat di Dalam Kotak Kendaraan → Skip OCR bila Non-Kendaraan/Manusia → OCR Perpol 7/2021 → Cek `master_vehicles` **ATAU** `vehicle_bookings` aktif → `AUTO_OPEN`), ditambah tabel keputusan lapis gate, skema 6 kelas, strategi hard-negative, dan profil CPU Dell Inspiron 5570 (i5-8250U, 12 GB RAM, Single-Pass ONNX, `SGS_CPU_THREADS=4`, `OMP_WAIT_POLICY=PASSIVE`, RAM ≤ 1,5 GB).
+
+### Removed
+- **Colab `.ipynb` dari Git**: `*.ipynb` ditambahkan ke `.gitignore` dan dilepas dari index (`git rm --cached`) — berkas tetap utuh di disk lokal.
+
 ## [2026-12-08 (Fase 3–4)] — Laporan & Master Data, Modularisasi Blueprints, DB Repository, Worker Lifecycle & Frontend JS (Audit 27/27 Tuntas)
 
 ### Added

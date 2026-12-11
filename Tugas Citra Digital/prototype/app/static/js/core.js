@@ -143,15 +143,48 @@
       ? `<tr><td>Pemilik</td><td>${esc(data.matched_vehicle.owner_name)} (${esc(data.matched_vehicle.owner_type)})</td></tr>`
       : '';
 
+    const vehicleBooking = data.matched_vehicle_booking
+      ? `<tr><td>Jadwal / Izin (HRGA)</td><td><code>#${esc(data.matched_vehicle_booking.id)}</code>
+           ${esc(data.matched_vehicle_booking.visit_category || '')}
+           ${esc(data.matched_vehicle_booking.valid_from || '')} s.d. ${esc(data.matched_vehicle_booking.valid_until || '')}</td></tr>`
+      : '';
+
+    // --- Diagnostik gagal baca (Tahap 4) ---------------------------------
+    const vehicleClasses = (data.vehicle_classes || []).filter(Boolean);
+    const vehicleStatus = vehicleClasses.length
+      ? `Terdeteksi: ${vehicleClasses.map((c) => esc(c)).join(', ')}`
+      : (data.vehicle_detected ? 'Terdeteksi' : 'Tidak terdeteksi');
+    const gateInfo = data.gate && data.gate.active
+      ? (data.gate.fast_exit
+          ? `Aktif — FAST-EXIT, 0 panggilan OCR (${esc(data.gate.reason || '')})`
+          : (data.gate.passed ? 'Aktif — plat di dalam kotak kendaraan' : `Aktif — ditolak (${esc(data.gate.reason || '')})`))
+      : 'Nonaktif (model v7 1-class / deteksi plat nonaktif)';
+    const rawOcr = (data.plate_raw_text || '')
+      + (data.frames || []).map((f) => f.plate_raw_text || '').filter(Boolean).filter((t, i, arr) => arr.indexOf(t) === i).join(' · ');
+    const failureDetail = (data.decision === 'OCR_FAILED' || data.decision === 'NO_MATCH')
+      ? `<div class="gate-diagnostic">
+          <p class="bad">Gagal baca — ${esc(data.reason)}</p>
+          <table class="kv">
+            <tr><td>Status deteksi kendaraan</td><td>${vehicleStatus}</td></tr>
+            <tr><td>Vehicle-First Containment Gate</td><td>${gateInfo}</td></tr>
+            <tr><td>Teks mentah OCR</td><td>${rawOcr.trim() ? `<code>${esc(rawOcr.trim())}</code>` : '— (tidak ada / dilewati gate)'}</td></tr>
+          </table>
+        </div>`
+      : '';
+
     return `
       <div class="result-head">
         ${badge(data.alert)}
         <span class="big">${esc(data.decision_label)}</span>
       </div>
+      ${failureDetail}
       <table class="kv">
         <tr><td>Kode keputusan</td><td><code>${esc(data.decision)}</code></td></tr>
         <tr><td>Alasan</td><td>${esc(data.reason)}</td></tr>
         <tr><td>Plat</td><td><code>${esc(data.plate_text) || '—'}</code> (${data.plate_confidence.toFixed(2)})</td></tr>
+        <tr><td>OCR mentah</td><td>${rawOcr.trim() ? `<code>${esc(rawOcr.trim())}</code>` : '—'}</td></tr>
+        <tr><td>Deteksi kendaraan</td><td>${vehicleStatus}</td></tr>
+        <tr><td>Vehicle-First Gate</td><td>${gateInfo}</td></tr>
         ${showSticker ? `<tr><td>Stiker</td><td><code>${esc(data.sticker_code) || '—'}</code> (${data.sticker_confidence.toFixed(2)})</td></tr>` : ''}
         <tr><td>Skor fusi</td><td>${data.fused_score.toFixed(2)}${showSticker ? ` (plat ${data.plate_score.toFixed(2)} / stiker ${data.sticker_score.toFixed(2)})` : ''}</td></tr>
         <tr><td>Sumber citra</td><td>${data.sources}</td></tr>
@@ -159,6 +192,7 @@
         <tr><td>Pembacaan plat</td><td>${data.plate_enabled ? 'Aktif' : 'Nonaktif'}</td></tr>
         ${showSticker ? `<tr><td>Pembacaan stiker</td><td>${data.sticker_enabled ? 'Aktif' : 'Nonaktif'}</td></tr>` : ''}
         ${vehicle}
+        ${vehicleBooking}
         <tr><td>Session</td><td><code>${esc(data.session_id)}</code></td></tr>
       </table>
       ${data.snapshot_url ? `<p><img class="snapshot" src="/${esc(data.snapshot_url)}" alt="snapshot"></p>` : ''}

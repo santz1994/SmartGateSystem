@@ -55,31 +55,68 @@
     if (!data || !natW || !natH) return;
     const sx = slot.overlay.width / natW;
     const sy = slot.overlay.height / natH;
-    const colors = { plate: '#22e06a', sticker: '#ffb020' };
+    // Vehicle-First: kendaraan cyan, plat hijau di dalamnya, person redup/diagnostik.
+    const colors = {
+      vehicle: '#00e5ff',
+      plate: '#22e06a',
+      sticker: '#ffb020',
+      person: 'rgba(255,255,255,0.35)',
+    };
+    // Gambar dari yang terbesar ke terkecil: kendaraan -> plat -> person.
+    const order = { vehicle: 0, plate: 1, sticker: 2, person: 3 };
+    const boxes = [];
     for (const frame of data.frames || []) {
-      for (const det of frame.detections || []) {
-        const [x1, y1, x2, y2] = det.bbox;
-        if (!det.primary) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.30)';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
-          continue;
-        }
-        ctx.strokeStyle = colors[det.kind] || '#ffffff';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
-        ctx.font = '14px sans-serif';
-        const tag = `${det.kind} ${det.confidence.toFixed(2)}`;
-        ctx.fillStyle = colors[det.kind] || '#ffffff';
-        ctx.fillRect(x1 * sx, y1 * sy - 18, ctx.measureText(tag).width + 8, 18);
-        ctx.fillStyle = '#000';
-        ctx.fillText(tag, x1 * sx + 4, y1 * sy - 4);
-      }
+      for (const det of frame.detections || []) boxes.push(det);
     }
+    boxes.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+
+    for (const det of boxes) {
+      const [x1, y1, x2, y2] = det.bbox;
+      const color = colors[det.kind] || '#ffffff';
+      const isVehicle = det.kind === 'vehicle';
+      const isPerson = det.kind === 'person';
+      const isSticker = det.kind === 'sticker';
+      const secondary = !det.primary && !isVehicle && !isPerson;
+      const rejected = Boolean(det.rejected);
+
+      if (isPerson) {
+        // Person tanpa kendaraan: tipis & redup — informasi diagnostik saja,
+        // tidak pernah memicu OCR (Vehicle-First Containment Gate).
+        ctx.strokeStyle = colors.person;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
+        ctx.setLineDash([]);
+      } else if (secondary || rejected) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.30)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
+      } else {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = isVehicle ? 3 : 3;
+        ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
+      }
+
+      if (secondary || rejected) continue;
+      const name = det.class_name || det.kind;
+      const tag = isSticker ? `${det.kind} ${det.confidence.toFixed(2)}` : `${name} ${det.confidence.toFixed(2)}`;
+      ctx.font = isPerson ? '11px sans-serif' : '14px sans-serif';
+      const tagW = ctx.measureText(tag).width + 8;
+      const tagH = isPerson ? 14 : 18;
+      ctx.fillStyle = isPerson ? 'rgba(60,60,60,0.75)' : color;
+      ctx.fillRect(x1 * sx, y1 * sy - tagH, tagW, tagH);
+      ctx.fillStyle = isPerson ? '#ddd' : '#000';
+      ctx.fillText(tag, x1 * sx + 4, y1 * sy - (isPerson ? 3 : 4));
+    }
+
     if (data.plate_text) {
       ctx.font = 'bold 18px sans-serif';
       ctx.fillStyle = '#22e06a';
       ctx.fillText(`${data.plate_text} (${data.plate_confidence.toFixed(2)})`, 10, slot.overlay.height - 12);
+    } else if (data.gate && data.gate.fast_exit) {
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillStyle = '#ffb020';
+      ctx.fillText('Gate: 0 panggilan OCR', 10, slot.overlay.height - 12);
     }
   }
 

@@ -28,6 +28,82 @@ diproses oleh pipeline stiker/fallback dan belum menjadi kelas YOLO terpisah.
 Jika stiker akan dilatih, anotasi stiker harus ditambahkan secara konsisten
 terlebih dahulu.
 
+### Skema 6 Kelas v8 (Multi-Class — Vehicle-First)
+
+Untuk model **v8 Multi-Class**, dataset memakai `plat-nomor/data_v8_multiclass.yaml`:
+
+```yaml
+nc: 6
+names: ['number-plate', 'car', 'motorcycle', 'bus', 'truck', 'person']
+```
+
+| `class_id` | Nama | Asal label |
+| :--- | :--- | :--- |
+| `0` | `number-plate` | anotasi manual (dipertahankan apa adanya) |
+| `1` | `car` | auto-label COCO (`2`) |
+| `2` | `motorcycle` | auto-label COCO (`3`) |
+| `3` | `bus` | auto-label COCO (`5`) |
+| `4` | `truck` | auto-label COCO (`7`) |
+| `5` | `person` | auto-label COCO (`0`) |
+
+Urutan kelas **wajib** persis seperti di atas — juga di `app/config.py::MULTI_CLASS_NAMES`
+dan `tools/autolabel_multiclass.py::SGS_CLASS_NAMES`. Model v8 mendukung
+*Vehicle-First Containment Gate*; model v7 (1 kelas `number-plate`) tetap
+didukung tanpa perubahan.
+
+### Semi-Auto-Labeling 6 Kelas: `tools/autolabel_multiclass.py`
+
+Skrip ini **mempertahankan seluruh label asli `0 number-plate`** lalu menambahkan
+kelas `1..5` dari model pretrained COCO (`yolo11n.pt` / `yolov8n.pt`) dengan
+pemetaan `2→1`, `3→2`, `5→3`, `7→4`, `0→5`. Kelas COCO lain (pohon, dinding,
+monitor, dst.) **tidak** dipetakan — objek tersebut menjadi *background*.
+
+```powershell
+# 1) Label normal pada split train / valid / test
+.venv\Scripts\python.exe "Tugas Citra Digital\prototype\tools\autolabel_multiclass.py" `
+    --images "Tugas Citra Digital\prototype\plat-nomor\train\images" `
+    --labels "Tugas Citra Digital\prototype\plat-nomor\train\labels" `
+    --model yolo11n.pt --conf 0.25 --imgsz 640
+
+# 2) Simulasi dulu tanpa menyentuh file + ringkasan statistik per kelas
+.venv\Scripts\python.exe "...tools\autolabel_multiclass.py" --images ... --labels ... --dry-run
+
+# 3) Hard-negative: manusia membawa plat (HANYA kelas 5, tanpa kendaraan & tanpa plat)
+.venv\Scripts\python.exe "...tools\autolabel_multiclass.py" --images "...plat-nomor\distractors\person_with_plate" `
+    --labels "...plat-nomor\distractors\person_with_plate\labels" --hard-negative person_with_plate
+
+# 4) Hard-negative: pohon / dinding -> .txt KOSONG sebagai background negatif
+.venv\Scripts\python.exe "...tools\autolabel_multiclass.py" --images "...plat-nomor\distractors\trees_walls" `
+    --labels "...plat-nomor\distractors\trees_walls\labels" --hard-negative trees_walls
+```
+
+### Strategi Hard-Negative / Distraktor
+
+*Vehicle-First Containment Gate* hanya kuat bila model **tidak pernah** melihat
+plat tanpa kotak kendaraan sebagai contoh positif. Karena itu dua folder
+distraktor wajib disertakan sebagai **latar negatif**:
+
+| Folder | Profil `--hard-negative` | Label yang ditulis | Tujuan |
+| :--- | :--- | :--- | :--- |
+| `distractors/person_with_plate/` | `person_with_plate` | hanya `5 person` | manusia memegang plat **tanpa** kendaraan → gate harus *fast-exit* |
+| `distractors/trees_walls/` | `trees_walls` | `.txt` **kosong** | pohon/dinding/tembok → *background negative* murni |
+
+> Pada profil `person_with_plate`, label `0 number-plate` yang mungkin sudah ada
+> **sengaja dibuang** (`--drop-plate-labels` juga tersedia untuk mode normal).
+> Ini adalah semantik hard-negative, bukan kehilangan data.
+
+### Stratifikasi 6 Kelas + Background (`tools/prepare_kfold.py`)
+
+```powershell
+.venv\Scripts\python.exe "Tugas Citra Digital\prototype\tools\prepare_kfold.py" `
+    --data-root "Tugas Citra Digital\prototype\plat-nomor" --k 5 --multiclass
+```
+
+Flag `--multiclass` menambahkan **profil kelas** ke stratum
+(`background`, `plate`, `plate+veh12+person`, `veh34`, `person`, dst.) dan
+menulis YAML fold dengan `nc: 6`. Tanpa flag tersebut, perilaku k-fold v7
+(1 kelas `number-plate`) tetap identik dengan sebelumnya.
+
 ### Mengonversi dan menggabungkan data
 
 Konversi COCO ke YOLO:

@@ -1906,6 +1906,476 @@ def test_phase4_architecture_regression() -> None:
         db._settings_cache.clear()
 
 
+def test_vehicle_first_containment_gate() -> None:
+    print("Vehicle-First Containment Gate (v8 Multi-Class, Tahap 2)")
+    from app import config as _config
+
+    def det(kind, x1, y1, x2, y2, class_name=None, conf=0.9):
+        return pipeline.Detection(
+            kind=kind,
+            quad=[[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+            confidence=conf,
+            crop=None,
+            meta={"class_name": class_name or kind},
+        )
+
+    # --- Geometri containment -------------------------------------------
+    plate = (220, 300, 380, 360)
+    car = (100, 100, 500, 400)
+    check(
+        "rasio irisan plat di dalam mobil = 1.0",
+        abs(pipeline.containment_ratio(plate, car) - 1.0) < 1e-6,
+        f"(dapat {pipeline.containment_ratio(plate, car)})",
+    )
+    check("plat di dalam kotak mobil -> lolos", pipeline.plate_inside_vehicle(plate, [car]))
+    check(
+        "pusat plat dengan margin 5% masih dianggap di dalam",
+        pipeline.center_inside((80, 340, 130, 390), car, 0.05),
+    )
+    check(
+        "plat jauh di luar kendaraan -> ditolak",
+        not pipeline.plate_inside_vehicle((600, 20, 780, 90), [car]),
+    )
+
+    # --- Skenario gate ---------------------------------------------------
+    scene = pipeline.SceneDetections(
+        plates=[det("plate", 220, 300, 380, 360, "number-plate")],
+        vehicles=[det("vehicle", 100, 100, 500, 400, "car")],
+        persons=[],
+        model_nc=6,
+    )
+    gate = pipeline.apply_containment_gate(scene)
+    check("plat di dalam kotak kendaraan lolos ke OCR", gate.passed and not gate.fast_exit)
+    check("gate meneruskan kandidat plat yang lolos", len(gate.plates) == 1)
+    check("gate mencatat kelas kendaraan", gate.vehicle_classes == ["car"], f"(dapat {gate.vehicle_classes})")
+
+    person_only = pipeline.SceneDetections(
+        plates=[det("plate", 220, 300, 380, 360, "number-plate")],
+        vehicles=[],
+        persons=[det("person", 150, 120, 450, 480, "person")],
+        model_nc=6,
+    )
+    gate_person = pipeline.apply_containment_gate(person_only)
+    check(
+        "plat di dalam kotak person tanpa kendaraan -> FAST-EXIT",
+        not gate_person.passed and gate_person.fast_exit,
+    )
+    check(
+        "alasan fast-exit jelas (manusia membawa plat diabaikan)",
+        gate_person.reason == _config.GATE_SKIP_REASON,
+        f"(dapat {gate_person.reason!r})",
+    )
+
+    outside = pipeline.SceneDetections(
+        plates=[det("plate", 600, 100, 780, 160, "number-plate")],
+        vehicles=[det("vehicle", 100, 100, 500, 400, "car")],
+        persons=[],
+        model_nc=6,
+    )
+    gate_out = pipeline.apply_containment_gate(outside)
+    check(
+        "plat di luar kotak kendaraan (pohon/tembok) -> ditolak & 0 OCR",
+        not gate_out.passed and gate_out.fast_exit and not gate_out.plates,
+        f"(dapat {gate_out.reason})",
+    )
+
+    empty = pipeline.SceneDetections(plates=[], vehicles=[], persons=[], model_nc=6)
+    gate_empty = pipeline.apply_containment_gate(empty)
+    check(
+        "frame kosong -> FAST-EXIT 0 panggilan OCR",
+        not gate_empty.passed and gate_empty.fast_exit,
+    )
+
+    # Backward compatibility v7 Legacy 1-class (nc=1): gate harus dilewat.
+    legacy = pipeline.SceneDetections(
+        plates=[det("plate", 220, 300, 380, 360, "number-plate")],
+        vehicles=[],
+        persons=[det("person", 150, 120, 450, 480, "person")],
+        model_nc=1,
+    )
+    gate_v7 = pipeline.apply_containment_gate(legacy)
+    check(
+        "model v7 1-class (nc=1) -> gate dilewati tanpa regresi",
+        gate_v7.passed and not gate_v7.fast_exit and len(gate_v7.plates) == 1,
+    )
+    check("v7: gate tidak aktif", not gate_v7.multi_class)
+    check("v8: gate aktif", gate_person.multi_class)
+
+
+def test_fast_exit_zero_ocr_calls() -> None:
+    print("Fast-Exit 0 panggilan OCR & diagnostik gagal baca (Tahap 2 & 4)")
+    import numpy as np
+
+    from app import ocr as _ocr
+    from app import service as _service
+
+    image = np.full((360, 640, 3), 40, dtype=np.uint8)
+
+    def det(kind, x1, y1, x2, y2, class_name=None, conf=0.9, with_crop=False):
+        crop = np.full((40, 140, 3), 180, dtype=np.uint8) if with_crop else None
+        return pipeline.Detection(
+            kind=kind,
+            quad=[[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+            confidence=conf,
+            crop=crop,
+            meta={"class_name": class_name or kind, "raw_crop": crop, "border": 0.5},
+        )
+
+    calls = {"n": 0}
+    orig_scene = pipeline.detect_scene
+    orig_robust = _ocr.read_plate_robust
+    orig_read = _ocr.read_plate
+
+    def counting_robust(*args, **kwargs):
+        calls["n"] += 1
+        return ("B1234XYZ", 0.95, "mock")
+
+    def counting_read(*args, **kwargs):
+        calls["n"] += 1
+        return ("B1234XYZ", 0.95, "mock")
+
+    try:
+        _ocr.read_plate_robust = counting_robust
+        _ocr.read_plate = counting_read
+
+        # 1) Person membawa plat, TANPA kendaraan -> 0 panggilan OCR.
+        pipeline.detect_scene = lambda *a, **k: pipeline.SceneDetections(
+            plates=[det("plate", 220, 300, 380, 360, "number-plate", with_crop=True)],
+            vehicles=[],
+            persons=[det("person", 150, 120, 450, 480, "person")],
+            model_nc=6,
+            backend="onnxruntime",
+        )
+        calls["n"] = 0
+        res_person = _service._process_frame("cam1", image, "gate", "sess1", fast=True)
+        check("person tanpa kendaraan -> 0 panggilan OCR", calls["n"] == 0, f"(dapat {calls['n']})")
+        check("frame menandai fast-exit gate", res_person.gate_fast_exit and not res_person.gate_passed)
+        check("status kendaraan: tidak terdeteksi", res_person.vehicle_detected is False)
+        check("alasan gate tercatat di frame", "Tidak ada kendaraan terdeteksi" in res_person.gate_reason)
+
+        # 2) Plat di luar kotak kendaraan (pohon/tembok) -> 0 panggilan OCR.
+        pipeline.detect_scene = lambda *a, **k: pipeline.SceneDetections(
+            plates=[det("plate", 560, 40, 760, 110, "number-plate", with_crop=True)],
+            vehicles=[det("vehicle", 100, 100, 500, 400, "car")],
+            persons=[],
+            model_nc=6,
+            backend="onnxruntime",
+        )
+        calls["n"] = 0
+        res_out = _service._process_frame("cam1", image, "gate", "sess2", fast=True)
+        check("plat di luar kendaraan -> 0 panggilan OCR", calls["n"] == 0, f"(dapat {calls['n']})")
+        check("kotak plat ditandai ditolak", all(d.meta.get("rejected") for d in res_out.detections if d.kind == "plate"))
+
+        # 3) Plat di dalam kendaraan -> OCR dijalankan & hasil lolos.
+        pipeline.detect_scene = lambda *a, **k: pipeline.SceneDetections(
+            plates=[det("plate", 220, 300, 380, 360, "number-plate", with_crop=True)],
+            vehicles=[det("vehicle", 100, 100, 500, 400, "car")],
+            persons=[],
+            model_nc=6,
+            backend="onnxruntime",
+        )
+        calls["n"] = 0
+        res_ok = _service._process_frame("cam1", image, "gate", "sess3", fast=True)
+        check("plat di dalam kendaraan -> OCR tetap dipanggil", calls["n"] >= 1, f"(dapat {calls['n']})")
+        check("OCR terbaca & diteruskan", res_ok.plate_text == "B1234XYZ", f"(dapat {res_ok.plate_text})")
+        check("gate passed untuk plat di dalam kendaraan", res_ok.gate_passed and not res_ok.gate_fast_exit)
+        check("vehicle_class terdeteksi", res_ok.vehicle_detected and res_ok.vehicle_classes == ["car"])
+        kinds = {d.kind for d in res_ok.detections}
+        check(
+            "overlay memuat kotak kendaraan + plat",
+            "vehicle" in kinds and "plate" in kinds,
+            f"(dapat {kinds})",
+        )
+
+        # 4) Model v7 1-class (nc=1) -> tetap memanggil OCR tanpa gate.
+        pipeline.detect_scene = lambda *a, **k: pipeline.SceneDetections(
+            plates=[det("plate", 220, 300, 380, 360, "number-plate", with_crop=True)],
+            vehicles=[],
+            persons=[],
+            model_nc=1,
+            backend="onnxruntime",
+        )
+        calls["n"] = 0
+        res_v7 = _service._process_frame("cam1", image, "gate", "sess4", fast=True)
+        check("model v7 1-class tetap memanggil OCR (tanpa regresi)", calls["n"] >= 1, f"(dapat {calls['n']})")
+        check("model v7: gate tidak aktif", not res_v7.gate_active)
+    finally:
+        pipeline.detect_scene = orig_scene
+        _ocr.read_plate_robust = orig_robust
+        _ocr.read_plate = orig_read
+
+
+def test_bookings_only_vehicle_auto_open() -> None:
+    print("Otorisasi Jadwal / Izin (vehicle_bookings) -> AUTO_OPEN (Tahap 4)")
+    import tempfile
+    from pathlib import Path as _Path
+
+    from app import config as _config
+    from app import db as _db
+    from app import service as _service
+
+    # Plat ini sengaja TIDAK ada di master_vehicles — hanya di vehicle_bookings.
+    plate_display = "L 4321 ABC"
+    plate_ocr = "L4321ABC"
+
+    orig_db = _config.DB_PATH
+    orig_snap = _config.SNAPSHOT_DIR
+    orig_process = _service._process_frame
+    with tempfile.TemporaryDirectory() as tmp:
+        _config.DB_PATH = _Path(tmp) / "bookings_test.db"
+        _config.SNAPSHOT_DIR = _Path(tmp) / "snaps"
+        _db._settings_cache.clear()
+        try:
+            _db.init_db(force=True)
+
+            def fake_process(label, image, cctv_role, session_id, **kwargs):
+                frame = _service.FrameResult(
+                    label=label,
+                    cctv_role=cctv_role,
+                    plate_text=plate_ocr,
+                    plate_confidence=0.95,
+                    plate_raw_text=plate_display,
+                    sharpness=120.0,
+                    frame_score=120.0,
+                    ocr_backend="mock",
+                    vehicle_classes=["car"],
+                    vehicle_detected=True,
+                )
+                frame.stages["original"] = image
+                return frame
+
+            _service._process_frame = fake_process
+            image = pipeline._np().full((360, 640, 3), 40, dtype="uint8")
+
+            def insert_booking(plate, status, valid_from, valid_until):
+                return _db.insert_vehicle_booking(
+                    plate_number=plate,
+                    visit_category="CARGO_LOGISTIC",
+                    driver_or_guest_name="Budi Santoso",
+                    company_or_vendor="PT Maju Jaya",
+                    visit_purpose_or_host="HRGA / Ibu Rina",
+                    bc_doc_type="BC 4.0",
+                    bc_doc_number="000123-20261211",
+                    valid_from=valid_from,
+                    valid_until=valid_until,
+                    status=status,
+                    created_by="hrga1",
+                )
+
+            # 1) Plat HANYA ada di vehicle_bookings (tidak di master_vehicles) & aktif.
+            check(
+                "bacaan OCR lolos gerbang NRKB",
+                ocr._looks_like_plate(plate_ocr),
+                f"(dapat {plate_ocr})",
+            )
+            check(
+                "plat uji tidak terdaftar di master_vehicles",
+                _db.find_vehicle(plate_ocr, None) is None,
+            )
+            booking_id = insert_booking(plate_display, "ACTIVE", "2000-01-01 00:00:00", "2099-01-01 00:00:00")
+            check("pencocokan plat kebal spasi + huruf besar/kecil", _db.active_vehicle_booking(plate_ocr) is not None)
+            check(
+                "input 'B 1234 XYZ' == OCR 'B1234XYZ'",
+                _db.normalize_plate_key(plate_display) == _db.normalize_plate_key(plate_ocr),
+            )
+
+            res = _service.evaluate(
+                [("cam1", image, "gate")], source="cctv", persist=True, fast=True, direction="IN"
+            )
+            check(
+                "plat hanya di vehicle_bookings aktif -> AUTO_OPEN",
+                res.decision == fusion.AUTO_OPEN,
+                f"(dapat {res.decision}: {res.reason})",
+            )
+            check("alasan menyebut Jadwal / Izin aktif (HRGA)", "HRGA" in res.reason, f"(dapat {res.reason!r})")
+            check("matched_vehicle_booking terisi", res.matched_vehicle_booking is not None)
+            check("tidak ada match master_vehicles", res.matched_vehicle is None)
+
+            log_row = _db.get_gate_log(res.log_id) if res.log_id else None
+            check("gate_logs tersimpan untuk AUTO_OPEN", log_row is not None)
+            check("log tercatat AUTO_OPEN", log_row["decision"] == "AUTO_OPEN")
+            check(
+                "metadata kunjungan terisi dari vbk",
+                log_row["driver_or_guest_name"] == "Budi Santoso"
+                and log_row["company_or_vendor"] == "PT Maju Jaya"
+                and log_row["visit_category"] == "CARGO_LOGISTIC",
+                f"(dapat {dict(log_row)})",
+            )
+            check(
+                "dokumen BC terisi dari vbk",
+                log_row["bc_doc_type"] == "BC 4.0" and log_row["bc_doc_number"] == "000123-20261211",
+            )
+
+            # 2) Jadwal DIBATALKAN -> bukan AUTO_OPEN.
+            _db.update_vehicle_booking_status(booking_id, "CANCELLED")
+            _service._recent_log_plates.clear()
+            res_cancel = _service.evaluate(
+                [("cam1", image, "gate")], source="cctv", persist=True, fast=True, direction="IN"
+            )
+            check(
+                "jadwal dibatalkan -> bukan AUTO_OPEN",
+                res_cancel.decision != fusion.AUTO_OPEN,
+                f"(dapat {res_cancel.decision}: {res_cancel.reason})",
+            )
+
+            # 3) Jadwal di LUAR rentang waktu -> bukan AUTO_OPEN.
+            _db.update_vehicle_booking(booking_id, status="ACTIVE")
+            _db.update_vehicle_booking(
+                booking_id, valid_from="2000-01-01 00:00:00", valid_until="2000-01-02 00:00:00"
+            )
+            _service._recent_log_plates.clear()
+            res_window = _service.evaluate(
+                [("cam1", image, "gate")], source="cctv", persist=True, fast=True, direction="IN"
+            )
+            check(
+                "jadwal di luar rentang waktu -> bukan AUTO_OPEN",
+                res_window.decision != fusion.AUTO_OPEN,
+                f"(dapat {res_window.decision}: {res_window.reason})",
+            )
+
+            # 4) Confidence di antara floor dan ambang -> LOW_CONFIDENCE + detail jadwal.
+            def weak_process(label, image, cctv_role, session_id, **kwargs):
+                frame = _service.FrameResult(
+                    label=label,
+                    cctv_role=cctv_role,
+                    plate_text=plate_ocr,
+                    plate_confidence=0.72,
+                    plate_raw_text=plate_display,
+                    sharpness=120.0,
+                    frame_score=120.0,
+                    ocr_backend="mock",
+                )
+                frame.stages["original"] = image
+                return frame
+
+            _db.update_vehicle_booking(
+                booking_id, valid_from="2000-01-01 00:00:00", valid_until="2099-01-01 00:00:00"
+            )
+            _service._process_frame = weak_process
+            _service._recent_log_plates.clear()
+            res_low = _service.evaluate(
+                [("cam1", image, "gate")], source="cctv", persist=True, fast=True, direction="IN"
+            )
+            check(
+                "confidence antara floor dan ambang -> LOW_CONFIDENCE",
+                res_low.decision == fusion.LOW_CONFIDENCE,
+                f"(dapat {res_low.decision}: {res_low.reason})",
+            )
+            check(
+                "detail jadwal aktif tampil di alasan log",
+                "HRGA" in res_low.reason,
+                f"(dapat {res_low.reason!r})",
+            )
+
+            # 5) fusion.decide murni: vbk aktif tanpa match master -> AUTO_OPEN.
+            vbk = _db.active_vehicle_booking(plate_ocr)
+            dec, rsn = fusion.decide(
+                plate_text=plate_ocr,
+                plate_confidence=0.95,
+                sticker_code=None,
+                sticker_confidence=0.0,
+                fused_score=0.95,
+                match=None,
+                vehicle_booking=vbk,
+                thresholds={"low_confidence_floor": 0.60, "fused_confidence_threshold": 0.90,
+                            "plat_confidence_threshold": 0.85, "sticker_confidence_threshold": 0.80},
+            )
+            check("decide(vbk aktif, tanpa match) -> AUTO_OPEN", dec == fusion.AUTO_OPEN, f"(dapat {rsn})")
+        finally:
+            _service._process_frame = orig_process
+            _config.DB_PATH = orig_db
+            _config.SNAPSHOT_DIR = orig_snap
+            _db._settings_cache.clear()
+
+
+def test_autolabel_multiclass_mapping() -> None:
+    print("Auto-labeling 6 kelas v8 & pemetaan COCO (Tahap 3)")
+    import tempfile
+    from pathlib import Path as _Path
+
+    from tools import autolabel_multiclass as _al
+
+    check(
+        "skema 6 kelas v8 urut & benar",
+        _al.SGS_CLASS_NAMES
+        == ("number-plate", "car", "motorcycle", "bus", "truck", "person"),
+        f"(dapat {_al.SGS_CLASS_NAMES})",
+    )
+    check("nc = 6", _al.SGS_NC == 6)
+    check(
+        "pemetaan COCO -> v8 persis 2->1, 3->2, 5->3, 7->4, 0->5",
+        _al.COCO_TO_SGS == {2: 1, 3: 2, 5: 3, 7: 4, 0: 5},
+        f"(dapat {_al.COCO_TO_SGS})",
+    )
+    check("COCO 2 (car) -> 1", _al.map_coco_to_sgs(2) == 1)
+    check("COCO 3 (motorcycle) -> 2", _al.map_coco_to_sgs(3) == 2)
+    check("COCO 5 (bus) -> 3", _al.map_coco_to_sgs(5) == 3)
+    check("COCO 7 (truck) -> 4", _al.map_coco_to_sgs(7) == 4)
+    check("COCO 0 (person) -> 5", _al.map_coco_to_sgs(0) == 5)
+    check("COCO 56 (potted plant) -> background", _al.map_coco_to_sgs(56) is None)
+    check("COCO 62 (tv/monitor) -> background", _al.map_coco_to_sgs(62) is None)
+
+    existing = [
+        "0 0.500000 0.500000 0.200000 0.100000",
+        "9 0.100000 0.100000 0.100000 0.100000",  # kelas lama tak valid -> dibuang
+        "baris rusak",
+    ]
+    kept = _al.keep_plate_labels(existing)
+    check("label plat asli dipertahankan utuh", len(kept) == 1 and kept[0].startswith("0 "), f"(dapat {kept})")
+
+    merged = _al.merge_labels(
+        existing, [(1, 0.3, 0.3, 0.2, 0.2), (5, 0.6, 0.6, 0.1, 0.2), (4, 0.7, 0.7, 0.1, 0.1)]
+    )
+    classes = {int(line.split()[0]) for line in merged}
+    check("merge menambah kelas 1..5 tanpa mengubah plat", classes == {0, 1, 4, 5}, f"(dapat {classes})")
+
+    # Profil hard-negative person_with_plate: hanya kelas 5 (tanpa plat & kendaraan).
+    person_only = _al.merge_labels(
+        existing,
+        [(1, 0.3, 0.3, 0.2, 0.2), (5, 0.6, 0.6, 0.1, 0.2)],
+        keep_plates=False,
+        include_classes={_al.PERSON_CLASS_ID},
+    )
+    check(
+        "person_with_plate: hanya '5: person' tanpa kendaraan",
+        person_only and {int(line.split()[0]) for line in person_only} == {5},
+        f"(dapat {person_only})",
+    )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _Path(tmp)
+        images = root / "images"
+        labels = root / "labels"
+        images.mkdir()
+        labels.mkdir()
+        import numpy as np
+        import cv2
+
+        for name in ("alpha", "beta"):
+            cv2.imwrite(str(images / f"{name}.jpg"), np.full((60, 80, 3), 120, dtype=np.uint8))
+        (labels / "alpha.txt").write_text(
+            "0 0.500000 0.500000 0.200000 0.100000\n", encoding="utf-8"
+        )
+
+        # Mode normal tanpa model COCO: plat dipertahankan, kelas lain kosong.
+        stats = _al.label_directory(images, labels, model=None, dry_run=True)
+        check("dry-run menghitung label plat yang dipertahankan", stats.kept_plate_labels == 1)
+        check("dry-run tidak mengubah file", (labels / "alpha.txt").read_text(encoding="utf-8").strip().startswith("0 "))
+
+        # Hard-negative trees_walls: .txt kosong sebagai background negatif.
+        bg_images = root / "bg" / "images"
+        bg_labels = root / "bg" / "labels"
+        bg_images.mkdir(parents=True)
+        bg_labels.mkdir(parents=True)
+        cv2.imwrite(str(bg_images / "tree1.jpg"), np.full((60, 80, 3), 30, dtype=np.uint8))
+        (bg_labels / "tree1.txt").write_text("0 0.5 0.5 0.2 0.1\n", encoding="utf-8")
+        bg_stats = _al.label_directory(
+            bg_images, bg_labels, model=None, hard_negative="trees_walls", dry_run=False
+        )
+        check("trees_walls: label dibuat kosong (background negatif)", (bg_labels / "tree1.txt").read_text(encoding="utf-8") == "")
+        check("trees_walls: seluruh citra dihitung background", bg_stats.empty_labels == 1 and bg_stats.images == 1)
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -1940,6 +2410,10 @@ def main() -> int:
         test_decide,
         test_geometry,
         test_end_to_end,
+        test_vehicle_first_containment_gate,
+        test_fast_exit_zero_ocr_calls,
+        test_bookings_only_vehicle_auto_open,
+        test_autolabel_multiclass_mapping,
     ]
     for test in tests:
         test()

@@ -44,9 +44,23 @@ class FrameResult:
     is_best_frame: bool = False
     ocr_backend: str = ""
     vehicle_class: str | None = None
+    # --- Vehicle-First Multi-Class (v8) ---
+    vehicle_classes: list[str] = field(default_factory=list)
+    vehicle_detected: bool = False
+    gate_active: bool = False
+    gate_passed: bool = True
+    gate_fast_exit: bool = False
+    gate_reason: str = ""
+    model_nc: int = 0
+    detector_backend: str = ""
     diagnostic_paths: list[str] = field(default_factory=list)
     detections: list[pipeline.Detection] = field(default_factory=list)
     stages: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def ocr_skipped(self) -> bool:
+        """True bila Vehicle-First Containment Gate membatalkan seluruh panggilan OCR."""
+        return self.gate_fast_exit
 
 
 @dataclass
@@ -66,12 +80,16 @@ class EvaluationResult:
     sources: int
     matched_vehicle: dict[str, Any] | None
     matched_booking: dict[str, Any] | None
+    matched_vehicle_booking: dict[str, Any] | None
     snapshot_url: str | None
     log_id: int | None
     frames: list[FrameResult]
     thresholds: dict[str, float]
     ocr_backend: str
     vehicle_class: str | None = None
+    vehicle_classes: list[str] = field(default_factory=list)
+    vehicle_detected: bool = False
+    gate: dict[str, Any] = field(default_factory=dict)
     db_available: bool = True
     plate_enabled: bool = True
     sticker_enabled: bool = True
@@ -90,6 +108,9 @@ class EvaluationResult:
             "reason": self.reason,
             "plate_text": self.plate_text,
             "plate_confidence": self.plate_confidence,
+            "plate_raw_text": next(
+                (f.plate_raw_text for f in self.frames if f.plate_raw_text), ""
+            ),
             "sticker_code": self.sticker_code,
             "sticker_confidence": self.sticker_confidence,
             "fused_score": self.fused_score,
@@ -98,6 +119,7 @@ class EvaluationResult:
             "sources": self.sources,
             "matched_vehicle": self.matched_vehicle,
             "matched_booking": self.matched_booking,
+            "matched_vehicle_booking": self.matched_vehicle_booking,
             "snapshot_url": self.snapshot_url,
             "log_id": self.log_id,
             "log_deduped": self.log_deduped,
@@ -105,6 +127,9 @@ class EvaluationResult:
             "ocr_backend": self.ocr_backend,
             "vehicle_class": self.vehicle_class,
             "vehicle_class_label": vehicles.label(self.vehicle_class),
+            "vehicle_classes": list(self.vehicle_classes),
+            "vehicle_detected": self.vehicle_detected,
+            "gate": self.gate,
             "db_available": self.db_available,
             "plate_enabled": self.plate_enabled,
             "sticker_enabled": self.sticker_enabled,
@@ -121,6 +146,7 @@ class EvaluationResult:
                     "is_assist": f.is_assist,
                     "image_path": f.image_path,
                     "plate_text": f.plate_text,
+                    "plate_raw_text": f.plate_raw_text,
                     "plate_confidence": f.plate_confidence,
                     "sticker_code": f.sticker_code,
                     "sticker_confidence": f.sticker_confidence,
@@ -128,15 +154,26 @@ class EvaluationResult:
                     "frame_score": round(f.frame_score, 2),
                     "is_best_frame": f.is_best_frame,
                     "vehicle_class": f.vehicle_class,
+                    "vehicle_classes": list(f.vehicle_classes),
+                    "vehicle_detected": f.vehicle_detected,
+                    "gate_active": f.gate_active,
+                    "gate_passed": f.gate_passed,
+                    "gate_fast_exit": f.gate_fast_exit,
+                    "gate_reason": f.gate_reason,
+                    "ocr_skipped": f.ocr_skipped,
+                    "model_nc": f.model_nc,
+                    "detector_backend": f.detector_backend,
                     "diagnostic_paths": f.diagnostic_paths,
                     "vehicle_class_label": vehicles.label(f.vehicle_class),
                     "detections": [
                         {
                             "kind": d.kind,
+                            "class_name": d.meta.get("class_name"),
                             "confidence": d.confidence,
                             "payload": d.payload,
                             "bbox": d.bbox,
                             "primary": bool(d.meta.get("primary")),
+                            "rejected": bool(d.meta.get("rejected")),
                         }
                         for d in f.detections
                     ],
@@ -425,12 +462,17 @@ def _process_frame(
     gray = stages["gray"]
     sharpness = pipeline.laplacian_variance(gray)
 
+    # --- Vehicle-First Multi-Class (v8) -------------------------------------
+    # Single-Pass: detektor mengembalikan kendaraan + plat + person sekaligus.
+    # Model v7 Legacy (nc == 1) hanya menghasilkan plat -> gate otomatis dilewat.
+    scene = pipeline.detect_scene(image, roi=roi)
+
     # Multi-kendaraan: buang plat di luar zona gerbang / terlalu kecil, lalu buang
     # blob yang menelan kandidat lain — semua secara geometris, SEBELUM OCR.
     # Sisanya cukup 3 kandidat teratas: OCR itu mahal (~0,5 s per bacaan).
     plates: list[pipeline.Detection] = []
     if plate_enabled:
-        plates = pipeline.filter_gate_zone(pipeline.detect_plates(image, roi=roi), image.shape)
+        plates = pipeline.filter_gate_zone(scene.plates, image.shape)
         plates = pipeline.drop_swallowed(plates)
         # Kualitas kandidat (bingkai + struktur plat) didahulukan, kedekatan
         # gerbang pemecah seri — blob teks/video besar tidak boleh mengambil
@@ -440,6 +482,33 @@ def _process_frame(
             rescue = pipeline.frame_text_candidate(image, roi=roi)
             if rescue is not None:
                 plates.append(rescue)
+
+    # Vehicle-First Containment Gate: kandidat plat hanya diteruskan ke OCR bila
+    # berada di dalam kotak kendaraan. Tanpa kendaraan -> FAST-EXIT 0 panggilan OCR.
+    gate = (
+        pipeline.apply_containment_gate(
+            pipeline.SceneDetections(
+                plates=plates,
+                vehicles=scene.vehicles,
+                persons=scene.persons,
+                model_nc=scene.model_nc,
+                backend=scene.backend,
+            )
+        )
+        if plate_enabled
+        else pipeline.GateResult(
+            passed=True,
+            fast_exit=False,
+            reason="Pembacaan plat nonaktif — Vehicle-First Containment Gate tidak dijalankan",
+            plates=[],
+            vehicles=scene.vehicles,
+            persons=scene.persons,
+            vehicle_classes=scene.vehicle_classes(),
+            multi_class=scene.multi_class,
+            model_nc=scene.model_nc,
+        )
+    )
+
     stickers = pipeline.detect_stickers(image) if sticker_enabled and not fast else []
     # Blok warna jenuh di latar (video/layar) bukan stiker: buang yang gagal
     # terdekode agar kotak deteksi tidak "sibuk" menempel pada distraktor.
@@ -453,7 +522,29 @@ def _process_frame(
         is_assist=is_assist,
         sharpness=sharpness,
         stages=stages,
+        vehicle_classes=list(gate.vehicle_classes),
+        vehicle_detected=bool(gate.vehicles),
+        gate_active=gate.multi_class,
+        gate_passed=gate.passed,
+        gate_fast_exit=gate.fast_exit,
+        gate_reason=gate.reason,
+        model_nc=gate.model_nc,
+        detector_backend=scene.backend,
     )
+
+    # FAST-EXIT: berhenti SEBELUM PaddleOCR. 0 panggilan OCR dijamin karena
+    # blok evaluasi kandidat di bawah tidak pernah dieksekusi.
+    if plate_enabled and gate.fast_exit:
+        for det in plates:
+            det.meta["rejected"] = True
+        result.detections = [*gate.vehicles, *plates, *gate.persons, *stickers]
+        result.frame_score = pipeline.frame_score(
+            image, max((d.confidence for d in plates + stickers), default=0.0), sharpness=sharpness
+        )
+        return result
+
+    if plate_enabled and gate.plates:
+        plates = gate.plates
 
     if plate_enabled and plates:
         # Evaluasi semua kandidat terbatas dengan anggaran keras OCR per frame
@@ -530,6 +621,8 @@ def _process_frame(
 
         # PERF-3: Lazy rescue candidate — frame_text_candidate hanya dihitung
         # bila detektor utama belum menghasilkan satupun bacaan berformat NRKB.
+        # Pada model multi-class, kandidat penyelamat pun wajib berada di dalam
+        # kotak kendaraan (Vehicle-First Containment Gate yang sama).
         if (
             not fast
             and ocr_calls < max_ocr_calls
@@ -537,7 +630,12 @@ def _process_frame(
             and not any(d.meta.get("rescue") for d in plates)
         ):
             rescue = pipeline.frame_text_candidate(image, roi=roi)
-            if rescue is not None:
+            if rescue is not None and (
+                not gate.multi_class
+                or pipeline.plate_inside_vehicle(
+                    rescue.bbox, [det.bbox for det in gate.vehicles]
+                )
+            ):
                 plates.append(rescue)
                 eval_candidate(len(plates) - 1, rescue)
 
@@ -589,10 +687,15 @@ def _process_frame(
         result.sticker_confidence = confidence
         result.stages["sticker_crop"] = best_sticker.crop
 
-    result.detections = plates + stickers
-    detection_conf = max((d.confidence for d in result.detections), default=0.0)
+    # Overlay: kotak kendaraan (cyan) + plat di dalamnya (hijau) + person (diagnostik).
+    for det in [*gate.vehicles, *gate.persons]:
+        det.meta.setdefault("class_name", det.meta.get("class_name") or det.kind)
+    result.detections = [*gate.vehicles, *plates, *gate.persons, *stickers]
+    # Skor frame tetap dihitung dari plat+stiker agar pemilihan best frame tidak
+    # bergeser oleh confidence bodi kendaraan yang selalu tinggi.
+    detection_conf = max((d.confidence for d in plates + stickers), default=0.0)
     result.frame_score = pipeline.frame_score(image, detection_conf, sharpness=sharpness)
-    if plate_enabled and not fast and (
+    if plate_enabled and not fast and not gate.fast_exit and (
         not result.plate_text
         or result.plate_confidence < config.DEFAULTS["plat_confidence_threshold"]
     ):
@@ -716,6 +819,7 @@ def evaluate(
             sticker_confidence=s_conf,
             fused_score=sc.fused_score,
             match=m,
+            vehicle_booking=vbk,
             thresholds=thresholds,
         )
         return sc, p_text, p_conf, s_code, s_conf, m, bk, vbk, dec, rsn
@@ -813,6 +917,11 @@ def evaluate(
         )
     if not db_available:
         reason = "Database tidak tersedia — dialihkan ke satpam (fail-safe)"
+    # Vehicle-First Containment Gate: bila seluruh frame di-fast-exit sebelum OCR,
+    # tampilkan alasan gate yang spesifik (bukan "gagal baca" generik).
+    gate_exit = next((f for f in frames if f.gate_fast_exit), None)
+    if gate_exit is not None and plate_text is None:
+        reason = gate_exit.gate_reason
 
     visit_meta = _infer_visit_metadata(match, vbooking, explicit=metadata)
 
@@ -905,6 +1014,7 @@ def evaluate(
         sources=sources,
         matched_vehicle=dict(match) if match is not None else None,
         matched_booking=dict(booking) if booking is not None else None,
+        matched_vehicle_booking=dict(vbooking) if vbooking is not None else None,
         snapshot_url=snapshot_url,
         log_id=log_id,
         log_deduped=log_deduped,
@@ -913,6 +1023,17 @@ def evaluate(
         thresholds=thresholds,
         ocr_backend=next((f.ocr_backend for f in frames if f.ocr_backend), ocr.active_backend()),
         vehicle_class=next((f.vehicle_class for f in frames if f.vehicle_class), None),
+        vehicle_classes=sorted({c for f in frames for c in f.vehicle_classes}),
+        vehicle_detected=any(f.vehicle_detected for f in frames),
+        gate={
+            "active": any(f.gate_active for f in frames),
+            "passed": all(f.gate_passed for f in frames),
+            "fast_exit": any(f.gate_fast_exit for f in frames),
+            "reason": next((f.gate_reason for f in frames if f.gate_reason), ""),
+            "vehicle_classes": sorted({c for f in frames for c in f.vehicle_classes}),
+            "vehicle_detected": any(f.vehicle_detected for f in frames),
+            "model_nc": max((f.model_nc for f in frames), default=0),
+        },
         db_available=db_available,
         plate_enabled=plate_enabled,
         sticker_enabled=sticker_enabled,

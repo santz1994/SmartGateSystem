@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any
+from typing import Any, Iterable
 
 from . import config, vehicles
 
@@ -109,6 +109,209 @@ class Detection:
         xs = [p[0] for p in self.quad]
         ys = [p[1] for p in self.quad]
         return int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys))
+
+
+@dataclass
+class SceneDetections:
+    """Hasil deteksi satu frame: kendaraan, plat, dan person (Single-Pass ONNX).
+
+    ``model_nc`` adalah jumlah kelas model detektor:
+    ``nc >= 6`` -> model v8 Multi-Class (Vehicle-First Containment Gate aktif),
+    ``nc == 1`` -> model v7 Legacy (hanya ``number-plate``).
+    """
+
+    plates: list[Detection] = field(default_factory=list)
+    vehicles: list[Detection] = field(default_factory=list)
+    persons: list[Detection] = field(default_factory=list)
+    model_nc: int = 0
+    backend: str = "classic"
+
+    @property
+    def multi_class(self) -> bool:
+        return self.model_nc >= config.MULTI_CLASS_MIN_NC
+
+    @property
+    def all_detections(self) -> list[Detection]:
+        return [*self.vehicles, *self.plates, *self.persons]
+
+    def vehicle_classes(self) -> list[str]:
+        names: list[str] = []
+        for det in self.vehicles:
+            name = str(det.meta.get("class_name") or det.kind)
+            if name not in names:
+                names.append(name)
+        return names
+
+
+@dataclass
+class GateResult:
+    """Keluaran *Vehicle-First Containment Gate*.
+
+    ``fast_exit=True`` berarti pipeline wajib berhenti SEBELUM memanggil OCR
+    (0 panggilan PaddleOCR).
+    """
+
+    passed: bool
+    fast_exit: bool
+    reason: str
+    plates: list[Detection] = field(default_factory=list)
+    vehicles: list[Detection] = field(default_factory=list)
+    persons: list[Detection] = field(default_factory=list)
+    vehicle_classes: list[str] = field(default_factory=list)
+    multi_class: bool = False
+    model_nc: int = 0
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "active": self.multi_class,
+            "passed": self.passed,
+            "fast_exit": self.fast_exit,
+            "reason": self.reason,
+            "vehicle_classes": list(self.vehicle_classes),
+            "vehicle_count": len(self.vehicles),
+            "person_count": len(self.persons),
+            "plate_candidates": len(self.plates),
+            "model_nc": self.model_nc,
+        }
+
+
+# --- Vehicle-First Containment Gate -----------------------------------------
+
+def box_area(bbox: tuple[int, int, int, int]) -> float:
+    x1, y1, x2, y2 = bbox
+    return float(max(x2 - x1, 0) * max(y2 - y1, 0))
+
+
+def containment_ratio(
+    plate_bbox: tuple[int, int, int, int], vehicle_bbox: tuple[int, int, int, int]
+) -> float:
+    """Rasio luas irisan terhadap luas plat (``intersection_area / plate_area``)."""
+    px1, py1, px2, py2 = plate_bbox
+    vx1, vy1, vx2, vy2 = vehicle_bbox
+    ix1, iy1 = max(px1, vx1), max(py1, vy1)
+    ix2, iy2 = min(px2, vx2), min(py2, vy2)
+    inter = float(max(ix2 - ix1, 0) * max(iy2 - iy1, 0))
+    plate_area = box_area(plate_bbox)
+    if plate_area <= 0:
+        return 0.0
+    return inter / plate_area
+
+
+def center_inside(
+    plate_bbox: tuple[int, int, int, int],
+    vehicle_bbox: tuple[int, int, int, int],
+    margin: float | None = None,
+) -> bool:
+    """Titik pusat plat berada di dalam bbox kendaraan + toleransi margin 5%."""
+    margin = config.CONTAINMENT_CENTER_MARGIN if margin is None else float(margin)
+    px1, py1, px2, py2 = plate_bbox
+    cx, cy = (px1 + px2) / 2.0, (py1 + py2) / 2.0
+    vx1, vy1, vx2, vy2 = vehicle_bbox
+    mx = max(vx2 - vx1, 0.0) * margin
+    my = max(vy2 - vy1, 0.0) * margin
+    return (vx1 - mx) <= cx <= (vx2 + mx) and (vy1 - my) <= cy <= (vy2 + my)
+
+
+def plate_inside_vehicle(
+    plate_bbox: tuple[int, int, int, int],
+    vehicle_bboxes: Iterable[tuple[int, int, int, int]],
+    *,
+    overlap_min: float | None = None,
+    center_margin: float | None = None,
+) -> bool:
+    """Plat valid bila `overlap >= 0.65` ATAU pusatnya berada di dalam kendaraan."""
+    overlap_min = config.CONTAINMENT_OVERLAP_MIN if overlap_min is None else float(overlap_min)
+    for vehicle_bbox in vehicle_bboxes:
+        if containment_ratio(plate_bbox, vehicle_bbox) >= overlap_min:
+            return True
+        if center_inside(plate_bbox, vehicle_bbox, center_margin):
+            return True
+    return False
+
+
+def apply_containment_gate(scene: SceneDetections) -> GateResult:
+    """*Vehicle-First Containment Gate* untuk model multi-class (``nc >= 6``).
+
+    Kandidat ``number-plate`` **hanya** diteruskan ke OCR bila:
+
+    1. ada minimal satu kotak kendaraan (car / motorcycle / bus / truck), **dan**
+    2. plat berada di dalam kotak kendaraan tersebut
+       (``intersection_area / plate_area >= 0.65`` atau pusat plat di dalam
+       bbox kendaraan dengan margin 5%), **dan**
+    3. plat tidak sekadar berada di dalam kotak ``person`` tanpa kendaraan.
+
+    Model v7 Legacy (``nc == 1``) dilewatkan apa adanya (tanpa regresi).
+    """
+    vehicles = list(scene.vehicles)
+    persons = list(scene.persons)
+    plates = list(scene.plates)
+    vehicle_classes = scene.vehicle_classes()
+
+    if not scene.multi_class:
+        return GateResult(
+            passed=True,
+            fast_exit=False,
+            reason=(
+                f"Model v7 Legacy (nc={scene.model_nc}) — "
+                "Vehicle-First Containment Gate dilewati"
+            ),
+            plates=plates,
+            vehicles=vehicles,
+            persons=persons,
+            vehicle_classes=vehicle_classes,
+            multi_class=False,
+            model_nc=scene.model_nc,
+        )
+
+    if not vehicles:
+        return GateResult(
+            passed=False,
+            fast_exit=True,
+            reason=config.GATE_SKIP_REASON,
+            plates=[],
+            vehicles=vehicles,
+            persons=persons,
+            vehicle_classes=vehicle_classes,
+            multi_class=True,
+            model_nc=scene.model_nc,
+        )
+
+    vehicle_bboxes = [det.bbox for det in vehicles]
+    kept = [
+        det
+        for det in plates
+        if plate_inside_vehicle(det.bbox, vehicle_bboxes)
+    ]
+    if not kept:
+        return GateResult(
+            passed=False,
+            fast_exit=True,
+            reason=(
+                "Plat tidak berada di dalam kotak kendaraan — "
+                "kandidat plat di luar kendaraan (pohon/dinding/objek lepas) diabaikan"
+            ),
+            plates=[],
+            vehicles=vehicles,
+            persons=persons,
+            vehicle_classes=vehicle_classes,
+            multi_class=True,
+            model_nc=scene.model_nc,
+        )
+
+    return GateResult(
+        passed=True,
+        fast_exit=False,
+        reason=(
+            f"Plat berada di dalam kotak kendaraan ({', '.join(vehicle_classes)}) — "
+            "lolos Vehicle-First Containment Gate"
+        ),
+        plates=kept,
+        vehicles=vehicles,
+        persons=persons,
+        vehicle_classes=vehicle_classes,
+        multi_class=True,
+        model_nc=scene.model_nc,
+    )
 
 
 # --- Geometri -----------------------------------------------------------------
@@ -727,18 +930,22 @@ def plate_plausibility(crop: Any) -> tuple[str, str, int, float]:
     score = 0.6 * aspect_score + 0.4 * count_score
     return key, "vertical" if row_count >= 2 else "horizontal", glyphs, round(score, 4)
 
-def detect_plates(
+def detect_scene(
     image: Any,
     max_candidates: int = 12,
     roi: tuple[float, float, float, float] | None = None,
     conf: float | None = None,
     iou: float | None = None,
-) -> list[Detection]:
-    """Cari kandidat plat.
+) -> SceneDetections:
+    """Deteksi satu scene: kendaraan, plat, dan person (Single-Pass ONNX).
 
-    Backend dipilih otomatis: bila ``app.detect_yolo`` punya bobot YOLO yang
-    siap (env ``SGS_YOLO_WEIGHTS`` atau bobot ONNX/PT bawaan), pakai itu; kalau
-    tidak, jalur klasik OpenCV di bawah. Pemanggil tidak perlu tahu bedanya.
+    Backend dipilih otomatis: bila :mod:`app.detect_yolo` punya bobot yang siap
+    (env ``SGS_YOLO_WEIGHTS`` atau bobot ONNX/PT bawaan), pakai itu; kalau tidak,
+    jalur klasik OpenCV di bawah. Pemanggil tidak perlu tahu bedanya.
+
+    Detektor klasik tetap dipakai sebagai *fallback* kandidat plat bila YOLO
+    kosong (rekaman monitor / moiré), tetapi tidak pernah mensintesis kotak
+    kendaraan — jadi ``model_nc`` tetap menentukan apakah containment gate aktif.
     """
     from . import detect_yolo
     # Crop ROI dulu, baru gamma+CLAHE — pemrosesan citra berat hanya pada kotak
@@ -752,17 +959,41 @@ def detect_plates(
     detector_image = detection_preprocess(roi_image)
 
     if detect_yolo.available():
-        detections = detect_yolo.detect(detector_image, max_candidates, conf=conf, iou=iou)
+        scene = detect_yolo.detect_objects(detector_image, max_candidates, conf=conf, iou=iou)
         # Rekaman monitor dapat membuat pola plat berbeda jauh dari data
         # training YOLO (moire, pantulan, dan refresh layar). Dalam kondisi
         # itu YOLO bisa kosong meskipun papan plat terlihat jelas. Jalankan
         # detektor klasik hanya sebagai fallback kosong; jalur klasik tetap
         # memiliki gate tekstur, geometri, dan struktur glyph.
-        if not detections:
-            detections = detect_plates_classic(detector_image, max_candidates)
-        return translate_detections(detections, offset)
-    detections = detect_plates_classic(detector_image, max_candidates)
-    return translate_detections(detections, offset)
+        plates = scene.plates or detect_plates_classic(detector_image, max_candidates)
+        return SceneDetections(
+            plates=translate_detections(plates, offset),
+            vehicles=translate_detections(list(scene.vehicles), offset),
+            persons=translate_detections(list(scene.persons), offset),
+            model_nc=scene.model_nc,
+            backend=scene.backend,
+        )
+    plates = detect_plates_classic(detector_image, max_candidates)
+    return SceneDetections(
+        plates=translate_detections(plates, offset),
+        vehicles=[],
+        persons=[],
+        model_nc=0,
+        backend="classic",
+    )
+
+
+def detect_plates(
+    image: Any,
+    max_candidates: int = 12,
+    roi: tuple[float, float, float, float] | None = None,
+    conf: float | None = None,
+    iou: float | None = None,
+) -> list[Detection]:
+    """Cari kandidat plat (kompatibilitas mundur — lihat :func:`detect_scene`)."""
+    return detect_scene(
+        image, max_candidates=max_candidates, roi=roi, conf=conf, iou=iou
+    ).plates
 
 
 def frame_text_candidate(
@@ -1067,23 +1298,38 @@ def frame_score(
 
 
 def annotate(image: Any, detections: list[Detection], label: str = "") -> Any:
-    """Gambar kotak deteksi + label untuk snapshot yang bisa diaudit manusia."""
+    """Gambar kotak deteksi + label untuk snapshot yang bisa diaudit manusia.
+
+    Konvensi warna disamakan dengan overlay kamera (``camera.js``):
+    kendaraan cyan ``#00e5ff``, plat hijau ``#22e06a``, stiker oranye,
+    person abu-abu tipis (diagnostik, tanpa memicu OCR).
+    """
     cv2 = _cv2()
     out = image.copy()
-    colors = {"plate": (0, 200, 0), "sticker": (0, 165, 255)}
+    colors = {
+        "plate": (0, 200, 0),
+        "sticker": (0, 165, 255),
+        "vehicle": (255, 229, 0),  # BGR untuk #00e5ff (cyan)
+        "person": (160, 160, 160),
+    }
     for det in detections:
         pts = _np().array(det.quad, dtype="int32").reshape(-1, 1, 2)
         # Hanya kotak utama yang terang; kandidat sekunder tipis gelap agar
         # tampilan tidak "sibuk" saat latar penuh objek mirip plat.
-        primary = bool(det.meta.get("primary"))
+        primary = bool(det.meta.get("primary")) or det.kind in ("vehicle", "person")
+        rejected = bool(det.meta.get("rejected"))
         color = colors.get(det.kind, (255, 255, 255)) if primary else (90, 90, 90)
-        cv2.polylines(out, [pts], True, color, 3 if primary else 1)
-        if not primary:
-            continue
+        if rejected:
+            color = (120, 120, 120)
+        thickness = 2 if det.kind in ("vehicle", "person") else (3 if primary else 1)
+        cv2.polylines(out, [pts], True, color, thickness)
+        class_name = det.meta.get("class_name")
         x, y, _, _ = det.bbox
-        text = f"{det.kind} {det.confidence:.2f}"
+        text = f"{class_name or det.kind} {det.confidence:.2f}"
         if det.payload:
             text += f" {det.payload}"
+        if rejected:
+            text += " [ditolak gate]"
         cv2.putText(out, text, (x, max(y - 8, 14)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
     if label:
         cv2.putText(out, label, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)

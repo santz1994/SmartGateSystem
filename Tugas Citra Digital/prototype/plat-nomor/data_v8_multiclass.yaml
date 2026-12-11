@@ -1,0 +1,23 @@
+# Smart Gate — Dataset v8 Multi-Class (Vehicle-First)
+# Skema 6 kelas. Urutan WAJIB persis dengan config.MULTI_CLASS_NAMES di
+# app/config.py dan tools/autolabel_multiclass.py.
+#
+#   0: number-plate  — papan plat nomor (satu-satunya kelas yang lolos ke OCR)
+#   1: car           — mobil
+#   2: motorcycle    — sepeda motor
+#   3: bus           — bus
+#   4: truck         — truk / kendaraan barang
+#   5: person        — manusia (termasuk hard-negative "manusia membawa plat")
+#
+# Catatan training (anti-degradasi):
+#   * fliplr=0.0 WAJIB (urutan huruf plat tidak boleh terbalik)
+#   * cos_lr=True, close_mosaic=15, epochs=70
+#   * hard-negative distractors/ ikut dilatih sebagai background negatif
+#     (trees_walls -> label kosong) agar Vehicle-First Containment Gate kuat.
+
+train: train/images
+val: valid/images
+test: test/images
+
+nc: 6
+names: ['number-plate', 'car', 'motorcycle', 'bus', 'truck', 'person']

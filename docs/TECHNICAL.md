@@ -239,6 +239,75 @@ otomatis): **`yolo11n` (default produksi, prioritas `best.onnx` 10,17 MB)** dan 
 - Metrik evaluasi tiap varian (`evaluation_summary.json` di folder run)
   ditampilkan di `/training` untuk perbandingan kecepatan/ketepatan.
 
+### 5.6 Skema 6 Kelas v8 & Vehicle-First Containment Gate
+
+Sejak **v8**, satu model **Multi-Class ONNX** (Single-Pass) mendeteksi seluruh
+objek relevan dalam satu kali inferensi. Urutan kelas **wajib** persis seperti
+`plat-nomor/data_v8_multiclass.yaml` dan `app/config.py::MULTI_CLASS_NAMES`:
+
+| `class_id` | Nama | Peran |
+| :--- | :--- | :--- |
+| `0` | `number-plate` | Satu-satunya kelas yang diteruskan ke OCR |
+| `1` | `car` | Kendaraan (gerbang containment) |
+| `2` | `motorcycle` | Kendaraan (gerbang containment) |
+| `3` | `bus` | Kendaraan (gerbang containment) |
+| `4` | `truck` | Kendaraan (gerbang containment) |
+| `5` | `person` | Diagnostik — **tidak pernah** memicu OCR |
+
+Konstanta: `PLATE_CLASS_ID = 0`, `VEHICLE_CLASS_IDS = {1, 2, 3, 4}`,
+`PERSON_CLASS_ID = 5`, `MULTI_CLASS_MIN_NC = 6`.
+
+**Detektor membaca `nc` model secara otomatis** (`app/detect_yolo.py::model_num_classes`),
+baik dari bentuk keluaran ONNX `(1, 4 + nc, anchors)`, metadata `names`
+Ultralytics, maupun `model.names` untuk bobot `.pt`:
+
+- `nc >= 6` (model **v8 Multi-Class**) → *Vehicle-First Containment Gate* **aktif**.
+- `nc == 1` (model **v7 Legacy** `number-plate`) → gate **dilewat**, perilaku
+  identik dengan sebelumnya (kompatibilitas mundur, tanpa regresi).
+
+**Aturan containment** (`app/pipeline.py::apply_containment_gate`) — kandidat
+`number-plate` hanya diteruskan ke OCR bila **semua** syarat terpenuhi:
+
+1. ada minimal satu kotak kendaraan (`car`/`motorcycle`/`bus`/`truck`), **dan**
+2. plat berada di dalam kotak kendaraan:
+   `intersection_area / plate_area >= 0.65` **atau** titik pusat plat berada di
+   dalam bbox kendaraan dengan toleransi margin `5%` (`CONTAINMENT_CENTER_MARGIN`),
+   **dan**
+3. plat tidak sekadar berada di dalam kotak `person` tanpa kendaraan.
+
+**Fast-Exit — 0 panggilan OCR.** Bila tidak ada kendaraan terdeteksi (hanya
+`person` membawa plat, pohon/dinding, atau frame kosong), pipeline berhenti
+**sebelum** memanggil PaddleOCR dengan alasan
+*"Tidak ada kendaraan terdeteksi — objek non-kendaraan/manusia membawa plat diabaikan"*.
+Kandidat plat yang ditolak tetap dikirim ke overlay sebagai info diagnostik
+dengan penanda `rejected` (digambar tipis/redup).
+
+**Keluaran terstruktur**: `FrameResult` / JSON `POST /api/evaluate` kini memuat
+`vehicle_classes`, `vehicle_detected`, `gate` (`active`, `passed`, `fast_exit`,
+`reason`, `model_nc`) serta `plate_raw_text` dan `class_name` per kotak deteksi.
+Overlay `app/static/js/camera.js` menggambar kotak kendaraan **cyan `#00e5ff`**
+(dengan label `car 0.91` / `motorcycle 0.88` / `truck 0.85`), kotak plat
+**hijau `#22e06a`** di dalamnya, dan kotak `person` tipis/redup.
+
+### 5.7 Profil CPU Target: Dell Inspiron 5570 (CPU-Only)
+
+| Aspek | Nilai | Sumber |
+| :--- | :--- | :--- |
+| CPU | Intel Core i5-8250U (4C/8T) | target mesin produksi lokal |
+| RAM | 12 GB | target mesin produksi lokal |
+| Backend inferensi | **Single-Pass ONNX** (`SGS_USE_ONNX=1`) | tanpa memuat PyTorch di runtime web |
+| Thread | `SGS_CPU_THREADS=4` | `app/config.py::CPU_THREADS` |
+| `OMP_WAIT_POLICY` | `PASSIVE` | thread tidur saat idle, tidak memutar CPU |
+| Target RAM | stabil **≤ 1,5 GB** | `ENABLE_SECONDARY_OCR=0` (fallback EasyOCR/PyTorch dimatikan) |
+| Anggaran OCR | maks 2 panggilan (`fast=1`) / 6 panggilan (mode penuh) per frame | `service.MAX_OCR_CALLS_FAST/FULL` |
+| Benchmark standar | ONNX CPU **1-thread** | cell notebook `ONNX_CPU_BENCHMARK` |
+
+Bobot diprioritaskan: `runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx`
+→ `smartgate-colab-v8-yolov8n` → fallback otomatis ke artefak **v7**
+(`smartgate-artifacts-Y11N/best.onnx`, `smartgate-artifacts-Y8N/best.onnx`).
+Lihat [TRAINING_GUIDE.md](TRAINING_GUIDE.md) untuk pelatihan dan
+`tools/autolabel_multiclass.py` untuk pembuatan label 6 kelas.
+
 ## 6. Deployment
 
 ### 6.1 Prasyarat

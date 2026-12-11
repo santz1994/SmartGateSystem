@@ -23,7 +23,7 @@ os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Versi statis untuk cache-busting app.js/style.css (L5).
-APP_VERSION = "2026.12.07a"
+APP_VERSION = "2026.12.11a"
 DATA_DIR = Path(os.getenv("SGS_DATA_DIR", BASE_DIR / "data"))
 LOG_DIR = Path(os.getenv("SGS_LOG_DIR", DATA_DIR / "logs"))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
@@ -105,20 +105,54 @@ REPO_ROOT = BASE_DIR.parent.parent
 YOLO_CONF_THRESHOLD = float(os.getenv("SGS_YOLO_CONF", "0.35"))
 YOLO_IOU_THRESHOLD = float(os.getenv("SGS_YOLO_IOU", "0.45"))
 
+# --- Skema kelas model deteksi (v8 Multi-Class vs v7 Legacy) -----------------
+# v8 Multi-Class (6 kelas, urutan WAJIB persis seperti data_v8_multiclass.yaml):
+#   0: number-plate, 1: car, 2: motorcycle, 3: bus, 4: truck, 5: person
+# v7 Legacy hanya punya 1 kelas (number-plate) — tetap didukung penuh.
+PLATE_CLASS_ID = 0
+VEHICLE_CLASS_IDS: frozenset[int] = frozenset({1, 2, 3, 4})
+PERSON_CLASS_ID = 5
+MULTI_CLASS_NAMES: tuple[str, ...] = (
+    "number-plate",
+    "car",
+    "motorcycle",
+    "bus",
+    "truck",
+    "person",
+)
+MULTI_CLASS_NC = len(MULTI_CLASS_NAMES)
+# nc >= ambang ini -> model v8 Multi-Class -> Vehicle-First Containment Gate aktif.
+MULTI_CLASS_MIN_NC = 6
+
+# --- Vehicle-First Containment Gate -----------------------------------------
+# Kandidat number-plate hanya diteruskan ke OCR bila berada DI DALAM kotak
+# kendaraan (car/motorcycle/bus/truck).
+CONTAINMENT_OVERLAP_MIN = float(os.getenv("SGS_CONTAINMENT_OVERLAP", "0.65"))
+CONTAINMENT_CENTER_MARGIN = float(os.getenv("SGS_CONTAINMENT_MARGIN", "0.05"))
+GATE_SKIP_REASON = (
+    "Tidak ada kendaraan terdeteksi — objek non-kendaraan/manusia membawa plat diabaikan"
+)
+
 # Prioritaskan artefak best.onnx (ONNX Runtime) bila paket onnxruntime terpasang
 # agar inferensi CPU lebih hemat RAM & cepat. Set SGS_USE_ONNX=0 untuk paksa .pt.
 USE_ONNX = os.getenv("SGS_USE_ONNX", "1").strip().lower() not in {"0", "false", "no"}
 
-# Urutan pencarian default bobot detektor YOLO: memprioritaskan YOLOv11n v7
-# (pemenang audit v7 70 epoch: Val mAP@50 86,11%, Test mAP@50 96,47%, ONNX CPU
-# Avg 91,57 ms / P95 105,84 ms, ukuran 10,17 MB), lalu fallback ke YOLOv8n v7.
+# Urutan pencarian default bobot detektor YOLO (Single-Pass ONNX, CPU-only):
+#   1. v8 Multi-Class (6 kelas, Vehicle-First) — YOLOv11n dulu, lalu YOLOv8n
+#   2. v7 Legacy (1 kelas number-plate) — pemenang audit v7 70 epoch
+#      (Val mAP@50 86,11%, Test mAP@50 96,47%, ONNX CPU Avg 91,57 ms /
+#       P95 105,84 ms, ukuran 10,17 MB) sebagai fallback otomatis.
 YOLO_ONNX_CANDIDATES: tuple[Path, ...] = (
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v8-yolo11n" / "weights" / "best.onnx",
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v8-yolov8n" / "weights" / "best.onnx",
     BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolo11n" / "weights" / "best.onnx",
     REPO_ROOT / "smartgate-artifacts-Y11N" / "best.onnx",
     BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolov8n" / "weights" / "best.onnx",
     REPO_ROOT / "smartgate-artifacts-Y8N" / "best.onnx",
 )
 YOLO_MODEL_CANDIDATES: tuple[Path, ...] = (
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v8-yolo11n" / "weights" / "best.pt",
+    BASE_DIR / "runs" / "detect" / "smartgate-colab-v8-yolov8n" / "weights" / "best.pt",
     BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolo11n" / "weights" / "best.pt",
     REPO_ROOT / "smartgate-artifacts-Y11N" / "best.pt",
     BASE_DIR / "runs" / "detect" / "smartgate-colab-v7-yolov8n" / "weights" / "best.pt",

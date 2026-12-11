@@ -2,92 +2,112 @@
 
 > **Catatan lingkup & implementasi aktual:** Fitur stiker QR dan RFID dalam dokumen ini adalah
 > **rencana pengembangan mendatang / bahan skripsi**. Lingkup produksi/prototipe aktual saat ini:
-> pengenalan plat nomor TNKB (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLOv11n v7 ONNX + PaddleOCR** + aturan NRKB Perpol No. 7 Tahun 2021 + keputusan *fail-safe*).
+> pengenalan plat nomor TNKB (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLOv11n v8 Multi-Class ONNX + PaddleOCR** + aturan NRKB Perpol No. 7 Tahun 2021 + *Vehicle-First Containment Gate* + keputusan *fail-safe*).
 
 Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TECHNICAL.md](TECHNICAL.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
 
 ---
 
-## 1. Alur Utama (High Level)
+## 1. Alur Utama (High Level) — Vehicle-First Multi-Class
+
+Satu model **Multi-Class ONNX** (6 kelas) dideteksi dalam **satu kali inferensi**
+(*Single-Pass*), lalu *Vehicle-First Containment Gate* menentukan apakah kandidat
+plat boleh diteruskan ke OCR.
 
 ```mermaid
 flowchart TD
-    A[Kendaraan mendekat] --> B[CCTV 1: ambil frame kendaraan]
-    B --> C[Baca plat nomor + stiker khusus]
-    C --> D[CCTV 2 dekat gate: ambil frame plat/stiker]
-    D --> E{Minimal 2 gambar dari 2 CCTV?}
-    E -- Belum --> F[Tunggu dalam session window 3 detik]
-    F --> E
-    E -- Ya --> G[Image processing: best frame, deskew, denoise, contrast]
-    G --> H[OCR plat + decode stiker per gambar]
-    H --> I[Fusion score: plat_conf + sticker_conf + jumlah sumber]
-    I --> J{Plat akurasi tinggi ATAU stiker sesuai?}
-    J -- Tidak --> K[match_result = NO_MATCH / OCR_FAILED]
-    J -- Ya --> L[Pencocokan ke database master_vehicles]
-    L --> M{Data cocok?}
+    A[Kendaraan mendekat] --> B[CCTV: ambil frame]
+    B --> C["Single-Pass ONNX (6 kelas)<br/>0 number-plate · 1 car · 2 motorcycle<br/>3 bus · 4 truck · 5 person"]
+    C --> D{Ada kotak kendaraan?<br/>car / motorcycle / bus / truck}
+    D -- Tidak --> Z["FAST-EXIT: 0 panggilan OCR<br/>'Tidak ada kendaraan terdeteksi —<br/>objek non-kendaraan/manusia membawa plat diabaikan'"]
+    D -- Ya --> E{Plat di DALAM kotak kendaraan?<br/>irisan/plat ≥ 0.65 ATAU pusat plat<br/>di dalam bbox + margin 5%}
+    E -- Tidak --> Z2["Tolak kandidat: plat di luar kendaraan<br/>(pohon / dinding / objek lepas) — 0 panggilan OCR"]
+    E -- Ya --> F[Image processing: best frame, deskew, denoise, contrast]
+    F --> G["OCR plat Perpol No. 7 Tahun 2021 (NRKB)"]
+    G --> H[Fusion score: plat_conf + sticker_conf + jumlah sumber]
+    H --> I{Keyakinan cukup?}
+    I -- Tidak --> K[NO_MATCH / OCR_FAILED / LOW_CONFIDENCE]
+    I -- Ya --> L["Cek master_vehicles ATAU vehicle_bookings aktif (HRGA)"]
+    L --> M{Cocok salah satu sumber?}
     M -- Tidak --> K
-    M -- Ya --> N{Kendaraan operasional?}
-    N -- Ya --> O{Ada booking aktif?}
-    O -- Tidak --> K
-    O -- Ya --> P[MATCH]
-    N -- Tidak --> P
-    P --> Q[Perintah MQTT ke motor gate]
-    Q --> R[Gate terbuka otomatis]
-    R --> S[Alert HIJAU: kendaraan warga/karyawan]
+    M -- Ya --> N{Confidence ≥ ambang<br/>dan fused_score ≥ ambang?}
+    N -- Tidak --> K2[LOW_CONFIDENCE + detail jadwal aktif]
+    N -- Ya --> P[AUTO_OPEN]
     K --> T[Alert MERAH: kendaraan tidak dikenal]
+    Z --> T
+    Z2 --> T
+    K2 --> U2[Alert AMBER: perlu konfirmasi satpam]
     T --> U{Satpam cek visual}
     U -- Aman --> V[Bypass: gate dibuka manual]
     U -- Tidak aman --> W[Tolak: gate tetap tertutup]
-    S --> X[(gate_logs + foto disimpan)]
+    P --> Q[Perintah buka motor gate]
+    Q --> R[Gate terbuka otomatis]
+    R --> S[Alert HIJAU: kendaraan terotorisasi]
+    S --> X[(gate_logs + foto + metadata kunjungan/BC disimpan)]
     V --> X
     W --> X
+    U2 --> X
 ```
+
+> **Model v7 Legacy (`nc == 1`, hanya `number-plate`)** tetap didukung penuh:
+> detektor membaca `nc` model secara otomatis dan **melewati** containment gate
+> sehingga tidak ada regresi sebelum bobot v8 selesai dilatih di Colab.
 
 ---
 
-## 2. Sequence Diagram Detail
+## 2. Sequence Diagram Detail (UML)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant V as Kendaraan
-    participant C1 as CCTV 1 (pendekatan)
-    participant C2 as CCTV 2 (gate)
-    participant AI as Inference Server (YOLOv8+OCR)
-    participant API as Backend FastAPI
-    participant DB as PostgreSQL
-    participant MQ as MQTT Broker
-    participant M as Motor / Relay Gate
+    participant V as Kendaraan / Objek
+    participant C as CCTV (gate / approach)
+    participant AI as Inference (Single-Pass ONNX + OCR)
+    participant GATE as Vehicle-First Gate
+    participant API as Backend Flask
+    participant DB as SQLite (WAL)
+    participant MQ as Motor / Relay Gate
     participant UI as Dashboard Satpam
 
-    V->>C1: Kendaraan masuk radius 5-10 m
-    C1->>AI: frame kendaraan (plat + stiker)
-    V->>C2: Kendaraan tiba di gate
-    C2->>AI: frame plat / stiker
+    V->>C: Objek mendekat (kendaraan / manusia / latar)
+    C->>AI: frame (BGR)
+    AI->>AI: Single-Pass ONNX nc=6 — vehicles + plates + persons
 
-    AI->>AI: best-frame selection + preprocessing
-    AI->>AI: OCR plat + decode stiker
-    AI->>AI: hitung fused confidence
-    AI->>API: POST /api/v1/detection/push (per gambar, session_id sama)
-    API->>DB: INSERT detection_events
-    AI->>API: POST /api/v1/detection/session/close
-    API->>DB: SELECT master_vehicles (plat OR sticker)
-    API->>DB: SELECT car_bookings (bila operasional)
-    DB-->>API: hasil pencocokan
-    API->>DB: INSERT gate_logs (decision, snapshot_url, snapshot_urls)
+    AI->>GATE: SceneDetections (vehicles, plates, persons, nc)
+    alt Tidak ada kotak kendaraan (manusia bawa plat / pohon / frame kosong)
+        GATE-->>AI: FAST-EXIT (0 panggilan OCR)
+        AI-->>UI: alasan "Tidak ada kendaraan terdeteksi..." + status deteksi
+        Note over AI,UI: PaddleOCR TIDAK dipanggil sama sekali
+    else Plat berada di luar kotak kendaraan
+        GATE-->>AI: kandidat ditolak (0 panggilan OCR)
+        AI-->>UI: alasan "Plat tidak berada di dalam kotak kendaraan"
+    else Plat berada di dalam kotak kendaraan
+        GATE-->>AI: kandidat diteruskan
+        AI->>AI: OCR Perpol 7/2021 (NRKB) + normalisasi
+        AI->>AI: hitung fused confidence
+        AI->>API: hasil sesi (plate_text, plate_raw_text, vehicle_class, gate)
+        API->>DB: INSERT detection_events
+        API->>DB: SELECT master_vehicles (plat OR sticker)
+        API->>DB: SELECT vehicle_bookings status=ACTIVE dalam rentang waktu (WIB)
+        DB-->>API: master match ATAU booking aktif
 
-    alt Data cocok
-        API->>MQ: publish gate/in/motor/cmd = OPEN
-        MQ->>M: relay aktif
-        M-->>V: Gate terbuka
-        API-->>UI: WS alert HIJAU "kendaraan warga/karyawan"
-    else Tidak cocok / gagal baca
-        API-->>UI: WS alert MERAH "kendaraan tidak dikenal"
-        UI->>API: (satpam cek visual) POST /override atau /reject
-        API->>DB: UPDATE gate_logs (override_by, note, decision)
-        API->>MQ: publish OPEN (bila bypass)
-        MQ->>M: relay aktif
-        M-->>V: Gate terbuka manual
+        alt Tercatat di master_vehicles ATAU vehicle_bookings aktif
+            alt confidence ≥ plat_threshold dan fused_score ≥ fused_threshold
+                API->>DB: INSERT gate_logs (AUTO_OPEN + metadata kunjungan & dokumen BC dari booking)
+                API->>MQ: perintah OPEN
+                MQ-->>V: Gate terbuka otomatis
+                API-->>UI: alert HIJAU "Cocok dengan Jadwal / Izin aktif (HRGA)"
+            else confidence antara floor dan ambang
+                API->>DB: INSERT gate_logs (LOW_CONFIDENCE + detail jadwal aktif)
+                API-->>UI: alert AMBER "Perlu Konfirmasi Satpam"
+            end
+        else Tidak cocok / gagal baca
+            API->>DB: INSERT gate_logs (NO_MATCH / OCR_FAILED)
+            API-->>UI: alert MERAH "Kendaraan Tidak Dikenali" + diagnostik
+            UI->>API: (satpam) POST /guard/bypass atau /guard/reject
+            API->>DB: UPDATE gate_logs (override_by, note, decision)
+            API->>MQ: publish OPEN (bila bypass)
+        end
     end
 ```
 
@@ -118,19 +138,36 @@ stateDiagram-v2
 
 ## 4. Tabel Keputusan
 
-| Kondisi | Plat | Stiker | Booking | Hasil | Aksi Sistem |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | Cocok, conf ≥ 0.85 | apa pun | tidak perlu | **MATCH** | AUTO_OPEN + alert HIJAU |
-| 2 | Gagal / conf rendah | Cocok, conf ≥ 0.80 | tidak perlu | **MATCH** | AUTO_OPEN + alert HIJAU |
-| 3 | Cocok | Cocok | tidak perlu | **MATCH** (fusi) | AUTO_OPEN + alert HIJAU |
-| 4 | Cocok tapi kendaraan OPERASIONAL | — | tidak ada booking aktif | **NO_MATCH** | alert MERAH + bypass manual |
-| 5 | Cocok tapi kendaraan OPERASIONAL | — | ada booking aktif | **MATCH** | AUTO_OPEN + alert HIJAU |
-| 6 | Gagal | Gagal | — | **OCR_FAILED** | alert MERAH + bypass manual |
-| 7 | Cocok | — | — | tidak terdaftar di DB | **NO_MATCH** | alert MERAH + bypass manual |
-| 8 | Apa pun (kendaraan sudah diizinkan satpam) | — | — | **MANUAL_OVERRIDE** | gate dibuka, log + identitas satpam |
-| 9 | Apa pun, satpam menilai tidak aman | — | — | **REJECTED** | gate tetap tertutup, log + foto |
+**Lapis 0 — Vehicle-First Containment Gate (khusus model multi-class, `nc >= 6`):**
 
-Prioritas: baris 4 (booking) dievaluasi **setelah** identitas kendaraan cocok. Stiker berfungsi sebagai penguat/pengganti plat, bukan penurun keputusan.
+| Kondisi | Kendaraan | Plat | Hasil | Panggilan OCR |
+| :--- | :--- | :--- | :--- | :--- |
+| G0 | Tidak ada (hanya `person` bawa plat / pohon / frame kosong) | apa pun | **FAST-EXIT** — *"Tidak ada kendaraan terdeteksi — objek non-kendaraan/manusia membawa plat diabaikan"* | **0** |
+| G1 | Ada | di luar kotak kendaraan | Ditolak — *"Plat tidak berada di dalam kotak kendaraan"* | **0** |
+| G2 | Ada | irisan/plat ≥ 0.65 **atau** pusat plat di dalam bbox + margin 5% | Lolos ke OCR | ≥ 1 |
+| G3 | Model v7 Legacy (`nc == 1`) | apa pun | Gate dilewat (kompatibilitas mundur) | ≥ 1 |
+
+**Lapis 1 — Keputusan akses (setelah OCR):**
+
+| Kondisi | Plat | Stiker | Sumber otorisasi | Hasil | Aksi Sistem |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | Cocok, conf ≥ 0.85 | apa pun | `master_vehicles` | **AUTO_OPEN** | alert HIJAU |
+| 2 | Gagal / conf rendah | Cocok, conf ≥ 0.80 | `master_vehicles` | **AUTO_OPEN** | alert HIJAU |
+| 3 | Cocok | Cocok | `master_vehicles` | **AUTO_OPEN** (fusi) | alert HIJAU |
+| 4 | Cocok tapi kendaraan OPERASIONAL | — | tidak ada booking aktif | **NO_MATCH** | alert MERAH + bypass manual |
+| 5 | Cocok tapi kendaraan OPERASIONAL | — | `car_bookings` aktif | **AUTO_OPEN** | alert HIJAU |
+| 6 | **Plat hanya terdaftar di `vehicle_bookings` (HRGA), status `ACTIVE`, dalam rentang waktu** | — | `vehicle_bookings` | **AUTO_OPEN** — *"Cocok dengan Jadwal / Izin aktif (HRGA)"* + metadata kunjungan & dokumen BC terisi otomatis | alert HIJAU |
+| 7 | Plat di `vehicle_bookings` aktif, tapi conf antara `floor` (0.60) dan ambang (0.85) / `fused_score` < 0.90 | — | `vehicle_bookings` | **LOW_CONFIDENCE** + detail jadwal aktif | alert AMBER |
+| 8 | Gagal | Gagal | — | **OCR_FAILED** | alert MERAH + bypass manual |
+| 9 | Cocok | — | tidak ada di `master_vehicles` **dan** tidak ada `vehicle_bookings` aktif | **NO_MATCH** | alert MERAH + bypass manual |
+| 10 | Apa pun (kendaraan sudah diizinkan satpam) | — | — | **MANUAL_OVERRIDE** | gate dibuka, log + identitas satpam |
+| 11 | Apa pun, satpam menilai tidak aman | — | — | **REJECTED** | gate tetap tertutup, log + foto |
+
+Prioritas: *Vehicle-First Containment Gate* (lapis 0) dievaluasi **sebelum OCR**.
+Otorisasi datang dari **salah satu** sumber: `master_vehicles` **ATAU**
+`vehicle_bookings` yang masih aktif (baris 6). Pencocokan plat kebal spasi dan
+huruf besar-kecil (`B 1234 XYZ` == `B1234XYZ`). Stiker berfungsi sebagai
+penguat/pengganti plat, bukan penurun keputusan.
 
 ---
 

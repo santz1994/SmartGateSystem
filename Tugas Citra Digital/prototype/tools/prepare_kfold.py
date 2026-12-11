@@ -14,6 +14,10 @@ Fitur utama:
    - Sumber domain (``orig``, ``rf``, ``kg``, ``mg``, ``bg``)
    - Skala luas bbox plat (``bg_empty``, ``small`` < 1.5%, ``medium`` 1.5-5%, ``large`` > 5%)
    - Rasio aspek (``two_row`` w/h < 2.0 vs ``one_row`` w/h >= 2.0)
+   - **Profil kelas 6-kelas v8 + background** (opsional, ``--multiclass``):
+     ``background`` (label kosong), ``plate``, ``veh12`` (car+motorcycle),
+     ``veh34`` (bus+truck), ``person``, dan kombinasinya — contoh
+     ``plate+veh12+person``.
 3. **Manifest Portabel (Relative Path)**:
    Menghasilkan ``folds/fold_{k}_train.txt``, ``folds/fold_{k}_val.txt``, dan
    ``folds/data_fold_{k}.yaml`` dengan path relatif terhadap ``data_root``.
@@ -21,6 +25,9 @@ Fitur utama:
 Pemakaian::
 
     python tools/prepare_kfold.py --data-root plat-nomor --k 5
+
+    # Dataset v8 Multi-Class (6 kelas + background)
+    python tools/prepare_kfold.py --data-root plat-nomor --k 5 --multiclass
 """
 
 from __future__ import annotations
@@ -30,9 +37,20 @@ import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+# Skema 6 kelas v8 (harus sama dengan plat-nomor/data_v8_multiclass.yaml).
+MULTI_CLASS_NAMES: tuple[str, ...] = (
+    "number-plate",
+    "car",
+    "motorcycle",
+    "bus",
+    "truck",
+    "person",
+)
+LEGACY_CLASS_NAMES: tuple[str, ...] = ("number-plate",)
 
 
 @dataclass(frozen=True)
@@ -46,6 +64,7 @@ class SampleMeta:
     sha256: str
     group_id: int
     box_count: int
+    class_profile: str = ""
 
 
 def compute_dhash(image_gray_or_bgr: Any, hash_size: int = 8) -> int:
@@ -84,6 +103,46 @@ def infer_domain(stem: str) -> str:
     return "orig"
 
 
+def parse_box_lines(lines: Iterable[str]) -> list[tuple[int, float, float, float, float]]:
+    """Parse seluruh baris label YOLO yang valid -> ``(class_id, cx, cy, bw, bh)``."""
+    boxes: list[tuple[int, float, float, float, float]] = []
+    for raw in lines:
+        parts = raw.strip().split()
+        if len(parts) != 5:
+            continue
+        try:
+            class_id = int(float(parts[0]))
+            _cx, _cy, bw, bh = (float(v) for v in parts[1:])
+        except ValueError:
+            continue
+        if bw <= 0 or bh <= 0:
+            continue
+        boxes.append((class_id, _cx, _cy, bw, bh))
+    return boxes
+
+
+def classify_class_profile(lines: Iterable[str]) -> str:
+    """Profil kehadiran kelas untuk stratifikasi 6 kelas v8 + background.
+
+    Menghasilkan tanda tangan ringkas, mis. ``background`` (label kosong),
+    ``plate``, ``plate+veh12+person``, ``veh34``, ``person``. Grup kendaraan
+    ditulis berdasarkan id kelas v8 yang benar-benar ada (``1`` car,
+    ``2`` motorcycle, ``3`` bus, ``4`` truck).
+    """
+    classes = {box[0] for box in parse_box_lines(lines)}
+    if not classes:
+        return "background"
+    groups: list[str] = []
+    if 0 in classes:
+        groups.append("plate")
+    vehicles = sorted(c for c in (1, 2, 3, 4) if c in classes)
+    if vehicles:
+        groups.append("veh" + "".join(str(c) for c in vehicles))
+    if 5 in classes:
+        groups.append("person")
+    return "+".join(groups) or "background"
+
+
 def classify_boxes(lines: list[str]) -> tuple[str, str, int]:
     """Klasifikasikan ukuran & rasio bbox YOLO: ``(scale_bucket, aspect_bucket, box_count)``.
 
@@ -91,16 +150,7 @@ def classify_boxes(lines: list[str]) -> tuple[str, str, int]:
     """
     areas: list[float] = []
     aspects: list[float] = []
-    for raw in lines:
-        parts = raw.strip().split()
-        if len(parts) != 5:
-            continue
-        try:
-            _, _cx, _cy, bw, bh = (float(v) for v in parts)
-        except ValueError:
-            continue
-        if bw <= 0 or bh <= 0:
-            continue
+    for _class_id, _cx, _cy, bw, bh in parse_box_lines(lines):
         areas.append(bw * bh)
         aspects.append(bw / bh)
 
@@ -120,9 +170,19 @@ def classify_boxes(lines: list[str]) -> tuple[str, str, int]:
     return scale_bucket, aspect_bucket, len(areas)
 
 
-def build_stratum(domain: str, scale_bucket: str, aspect_bucket: str) -> str:
-    """Label strata gabungan untuk StratifiedGroupKFold."""
-    return f"{domain}__{scale_bucket}__{aspect_bucket}"
+def build_stratum(
+    domain: str,
+    scale_bucket: str,
+    aspect_bucket: str,
+    class_profile: str = "",
+) -> str:
+    """Label strata gabungan untuk StratifiedGroupKFold.
+
+    ``class_profile`` hanya disertakan bila diisi (mode ``--multiclass``),
+    sehingga perilaku k-fold v7 (1 kelas) tetap identik dengan sebelumnya.
+    """
+    base = f"{domain}__{scale_bucket}__{aspect_bucket}"
+    return f"{base}__{class_profile}" if class_profile else base
 
 
 def assign_visual_groups(
@@ -241,11 +301,16 @@ def scan_dataset_pool(
     data_root: Path,
     splits: tuple[str, ...] = ("train", "valid", "test"),
     hamming_threshold: int = 4,
+    multiclass: bool = False,
 ) -> list[SampleMeta]:
-    """Pindai seluruh gambar & label di ``data_root`` tanpa menggandakan file."""
+    """Pindai seluruh gambar & label di ``data_root`` tanpa menggandakan file.
+
+    ``multiclass=True`` menambahkan **profil kelas 6-kelas v8 + background**
+    ke dalam stratum stratifikasi (lihat :func:`classify_class_profile`).
+    """
     import cv2
 
-    raw_items: list[tuple[str, str, str, str, str, int, str, int]] = []
+    raw_items: list[tuple[str, str, str, str, str, int, str, int, str]] = []
     seen_rel: set[str] = set()
 
     for split in splits:
@@ -269,13 +334,16 @@ def scan_dataset_pool(
             )
             domain = infer_domain(img_path.stem)
             scale_b, aspect_b, box_count = classify_boxes(lines)
-            stratum = build_stratum(domain, scale_b, aspect_b)
+            class_profile = classify_class_profile(lines) if multiclass else ""
+            stratum = build_stratum(domain, scale_b, aspect_b, class_profile)
 
             raw_bytes = img_path.read_bytes()
             sha = hashlib.sha256(raw_bytes).hexdigest()
             img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
             dhash = compute_dhash(img)
-            raw_items.append((rel_path, domain, scale_b, aspect_b, stratum, dhash, sha, box_count))
+            raw_items.append(
+                (rel_path, domain, scale_b, aspect_b, stratum, dhash, sha, box_count, class_profile)
+            )
 
     dhashes = [item[5] for item in raw_items]
     sha256s = [item[6] for item in raw_items]
@@ -283,7 +351,7 @@ def scan_dataset_pool(
 
     samples: list[SampleMeta] = []
     for item, gid in zip(raw_items, groups):
-        rel_path, domain, scale_b, aspect_b, stratum, dhash, sha, box_count = item
+        rel_path, domain, scale_b, aspect_b, stratum, dhash, sha, box_count, class_profile = item
         samples.append(
             SampleMeta(
                 rel_image_path=rel_path,
@@ -295,6 +363,7 @@ def scan_dataset_pool(
                 sha256=sha,
                 group_id=gid,
                 box_count=box_count,
+                class_profile=class_profile,
             )
         )
     return samples
@@ -306,8 +375,16 @@ def write_kfold_manifests(
     k: int = 5,
     seed: int = 42,
     out_subdir: str = "folds",
+    nc: int = 1,
+    names: tuple[str, ...] | list[str] | None = None,
 ) -> dict[str, Any]:
-    """Tulis manifest ``fold_{k}_train.txt``, ``fold_{k}_val.txt``, dan ``data_fold_{k}.yaml``."""
+    """Tulis manifest ``fold_{k}_train.txt``, ``fold_{k}_val.txt``, dan ``data_fold_{k}.yaml``.
+
+    ``nc`` / ``names`` menentukan skema kelas YAML hasil: default 1 kelas
+    (``number-plate``) untuk v7, atau 6 kelas v8 dengan
+    ``names=MULTI_CLASS_NAMES``.
+    """
+    class_names = tuple(names) if names else (MULTI_CLASS_NAMES if nc >= 6 else LEGACY_CLASS_NAMES)
     out_dir = data_root / out_subdir
     out_dir.mkdir(parents=True, exist_ok=True)
     for cache_file in out_dir.glob("*.cache"):
@@ -317,6 +394,7 @@ def write_kfold_manifests(
     groups = [s.group_id for s in samples]
     folds = stratified_group_kfold_indices(strata, groups, k=k, seed=seed)
 
+    names_literal = "[" + ", ".join(f"'{name}'" for name in class_names) + "]"
     fold_summaries: list[dict[str, Any]] = []
     for fold_idx, (train_idx, val_idx) in enumerate(folds):
         train_txt = out_dir / f"fold_{fold_idx}_train.txt"
@@ -332,21 +410,25 @@ def write_kfold_manifests(
 
         test_entry = "test/images" if (data_root / "test" / "images").is_dir() else f"{out_subdir}/fold_{fold_idx}_val.txt"
         yaml_content = (
-            f"# Auto-generated 5-Fold Stratified Group CV (Fold {fold_idx}/{k})\n"
+            f"# Auto-generated {k}-Fold Stratified Group CV (Fold {fold_idx}/{k})\n"
             f"path: {data_root.as_posix()}\n"
             f"train: {out_subdir}/fold_{fold_idx}_train.txt\n"
             f"val: {out_subdir}/fold_{fold_idx}_val.txt\n"
             f"test: {test_entry}\n\n"
-            f"nc: 1\n"
-            f"names: ['number-plate']\n"
+            f"nc: {int(nc)}\n"
+            f"names: {names_literal}\n"
         )
         yaml_path.write_text(yaml_content, encoding="utf-8")
 
         val_domains: dict[str, int] = {}
         val_scales: dict[str, int] = {}
+        val_classes: dict[str, int] = {}
         for i in val_idx:
             val_domains[samples[i].domain] = val_domains.get(samples[i].domain, 0) + 1
             val_scales[samples[i].scale_bucket] = val_scales.get(samples[i].scale_bucket, 0) + 1
+            if samples[i].class_profile:
+                key = samples[i].class_profile
+                val_classes[key] = val_classes.get(key, 0) + 1
 
         fold_summaries.append(
             {
@@ -356,6 +438,7 @@ def write_kfold_manifests(
                 "val_count": len(val_idx),
                 "val_domains": val_domains,
                 "val_scales": val_scales,
+                "val_class_profiles": val_classes,
             }
         )
 
@@ -365,6 +448,8 @@ def write_kfold_manifests(
         "unique_visual_groups": len({s.group_id for s in samples}),
         "k": k,
         "seed": seed,
+        "nc": int(nc),
+        "names": list(class_names),
         "folds": fold_summaries,
     }
     (out_dir / "kfold_summary.json").write_text(
@@ -379,19 +464,33 @@ def prepare_kfold(
     seed: int = 42,
     splits: tuple[str, ...] = ("train", "valid"),
     hamming_threshold: int = 4,
+    multiclass: bool = False,
 ) -> dict[str, Any]:
     """Fungsi utama untuk dipanggil dari notebook Google Colab maupun CLI.
 
     Default ``splits=('train', 'valid')`` agar ``test/`` tetap steril sebagai
     *hold-out test set* akhir, sementara seluruh ~4.066 citra `train + valid`
     dibagi menjadi 5 fold (~3.253 train : ~813 val multi-domain per fold).
+
+    ``multiclass=True`` mengaktifkan stratifikasi **6 kelas v8 + background**
+    dan menulis YAML dengan ``nc: 6``.
     """
     samples = scan_dataset_pool(
-        data_root, splits=splits, hamming_threshold=hamming_threshold
+        data_root,
+        splits=splits,
+        hamming_threshold=hamming_threshold,
+        multiclass=multiclass,
     )
     if not samples:
         raise FileNotFoundError(f"Tidak ada gambar ditemukan di {data_root} untuk splits={splits}")
-    return write_kfold_manifests(data_root, samples, k=k, seed=seed)
+    return write_kfold_manifests(
+        data_root,
+        samples,
+        k=k,
+        seed=seed,
+        nc=6 if multiclass else 1,
+        names=MULTI_CLASS_NAMES if multiclass else LEGACY_CLASS_NAMES,
+    )
 
 
 def main() -> int:
@@ -415,6 +514,11 @@ def main() -> int:
         default=4,
         help="Ambang jarak Hamming dHash 64-bit untuk mengelompokkan frame kendaraan berurutan",
     )
+    parser.add_argument(
+        "--multiclass",
+        action="store_true",
+        help="Stratifikasi 6 kelas v8 + background (nc=6) dan tulis YAML multi-class",
+    )
     args = parser.parse_args()
 
     splits = ("train", "valid", "test") if args.include_test else ("train", "valid")
@@ -424,15 +528,18 @@ def main() -> int:
         seed=args.seed,
         splits=splits,
         hamming_threshold=args.hamming_threshold,
+        multiclass=args.multiclass,
     )
+    schema = "6 kelas v8 + background" if args.multiclass else "1 kelas (number-plate)"
     print(
-        f"5-Fold Stratified Group CV siap di {summary['data_root']}/folds "
-        f"(total={summary['total_images']} citra, groups={summary['unique_visual_groups']})"
+        f"{summary['k']}-Fold Stratified Group CV siap di {summary['data_root']}/folds "
+        f"(total={summary['total_images']} citra, groups={summary['unique_visual_groups']}, skema={schema})"
     )
     for f in summary["folds"]:
+        extra = f" class_profiles={f['val_class_profiles']}" if f.get("val_class_profiles") else ""
         print(
             f"  Fold {f['fold']}: train={f['train_count']} val={f['val_count']} "
-            f"domains={f['val_domains']} scales={f['val_scales']}"
+            f"domains={f['val_domains']} scales={f['val_scales']}{extra}"
         )
     return 0
 
