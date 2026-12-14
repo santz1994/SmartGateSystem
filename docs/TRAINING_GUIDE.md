@@ -16,23 +16,14 @@ folder `prototype/`.
 
 | Folder | Format | Isi | Kegunaan |
 | --- | --- | --- | --- |
-| `plat-nomor/` | YOLO detection | 393 train, 84 valid, 84 test | Sumber deteksi awal |
-| `datasets/detection/` | COCO | 1.377 gambar dan 2.128 anotasi | Dikonversi ke YOLO |
-| `datasets/text/` | CSV + crop | 1.863 crop dengan `label.csv` | Evaluasi/pengembangan OCR |
-| `dataset_merged/` | YOLO detection | train 1.572, valid 290, test 84 | Dataset training utama |
-| `dataset_extra/` | Gambar web | 13 positif dan 2 negatif terakhir | Data tambahan, bukan ground truth utama |
+| `plat-nomor/categorized/` | YOLO v8 (6 kelas) | 2.940 foto nyata terverifikasi dalam 8 kategori fisik (`kendaraan/{mobil,motor,truk,bus,campuran}`, `plat_nomor`, `non_kendaraan/{manusia,pohon_dinding}`) | Pool training/validasi 5-Fold CV (`train.txt` 2.646, `val.txt` 294) |
+| `plat-nomor/test/` | YOLO v8 (6 kelas) | 328 foto nyata (10% stratified, anti-leakage `dHash`) | Hold-out test terpisah (tidak pernah masuk pool training) |
+| `plat-nomor/folds/` | Manifest 5-Fold CV | `fold_{0..4}_{train,val}.txt` + `data_fold_{0..4}.yaml` (`nc: 6`) | 5-Fold Stratified Group Cross-Validation |
+| `dataset_extra/ocr_reference/` | CSV + crop | 1.767 crop plat nyata dengan `label.csv` | Ground-truth teks evaluasi/pengembangan OCR (dilindungi penuh) |
+| `dataset_extra/{plates,no_plates}` | Foto Wikimedia | 26 positif + 9 negatif (atribusi di `SOURCES.md`) | Sumber foto nyata tambahan |
+| `dataset_merged/` | *(diarsipkan / dihapus)* | Sudah diserap ke `plat-nomor/categorized/` & dikirim ke Recycle Bin via `send2trash` | Artefak usang — tidak dipakai lagi |
 
-`dataset_merged/data.yaml` saat ini hanya memiliki satu kelas:
-
-```yaml
-nc: 1
-names: ['number-plate']
-```
-
-Model deteksi yang tersedia saat ini mendeteksi plat nomor. Stiker masih
-diproses oleh pipeline stiker/fallback dan belum menjadi kelas YOLO terpisah.
-Jika stiker akan dilatih, anotasi stiker harus ditambahkan secara konsisten
-terlebih dahulu.
+> Untuk kompatibilitas mundur, `plat-nomor/data.yaml` masih mendefinisikan `nc: 1` (`['number-plate']`) untuk model legacy v7, sedangkan training utama **v8 Multi-Class** memakai `plat-nomor/data_v8_multiclass.yaml` (`nc: 6`). Stiker masih diproses oleh pipeline stiker/fallback dan belum menjadi kelas YOLO terpisah.
 
 ### Skema 6 Kelas v8 (Multi-Class — Vehicle-First)
 

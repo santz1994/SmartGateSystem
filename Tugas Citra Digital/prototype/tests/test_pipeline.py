@@ -2818,6 +2818,51 @@ def test_clean_rebuild_dataset() -> None:
         check("prepare_kfold --multiclass memindai kendaraan/campuran & menjaga test/ terpisah",
               kf_sum["total_images"] == 6 and kf_sum["nc"] == 6, f"(dapat {kf_sum['total_images']}, nc={kf_sum['nc']})")
 
+    # ---------- 8. Class-Aware NMS pada ONNX Decoder (app/detect_yolo.py) ----------
+    from app import detect_yolo as _dy
+
+    # Buat 3 prediksi mentah (1, 10, 20) pada kanvas 640x640 (anchors=20 > 10, sesuai layout (1, 4+nc, anchors)):
+    #   box 0: motorcycle (cls=2), conf=0.82, [cx=320, cy=320, w=180, h=240]
+    #   box 1: person     (cls=5), conf=0.91, [cx=322, cy=318, w=178, h=238] (IoU > 0.9 dengan box 0, BEDA kelas!)
+    #   box 2: motorcycle (cls=2), conf=0.70, [cx=324, cy=322, w=176, h=236] (IoU > 0.9 dengan box 0, SAMA kelas!)
+    raw = np.zeros((1, 10, 20), dtype=np.float32)
+    raw[0, :4, 0] = [320.0, 320.0, 180.0, 240.0]
+    raw[0, 4 + 2, 0] = 0.82
+    raw[0, :4, 1] = [322.0, 318.0, 178.0, 238.0]
+    raw[0, 4 + 5, 1] = 0.91
+    raw[0, :4, 2] = [324.0, 322.0, 176.0, 236.0]
+    raw[0, 4 + 2, 2] = 0.70
+
+    class _DummyOrtSession:
+        def run(self, _out, _feed):
+            return [raw]
+
+    runner = object.__new__(_dy._OnnxYoloRunner)
+    runner.imgsz = 640
+    runner.num_classes = 6
+    runner._ort_session = _DummyOrtSession()
+    runner._ort_input_name = "images"
+    runner._cv_net = None
+
+    dummy_frame = np.zeros((640, 640, 3), dtype=np.uint8)
+    onnx_out = runner.predict_boxes(dummy_frame, conf=0.35, iou=0.45)
+    out_classes = sorted(int(item[5]) for item in onnx_out)
+    check(
+        "class-aware NMS: motorcycle (2) & person (5) tumpang tindih (IoU > 0.6) KEDUANYA dipertahankan",
+        out_classes == [2, 5],
+        f"(dapat kelas={out_classes}, total={len(onnx_out)})",
+    )
+    check(
+        "class-aware NMS: duplikat kelas sama (motorcycle 0.70 vs 0.82) tetap ter-NMS",
+        len(onnx_out) == 2 and any(int(b[5]) == 2 and abs(b[4] - 0.82) < 1e-4 for b in onnx_out),
+        f"(dapat {onnx_out})",
+    )
+    check(
+        "class-aware NMS: koordinat output asli tidak tergeser offset max_wh",
+        all(0.0 <= b[0] < b[2] <= 640.0 and 0.0 <= b[1] < b[3] <= 640.0 for b in onnx_out),
+        f"(dapat {onnx_out})",
+    )
+
 
 def main() -> int:
     tests = [

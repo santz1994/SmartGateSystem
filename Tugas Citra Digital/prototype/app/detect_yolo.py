@@ -301,9 +301,17 @@ class _OnnxYoloRunner:
         x2 = np.clip((cx + bw * 0.5 - pad_x) / scale, 0.0, float(w))
         y2 = np.clip((cy + bh * 0.5 - pad_y) / scale, 0.0, float(h))
 
+        # Class-aware NMS (standar Ultralytics): geser x/y per class_id agar kotak
+        # lintas kelas yang tumpang tindih (mis. person + motorcycle) tidak saling menghapus.
+        max_wh = 7680.0
         nms_boxes = [
-            [float(a), float(b), float(c - a), float(d - b)]
-            for a, b, c, d in zip(x1, y1, x2, y2)
+            [
+                float(a) + float(cls_id) * max_wh,
+                float(b) + float(cls_id) * max_wh,
+                float(c - a),
+                float(d - b),
+            ]
+            for a, b, c, d, cls_id in zip(x1, y1, x2, y2, classes_kept)
         ]
         indices = cv2.dnn.NMSBoxes(
             nms_boxes, scores_kept.astype(float).tolist(), float(conf), float(iou)

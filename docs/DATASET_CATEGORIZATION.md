@@ -61,7 +61,11 @@ struktur bersih:
 | `diagram_non_foto` | 26 | Diagram / render datar non-foto |
 | `resolusi_terlalu_kecil` | 23 | Resolusi di bawah batas minimum ($w < 80$ atau $h < 40$) |
 | `duplikat_identik` | 17 | Duplikat byte-identik (`SHA-256`) |
-| **Total ditolak** | **891** | **Lolos bersih: 3.294 foto (2.966 train/val + 328 hold-out test)** |
+| **Total ditolak filter otomatis** | **891** | **Lolos filter otomatis: 3.294 foto (2.966 train/val + 328 hold-out test)** |
+| Audit visual Perpol 7/2021 (noise tambahan) | 26 | Infografis, meme, lukisan, kolase, screenshot HP/TikTok, & duplikat visual (`7` dari `manusia`, `4` dari `bus`, `15` dari `truk`) |
+| **Total ditolak keseluruhan** | **917** | **Dataset akhir bersih v8: 3.268 foto (2.940 pool train/val + 328 hold-out test)** |
+
+> **Penjelasan selisih `3.294 → 3.268`:** Tahap filter otomatis meloloskan **3.294** foto (2.966 train/val + 328 test). Tahap audit visual Perpol No. 7 Tahun 2021 membuang **26 foto noise tambahan** dari pool training (sehingga pool train/val menjadi `2.966 − 26 = 2.940` foto dan total bersih menjadi `3.294 − 26 = 3.268` foto).
 
 Folder usang yang dikirim ke Recycle Bin via `send2trash`: `plat-nomor/train`,
 `plat-nomor/valid`, `plat-nomor/test` (lama), `plat-nomor/distractors`, dan
