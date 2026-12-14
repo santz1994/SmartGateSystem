@@ -5,7 +5,7 @@
 > berjalan pada **Python + Flask + Waitress (`--prod`) + SQLite (WAL) + YOLOv11n v7 ONNX (`best.onnx`, 10,17 MB) + PaddleOCR (`PP-OCRv6_medium_rec`)**
 > dengan fokus pembacaan plat nomor TNKB/NRKB (Perpol No. 7 Tahun 2021) dan keputusan *fail-safe*.
 
-Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [API.md](API.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
+Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [DATASET_CATEGORIZATION.md](DATASET_CATEGORIZATION.md) · [API.md](API.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
 
 ---
 
@@ -305,8 +305,10 @@ Overlay `app/static/js/camera.js` menggambar kotak kendaraan **cyan `#00e5ff`**
 Bobot diprioritaskan: `runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx`
 → `smartgate-colab-v8-yolov8n` → fallback otomatis ke artefak **v7**
 (`smartgate-artifacts-Y11N/best.onnx`, `smartgate-artifacts-Y8N/best.onnx`).
-Lihat [TRAINING_GUIDE.md](TRAINING_GUIDE.md) untuk pelatihan dan
-`tools/autolabel_multiclass.py` untuk pembuatan label 6 kelas.
+Lihat [TRAINING_GUIDE.md](TRAINING_GUIDE.md) untuk pelatihan,
+[DATASET_CATEGORIZATION.md](DATASET_CATEGORIZATION.md) untuk inventaris data &
+skema kategori Vehicle-First, dan `tools/autolabel_multiclass.py` untuk
+pembuatan label 6 kelas.
 
 ## 6. Deployment
 

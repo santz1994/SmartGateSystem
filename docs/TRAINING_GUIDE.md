@@ -6,6 +6,12 @@ folder `prototype/`.
 
 ## 1. Komponen Dataset
 
+> **Kebijakan foto: HANYA foto nyata.** Seluruh citra sintetis/render/demo sudah
+> dihapus permanen berserta generatornya. Inventaris seluruh lokasi data,
+> skema kategori Vehicle-First, hasil pembersihan, dan temuan kualitas data
+> (termasuk 7 label OCR yang bertentangan) didokumentasikan di
+> [DATASET_CATEGORIZATION.md](DATASET_CATEGORIZATION.md).
+
 ### Dataset lokal
 
 | Folder | Format | Isi | Kegunaan |
@@ -87,10 +93,14 @@ distraktor wajib disertakan sebagai **latar negatif**:
 | :--- | :--- | :--- | :--- |
 | `distractors/person_with_plate/` | `person_with_plate` | hanya `5 person` | manusia memegang plat **tanpa** kendaraan → gate harus *fast-exit* |
 | `distractors/trees_walls/` | `trees_walls` | `.txt` **kosong** | pohon/dinding/tembok → *background negative* murni |
+| `distractors/plate_only/` | *(dikategorisasi)* | `0 number-plate` | crop close-up plat tanpa bodi kendaraan → untuk melatih kelas plat |
 
 > Pada profil `person_with_plate`, label `0 number-plate` yang mungkin sudah ada
 > **sengaja dibuang** (`--drop-plate-labels` juga tersedia untuk mode normal).
 > Ini adalah semantik hard-negative, bukan kehilangan data.
+>
+> Jumlah foto nyata per kategori dan cara memindahkannya ke folder-folder di
+> atas tercatat di [DATASET_CATEGORIZATION.md](DATASET_CATEGORIZATION.md).
 
 ### Stratifikasi 6 Kelas + Background (`tools/prepare_kfold.py`)
 

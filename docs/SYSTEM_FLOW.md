@@ -4,7 +4,7 @@
 > **rencana pengembangan mendatang / bahan skripsi**. Lingkup produksi/prototipe aktual saat ini:
 > pengenalan plat nomor TNKB (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLOv11n v8 Multi-Class ONNX + PaddleOCR** + aturan NRKB Perpol No. 7 Tahun 2021 + *Vehicle-First Containment Gate* + keputusan *fail-safe*).
 
-Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TECHNICAL.md](TECHNICAL.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
+Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [API.md](API.md) · [TECHNICAL.md](TECHNICAL.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md) · [DATASET_CATEGORIZATION.md](DATASET_CATEGORIZATION.md)
 
 ---
 
