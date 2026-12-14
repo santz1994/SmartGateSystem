@@ -12,12 +12,17 @@
 # ---------------------------------------------------------------------------------
 # SUMBER PATH (PENTING):
 #   train / val / test  -> file MANIFEST .txt berisi daftar path absolut gambar,
-#                          dihasilkan oleh `tools/rebuild_clean_dataset.py --apply`.
-#   Pool training berada di `plat-nomor/categorized/` (7 folder kategori fisik),
+#                          dihasilkan oleh `tools/rebuild_clean_dataset.py --apply`
+#                          dan disinkronkan oleh `tools/audit_teacher_gpu.py --apply`.
+#   Pool training berada di `plat-nomor/categorized/` (8 folder kategori fisik:
+#   kendaraan/{mobil,motor,truk,bus,campuran}, plat_nomor, non_kendaraan/{manusia,pohon_dinding}),
 #   sedangkan `plat-nomor/test/` adalah 10% hold-out test terpisah (anti-leakage).
 #
-#   Untuk membangun ulang dari sumber bersih:
-#     .venv\Scripts\python.exe "Tugas Citra Digital\prototype\tools\rebuild_clean_dataset.py" --apply
+#   Alur Teacher-Student (Colab GPU T4 via VS Code):
+#     1) Teacher audit & auto-label `yolo11l.pt` (`device=0` CUDA) memisahkan
+#        `kendaraan/mobil`, `kendaraan/motor`, dan `kendaraan/campuran` (multi-kendaraan).
+#     2) `tools/prepare_kfold.py --multiclass` menyertakan seluruh folder `categorized/**`.
+#     3) Student `yolo11n` / `yolov8n` dilatih pada skema 6 kelas bersih ini.
 # ---------------------------------------------------------------------------------
 #
 # Catatan training (anti-degradasi):

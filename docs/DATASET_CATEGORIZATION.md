@@ -32,6 +32,7 @@ bus penumpang besar → `bus`, orang saja tanpa kendaraan → `manusia`, backgro
 | `plat-nomor/categorized/kendaraan/motor` | 642 | 69 | Sepeda motor roda 2 & roda 3 (termasuk pengendara) | Tidak (dataset) |
 | `plat-nomor/categorized/kendaraan/truk` | 76 | 28 | Mobil barang (truk box, bak, tangki, dump, pickup niaga — 100% terverifikasi visual) | Tidak (dataset) |
 | `plat-nomor/categorized/kendaraan/bus` | 10 | 8 | Bus penumpang besar (100% terverifikasi visual, bebas MPV/van) | Tidak (dataset) |
+| `plat-nomor/categorized/kendaraan/campuran` | 0* | — | Scene jalan ramai multi-kendaraan ($\ge 2$ jenis kendaraan, mis. mobil + motor); diisi otomatis saat *Teacher Audit* `yolo11l.pt` di Colab GPU T4 | Tidak (dataset) |
 | `plat-nomor/categorized/plat_nomor` | 990 | 101 | Close-up plat nomor nyata (termasuk hasil *close-up guard* & `web_p_*`) | Tidak (dataset) |
 | `plat-nomor/categorized/non_kendaraan/manusia` | 2 | 5 | Hard-negative manusia murni (orang saja / pegang plat, 0 motor/mobil) | Tidak (dataset) |
 | `plat-nomor/categorized/non_kendaraan/pohon_dinding` | 5 | 1 | Hard-negative background murni (`.txt` kosong, 0 plat/kendaraan) | Tidak (dataset) |
@@ -352,6 +353,24 @@ Pasangan ini perlu ditinjau manual sebelum training ulang model OCR.
 | `4 truck` | 1.134 |
 | `5 person` | 4.603 |
 | **Total label 6 kelas** | **19.169** |
+
+### Teacher Audit GPU T4 (`yolo11l.pt`) & Pemisahan `kendaraan/campuran/`
+
+Untuk mengaudit `kendaraan/mobil/` & `kendaraan/motor/` tanpa membebani CPU lokal,
+jalankan [`tools/audit_teacher_gpu.py`](<../Tugas Citra Digital/prototype/tools/audit_teacher_gpu.py>)
+di **Google Colab GPU T4** (atau langsung lewat sel Teacher Audit di notebook lokal
+`a_YOLOv11n.ipynb` / `a_YOLOv8n.ipynb` sebelum 5-Fold CV):
+
+```powershell
+# Auto-detect CUDA (device=0 di GPU T4, fallback CPU), default teacher yolo11l.pt
+python "Tugas Citra Digital/prototype/tools/audit_teacher_gpu.py" --apply --model yolo11l.pt
+```
+
+Skrip ini memindahkan motor yang salah masuk `mobil/`, memisahkan foto jalan ramai
+multi-kendaraan ($\ge 2$ kelas kendaraan dengan `conf >= 0.35`) ke
+`plat-nomor/categorized/kendaraan/campuran/`, memperbarui label 6 kelas, dan
+menulis ulang `train.txt` / `val.txt` / `test.txt` sebelum `prepare_kfold.py --multiclass`
+berjalan (yang otomatis memindai `categorized/**/images` termasuk `kendaraan/campuran/`).
 
 ### Clean Rebuild dari sumber bersih
 

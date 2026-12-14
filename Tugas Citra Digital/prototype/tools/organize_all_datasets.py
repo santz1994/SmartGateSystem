@@ -96,6 +96,7 @@ VEHICLE_LABEL_ID: dict[str, int] = {
     "kendaraan/bus": 3,
     "kendaraan/truk": 4,
 }
+DEST_CAMPURAN = "kendaraan/campuran"
 DEST_PLATE = "plat_nomor"
 DEST_PERSON = "non_kendaraan/manusia"
 DEST_BACKGROUND = "non_kendaraan/pohon_dinding"
@@ -105,6 +106,7 @@ CATEGORY_DIRS: tuple[str, ...] = (
     "kendaraan/motor",
     "kendaraan/truk",
     "kendaraan/bus",
+    DEST_CAMPURAN,
     DEST_PLATE,
     DEST_PERSON,
     DEST_BACKGROUND,

@@ -2757,6 +2757,67 @@ def test_clean_rebuild_dataset() -> None:
     check("hold-out test mengambil ~10% stratified", split_res["test_holdout"] == 2 and split_res["train_pool"] == 18,
           f"(dapat {split_res})")
 
+    # ---------- 7. Teacher GPU audit & kendaraan/campuran + prepare_kfold ----------
+    from tools import audit_teacher_gpu as _atg, prepare_kfold as _kf
+
+    check("detect_device('cpu') -> 'cpu'", _atg.detect_device("cpu") == "cpu")
+    check("detect_device('0') -> 0", _atg.detect_device("0") == 0)
+    check("detect_device(None) mengembalikan 0 atau 'cpu'", _atg.detect_device(None) in (0, "cpu"))
+
+    dest_mix, r_mix = _atg.classify_teacher_scene(
+        plate_in,
+        [
+            {"class_id": 1, "conf": 0.85, "bbox": [100, 200, 450, 500]},
+            {"class_id": 2, "conf": 0.72, "bbox": [500, 300, 750, 650]},
+        ],
+        (1000, 1000),
+    )
+    check("multi-kendaraan (car+motor) -> kendaraan/campuran",
+          dest_mix == "kendaraan/campuran" and "multi_vehicle" in r_mix, f"(dapat {dest_mix}, {r_mix})")
+
+    dest_moto, _ = _atg.classify_teacher_scene(
+        plate_in,
+        [{"class_id": 2, "conf": 0.88, "bbox": [150, 150, 750, 850]}],
+        (1000, 1000),
+        current_dest="kendaraan/mobil",
+    )
+    check("motor salah masuk mobil -> pindah ke kendaraan/motor", dest_moto == "kendaraan/motor")
+
+    dest_cu_t, _ = _atg.classify_teacher_scene(
+        closeup_plate,
+        [{"class_id": 1, "conf": 0.70, "bbox": [0, 0, 1000, 1000]}],
+        (1000, 1000),
+    )
+    check("close-up plat pada teacher audit -> plat_nomor", dest_cu_t == "plat_nomor")
+
+    dest_mpv_t, _ = _atg.classify_teacher_scene(
+        plate_in,
+        [
+            {"class_id": 4, "conf": 0.40, "bbox": [200, 200, 700, 700]},  # truck < 0.55 diabaikan
+            {"class_id": 1, "conf": 0.82, "bbox": [195, 195, 705, 705]},
+        ],
+        (1000, 1000),
+    )
+    check("truck low-conf tidak memicu campuran -> kendaraan/mobil", dest_mpv_t == "kendaraan/mobil")
+
+    # prepare_kfold --multiclass mendukung categorized/kendaraan/campuran/
+    with tempfile.TemporaryDirectory() as tmp:
+        dr = _Path(tmp) / "plat-nomor"
+        for sub, lbl_txt in (
+            ("categorized/kendaraan/mobil", "0 0.5 0.5 0.2 0.1\n1 0.5 0.5 0.6 0.6\n"),
+            ("categorized/kendaraan/campuran", "0 0.5 0.5 0.2 0.1\n1 0.3 0.5 0.4 0.4\n2 0.7 0.5 0.3 0.4\n"),
+            ("test", "0 0.5 0.5 0.2 0.1\n1 0.5 0.5 0.6 0.6\n"),
+        ):
+            (dr / sub / "images").mkdir(parents=True, exist_ok=True)
+            (dr / sub / "labels").mkdir(parents=True, exist_ok=True)
+            for idx in range(3):
+                im = np.random.default_rng(idx + len(sub)).integers(30, 220, (120, 160, 3), dtype=np.uint8)
+                cv2.imwrite(str(dr / sub / "images" / f"img_{idx}.jpg"), im)
+                (dr / sub / "labels" / f"img_{idx}.txt").write_text(lbl_txt, encoding="utf-8")
+        kf_sum = _kf.prepare_kfold(dr, k=3, seed=42, splits=("train", "valid"), multiclass=True)
+        check("prepare_kfold --multiclass memindai kendaraan/campuran & menjaga test/ terpisah",
+              kf_sum["total_images"] == 6 and kf_sum["nc"] == 6, f"(dapat {kf_sum['total_images']}, nc={kf_sum['nc']})")
+
 
 def main() -> int:
     tests = [
