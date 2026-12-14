@@ -5,8 +5,9 @@ Sumber: Wikimedia Commons (berlisensi bebas — atribusi wajib, dicatat di
 ``dataset_extra/SOURCES.md``):
 
 - Positif: ``Category:License plates of Indonesia`` — foto plat nomor asli.
-  Dipseudo-label otomatis dengan ``runs/.../smartgate/weights/best.pt``
-  (konfidence >= 0.5). Tanpa bbox yakin -> tidak dipakai (bukan data salah).
+  Dipseudo-label otomatis dengan bobot YOLO ``.pt`` yang tersedia
+  (v8 -> v7 -> artefak, konfidence >= 0.5). Tanpa bbox yakin -> tidak dipakai
+  (bukan data salah).
 - Negatif: berkas acak Commons. Bila model justru mendeteksi plat di dalamnya,
   berkas dibuang — negatif harus benar-benar tanpa plat.
 
@@ -32,9 +33,26 @@ sys.path.insert(0, str(ROOT))
 
 API = "https://commons.wikimedia.org/w/api.php"
 UA = {"User-Agent": "SmartGatePrototype/1.0 (tugas pengolahan citra digital)"}
-WEIGHTS = ROOT / "runs" / "detect" / "runs" / "detect" / "smartgate" / "weights" / "best.pt"
+
+
+def resolve_weights() -> Path | None:
+    """Bobot YOLO ``.pt`` nyata yang ada di disk, prioritas v8 -> v7 -> artefak.
+
+    Mengikuti urutan ``app.config.YOLO_MODEL_CANDIDATES`` (hanya ``.pt`` karena
+    ``ultralytics`` tidak memuat ``.onnx``).
+    """
+    from app import config
+
+    return next((p for p in config.YOLO_MODEL_CANDIDATES if p.is_file()), None)
+
+
+WEIGHTS = resolve_weights()
 
 RASTER = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+# Untuk positif hanya pakai FOTO nyata (jpg/jpeg/webp). Berkas PNG/SVG pada
+# kategori plat nomor Commons umumnya adalah DIAGRAM/vektor rancangan plat,
+# bukan foto — tidak boleh dipakai sebagai data latih foto.
+PHOTO = (".jpg", ".jpeg", ".webp")
 
 def _strip_html(text: str) -> str:
     return re.sub(r"<[^>]+>", "", text or "").strip()
@@ -62,35 +80,55 @@ def _imageinfo(params: dict) -> list[dict]:
 def fetch_plates(limit: int) -> list[dict]:
     items = _imageinfo({"generator": "search", "gsrsearch": "indonesian license plate plat nomor kendaraan",
                         "gsrnamespace": "6", "gsrlimit": str(limit * 3)})
-    return [i for i in items if Path(i["title"]).suffix.lower() in RASTER][:limit]
+    seen: set[str] = set()
+    out: list[dict] = []
+    for item in items:
+        title = item["title"]
+        if title in seen:
+            continue
+        seen.add(title)
+        if Path(title).suffix.lower() in PHOTO:
+            out.append(item)
+        if len(out) >= limit:
+            break
+    return out
 
 def fetch_random(limit: int) -> list[dict]:
     out: list[dict] = []
+    seen: set[str] = set()
     bad = re.compile(r"plate|nomor|license|plat|registration", re.I)
     for _ in range(5):  # batch sampai cukup, batasi agar tidak berputar
         items = _imageinfo({"generator": "random", "grnnamespace": "6", "grmlimit": str(limit * 6)})
         for item in items:
-            if Path(item["title"]).suffix.lower() in RASTER and not bad.search(item["title"]):
+            title = item["title"]
+            if title in seen:
+                continue
+            seen.add(title)
+            if Path(title).suffix.lower() in RASTER and not bad.search(title):
                 out.append(item)
             if len(out) >= limit:
                 return out
     return out
 
 def download(item: dict, dest: Path) -> bool:
-    for attempt in (1, 2):
+    """Unduh satu berkas Commons dengan sopan (rate-limit 429 ditangani)."""
+    for attempt in (1, 2, 3):
         try:
             response = requests.get(item["url"], headers=UA, timeout=60)
-            if response.status_code == 429 and attempt == 1:  # rate-limit Commons
-                time.sleep(10)
+            if response.status_code == 429:
+                # Commons membatasi laju unduhan; mundur lalu coba lagi.
+                wait = 30 * attempt
+                print(f"    rate-limit 429, mundur {wait}s ...")
+                time.sleep(wait)
                 continue
             response.raise_for_status()
             dest.write_bytes(response.content)
-            time.sleep(1.5)  # sopan ke server Commons
+            time.sleep(3.0)  # sopan ke server Commons
             return True
         except Exception as exc:  # noqa: BLE001 - unduhan gagal jangan mematikan proses
             print(f"  gagal {item['title']}: {exc}")
-            if attempt == 1:
-                time.sleep(5)
+            if attempt < 3:
+                time.sleep(5 * attempt)
     return False
 
 def main() -> int:
@@ -99,17 +137,21 @@ def main() -> int:
     parser.add_argument("--negatives", type=int, default=30)
     args = parser.parse_args()
 
-    if not WEIGHTS.exists():
-        print(f"ERROR: {WEIGHTS} belum ada — training minimal 1 epoch dulu.")
+    weights = resolve_weights()
+    if weights is None:
+        print("ERROR: bobot YOLO .pt tidak ditemukan — jalankan tools/fetch_weights.py dulu.")
         return 1
+    print(f"Bobot pseudo-label: {weights}")
 
     from ultralytics import YOLO
     import cv2
 
-    model = YOLO(str(WEIGHTS))
+    model = YOLO(str(weights))
     extra = ROOT / "dataset_extra"
     train = ROOT / "dataset_merged" / "train"
-    for folder in (extra / "plates", extra / "no_plates"):
+    # Folder tujuan WAJIB ada sebelum menyalin — seluruh foto yang masuk adalah
+    # FOTO NYATA dari Wikimedia Commons (berlisensi bebas), bukan citra sintetis.
+    for folder in (extra / "plates", extra / "no_plates", train / "images", train / "labels"):
         folder.mkdir(parents=True, exist_ok=True)
 
     sources: list[str] = ["# Sumber data unduhan (atribusi lisensi)", ""]

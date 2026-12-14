@@ -19,6 +19,9 @@ Tugas Citra Digital/prototype/data/*.log
 Tugas Citra Digital/prototype/data/*.db
 Tugas Citra Digital/prototype/data/*.csv
 Tugas Citra Digital/prototype/data/secret_key
+# Foto nyata untuk uji manual — lokal saja, JANGAN didistribusikan ulang lewat git
+# (lisensi masing-masing sumber wajib dihormati; atribusi ada di dataset_extra/SOURCES.md)
+Tugas Citra Digital/prototype/data/samples/
 Tugas Citra Digital/prototype/runs/
 
 # Python
@@ -37,5 +40,8 @@ Thumbs.db
 *.zip
 dataset_merged_colab.zip
 smartgate-colab-2-results.zip
+
+# Bobot pretrained COCO yang ter-unduh otomatis oleh ultralytics — jangan di-commit
+yolo11n.pt
 
 docs/artc

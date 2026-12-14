@@ -92,10 +92,22 @@ huruf besar-kecil (`B 1234 XYZ` == `B1234XYZ`).
 
 **Tooling dataset v8** — `tools/autolabel_multiclass.py` (semi-auto-label 6 kelas
 dari pretrained COCO, mempertahankan label `0 number-plate`, mode `--dry-run`,
-statistik per kelas, dan profil hard-negative `person_with_plate` / `trees_walls`)
-serta `tools/prepare_kfold.py --multiclass` (stratifikasi 6 kelas + background).
+statistik per kelas, dan profil hard-negative `person_with_plate` / `trees_walls`),
+`tools/categorize_dataset.py` (pemindai & kategorisasi **seluruh foto sumber
+nyata** di `plat-nomor/` ke kategori Vehicle-First — `plate_in_vehicle`,
+`person_with_plate`, `plate_outside`, `plate_no_vehicle`, `vehicle_no_plate`,
+`person_only`, `background`, `empty_label` — memakai model COCO nyata dan fungsi
+containment yang sama dengan runtime, dengan opsi `--manifest`), serta
+`tools/prepare_kfold.py --multiclass` (stratifikasi 6 kelas + background).
 Detail lengkap di [`docs/TRAINING_GUIDE.md`](docs/TRAINING_GUIDE.md) dan
 [`docs/TECHNICAL.md`](docs/TECHNICAL.md).
+
+**Kebijakan foto: HANYA foto nyata.** Generator citra sintetis
+(`tools/make_samples.py`) beserta 12 gambar rendernya sudah dihapus permanen.
+Contoh foto untuk uji manual (`data/samples/`) kini berisi **foto nyata** plat
+nomor Indonesia dari Wikimedia Commons (berlisensi bebas), lengkap dengan
+atribusi di `dataset_extra/SOURCES.md` dan `data/samples/SOURCES.md`. Folder
+tersebut di-`.gitignore` karena setiap foto punya syarat lisensi masing-masing.
 
 ---
 
