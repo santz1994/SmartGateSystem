@@ -506,6 +506,25 @@ button.warn {
   font-weight: 600;
 }
 
+/* Cegah layout shift (tampilan kamera naik-turun) saat teks status berubah panjang. */
+.cam-status-line {
+  margin: 6px 0 0;
+  height: 20px;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.slot-status {
+  margin: 8px 0 0;
+  height: 36px;
+  line-height: 18px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
 .sgs-lightbox {
   max-width: min(92vw, 960px);
   padding: 12px;

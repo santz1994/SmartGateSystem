@@ -382,12 +382,12 @@
         reject(new Error('Webcam belum aktif.'));
         return;
       }
-      const maxWidth = 960;
+      const maxWidth = 1280;
       const scale = Math.min(1, maxWidth / slot.video.videoWidth);
       slot.canvas.width = Math.round(slot.video.videoWidth * scale);
       slot.canvas.height = Math.round(slot.video.videoHeight * scale);
       slot.canvas.getContext('2d').drawImage(slot.video, 0, 0, slot.canvas.width, slot.canvas.height);
-      slot.canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Gagal capture frame.'))), 'image/jpeg', 0.78);
+      slot.canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Gagal capture frame.'))), 'image/jpeg', 0.90);
     });
   }
 
@@ -490,7 +490,9 @@
       const devId = slot.deviceSelect?.value || slot.savedWebcamId || '';
       try {
         slot.stream = await navigator.mediaDevices.getUserMedia({
-          video: devId ? { deviceId: { exact: devId }, width: { ideal: 1280 } } : { facingMode: 'environment', width: { ideal: 1280 } },
+          video: devId
+            ? { deviceId: { exact: devId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+            : { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false,
         });
       } catch (innerErr) {

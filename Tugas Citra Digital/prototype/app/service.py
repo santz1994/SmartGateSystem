@@ -700,29 +700,31 @@ def _process_frame(
 
         def eval_candidate(index: int, det: pipeline.Detection) -> None:
             nonlocal stop, ocr_calls
+            # Utamakan kotak ketat YOLO asli (detector_crop / det.crop) tanpa
+            # padding bumper berlebih yang sering menghapus huruf tepi kiri ('L'/'N').
+            tight = det.meta.get("detector_crop")
             raw = det.meta.get("raw_crop")
-            # Jika raw_crop kecil (< 56 px, kendaraan agak jauh), gunakan det.crop
-            # yang sudah di-upscale INTER_LANCZOS4 ke tinggi 64 px agar huruf
-            # tipis berdampingan (mis. "L 1") tidak menyatu menjadi "D".
-            if getattr(raw, "size", 0) and raw.shape[0] >= 56:
-                primary = raw
+            if getattr(tight, "size", 0) and tight.shape[0] >= 56:
+                primary = tight
             elif getattr(det.crop, "size", 0):
                 primary = det.crop
-            else:
+            elif getattr(raw, "size", 0):
                 primary = raw
+            else:
+                primary = tight
             vehicle_class = det.meta.get("vehicle_class")
             # Mode cepat (fast=True): HANYA pakai crop ketat dari kotak YOLO
-            # (padding 8% X, 10% Y) — tidak memanggil grow_to_text_line maupun
-            # wide crop agar OCR tidak melenceng membaca teks bumper/bodi.
+            # — tidak memanggil grow_to_text_line maupun wide crop agar OCR
+            # tidak melenceng membaca teks bumper/bodi.
             views: list[tuple[Any, bool]] = [(primary, True)]
             if not fast:
-                full_view = det.meta.get("full_crop")
-                if getattr(full_view, "size", 0) and full_view is not primary:
-                    views.append((full_view, False))
-                elif getattr(det.crop, "size", 0) and det.crop is not primary:
-                    views.append((det.crop, False))
-                elif det.meta.get("backend") != "yolo":
-                    views.append((pipeline.grow_to_text_line(image, det.bbox), False))
+                for alt in (raw, det.meta.get("full_crop")):
+                    if getattr(alt, "size", 0) and alt is not primary:
+                        views.append((alt, False))
+                        break
+                else:
+                    if det.meta.get("backend") != "yolo":
+                        views.append((pipeline.grow_to_text_line(image, det.bbox), False))
             for view_idx, (view, use_robust) in enumerate(views):
                 if stop or ocr_calls >= max_ocr_calls:
                     break
@@ -1047,12 +1049,15 @@ def evaluate(
     # kamera gate tetap menang mutlak.
     approach_ttl = float(thresholds.get("approach_cache_ttl_seconds", 25.0))
     approach_bonus_cfg = float(thresholds.get("approach_corroboration_bonus", 0.06))
+    approach_min_conf = float(thresholds.get("approach_min_confidence", 0.75))
     primary_roles = {f.cctv_role for f in frames if not f.is_assist and f.cctv_role}
     approach_cached = False
     approach_corroborated = False
     approach_boost = 0.0
 
-    if primary_roles == {"approach"} and plate_text:
+    # Hanya simpan pra-baca approach bila keyakinan >= 75% agar bacaan buram/rendah
+    # (mis. 64% dari pantulan layar) tidak mencemari buffer sementara RAM.
+    if primary_roles == {"approach"} and plate_text and plate_confidence >= approach_min_conf:
         APPROACH_CACHE.put(
             norm_lane,
             plate_text,

@@ -51,9 +51,11 @@ _AMBIGUOUS_DIGIT = frozenset("01245678")
 _AMBIGUOUS = _AMBIGUOUS_ALPHA | _AMBIGUOUS_DIGIT  # pasangan huruf-angka yang sering tertukar
 
 # Kode wilayah TNKB tidak pernah memakai O/Q/I/angka. Plat Makassar "DD"
-# sering terbaca "00"/"O0" — koreksi HANYA blok prefix memakai peta ini bila
-# prefix belum valid di VALID_PREFIXES (jangan merusak plat "L", "BL", "DL").
-_PREFIX_FIX = str.maketrans({"0": "D", "1": "D", "O": "D", "I": "D", "8": "B"})
+# sering terbaca "00"/"O0" dan "B" terbaca "8" — koreksi HANYA blok prefix
+# memakai peta visual yang sah ("0"/"O"->"D", "8"->"B"). JANGAN pernah
+# memetakan "1"/"I" -> "D" karena plat yang kehilangan huruf depan (mis.
+# "1798 XF" dari "L 1798 XF") akan berubah menjadi plat palsu "D798XF"!
+_PREFIX_FIX = str.maketrans({"0": "D", "O": "D", "8": "B"})
 VALID_PREFIXES = frozenset({
     "A","B","D","E","F","G","H","K","L","M","N","P","R","S","T","W","Z",
     "AA","AB","AD","AE","AG","BA","BB","BD","BE","BG","BH","BK","BL","BM",
@@ -633,11 +635,13 @@ def _looks_like_plate(text: str) -> bool:
     if len(compact) < 4:
         return False
     # Plat dengan 3 blok lengkap Perpol 7/2021 ([Prefix 1-2 Huruf][Nomor 1-4 Angka][Seri 1-3 Huruf])
-    if re.fullmatch(r"[A-Z]{1,2}[1-9][0-9]{0,3}[A-Z]{1,3}", compact):
-        return True
+    m = re.fullmatch(r"([A-Z]{1,2})[1-9][0-9]{0,3}[A-Z]{1,3}", compact)
+    if m:
+        return m.group(1) in VALID_PREFIXES
     # Plat tanpa seri huruf belakang minimal memiliki 5 karakter (mis. DD1407, B1234)
     # agar fragmen pendek 2-3 karakter seperti 'B4' atau 'A22' tidak lolos sebagai plat valid.
-    return len(compact) >= 5 and bool(re.fullmatch(r"[A-Z]{1,2}[1-9][0-9]{2,3}", compact))
+    m2 = re.fullmatch(r"([A-Z]{1,2})[1-9][0-9]{2,3}", compact)
+    return bool(len(compact) >= 5 and m2 and m2.group(1) in VALID_PREFIXES)
 
 def band_crops(crop: Any, count: int = 4, frac: float = 0.38) -> list[Any]:
     """Pita horizontal beririsan (zoom + crop otomatis saat belum terbaca).
@@ -660,7 +664,7 @@ def band_crops(crop: Any, count: int = 4, frac: float = 0.38) -> list[Any]:
 # Saring baik dengan pemisah maupun 4 digit MMYY tanpa pemisah agar tidak
 # menempel ke suffix plat.
 _DATE_LIKE = re.compile(r"^(?:(0[1-9]|1[0-2])[.\-·\s]?\d{2}|\d{1,2}[.\-·\s]\d{2,4})$")
-_AMBIGUOUS_PREFIX_LEAD = re.compile(r"^[018]{1,2}[0-9]{1,4}[A-Z]{1,3}$")
+_AMBIGUOUS_PREFIX_LEAD = re.compile(r"^[08]{1,2}[0-9]{1,4}[A-Z]{1,3}$")
 _NO_SUFFIX_PLATE = re.compile(r"^[A-Z]{1,2}[1-9][0-9]{0,3}$")
 _SUFFIX_ONLY = re.compile(r"^[A-Z]{1,3}$")
 
@@ -757,9 +761,8 @@ def read_plate_robust(
         if is_subrow and text:
             row_readings.append((text, confidence, backend))
         good = _record(text, confidence, backend)
-        # Mode cepat: batas 3 percobaan — frame buruk tidak perlu seluruh
-        # tangga retry; sisanya justru menahan auto scan berikutnya.
-        if fast and attempts >= 3:
+        # Mode cepat: batas 2 percobaan agar preview webcam tetap responsif (< 1 dtk).
+        if fast and attempts >= 2:
             return True
         # Pada potongan baris tunggal (plat 2 baris truk/bus: baris atas 'B9012',
         # baris bawah 'QWE'), jangan early-exit bila hasil belum punya suffix huruf.
@@ -817,11 +820,10 @@ def read_plate_robust(
         cv2 = _cv2()
         scales = (2.0,) if fast else (2.0, 4.0)
         ladder: list[Any] = [
-            cv2.resize(target, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC) for s in scales
+            cv2.resize(target, None, fx=s, fy=s, interpolation=cv2.INTER_LANCZOS4) for s in scales
         ]
-        ladder += [pipeline.enhance_plate(target, 160), pipeline.deglare(target)]
-        if fast:
-            ladder = ladder[:2]  # auto-scan tetap coba ulang, tapi tetap murah
+        if not fast:
+            ladder += [pipeline.enhance_plate(target, 160), pipeline.deglare(target)]
         for variant in ladder:
             if attempt(variant):
                 break

@@ -45,8 +45,8 @@ IOU_ENV = "SGS_YOLO_IOU"
 DEFAULT_CONF = config.YOLO_CONF_THRESHOLD
 DEFAULT_IOU = config.YOLO_IOU_THRESHOLD
 MIN_PLAUSIBILITY = 0.10
-OCR_PADDING_X = 0.08
-OCR_PADDING_Y = 0.10
+OCR_PADDING_X = 0.03
+OCR_PADDING_Y = 0.05
 MAX_BOX_AREA_RATIO = 0.15
 ASPECT_RANGES = {
     # Box YOLO bersifat axis-aligned; perspektif dapat menurunkan rasio
@@ -785,7 +785,8 @@ def _plate_detections(
         if not _box_geometry_ok(x1, y1, x2, y2, image.shape):
             continue
         quad = order_points([[x1, y1], [x2, y1], [x2, y2], [x1, y2]])
-        crop = four_point_transform(image, quad)
+        tight_crop = four_point_transform(image, quad)
+        crop = tight_crop
         if crop.size == 0:
             continue
         border = plate_border_score(crop)  # bingkai plat pada box penuh, sebelum snap
@@ -814,26 +815,26 @@ def _plate_detections(
                 continue
         if not texture_ok and plausibility < 0.35 and det_conf < 0.50:
             continue
-        # Quad overlay sengaja TIDAK dirapatkan ke pita teks: kotak yang berubah
-        # tiap frame (loncat-loncat) membingungkan petugas dan tampak memotong
-        # papan plat. Konteks bodi tetap dibuang oleh snap pada ocr_crop di bawah.
+        # Quad overlay tetap memakai kotak ketat YOLO. Untuk OCR, simpan kotak
+        # ketat asli (tight_crop) agar piksel bumper/gril terang di kiri/kanan
+        # tidak menenggelamkan huruf depan plat (mis. 'L' / 'N'); full_crop
+        # bermargin tipis 3% X / 5% Y disimpan sebagai cadangan.
         ocr_crop = four_point_transform(image, _padded_quad(quad, image.shape))
-        full_crop = ocr_crop  # crop bermargin: tampilan cadangan bila snap terlalu rapat
-        # Buang margin vertikal berlebih (mis. stiker tanggal/bumper), tetap
-        # pertahankan lebar horizontal box YOLO agar karakter tepi utuh.
+        full_crop = ocr_crop
         text_crop, _ = snap_to_text_band(ocr_crop, keep_horizontal=True)
         if getattr(text_crop, "size", 0):
-            ocr_crop = pad_crop(text_crop)  # snap rapat -> margin wajib dikembalikan
+            ocr_crop = text_crop
         detection = Detection(
                 kind="plate",
                 quad=[[float(x), float(y)] for x, y in quad],
-                confidence=round(max(plausibility, det_conf), 4),
-                crop=normalize_plate_size(ocr_crop),
+                confidence=round(float(det_conf), 4),
+                crop=normalize_plate_size(tight_crop),
                 meta={
                     "raw_crop": ocr_crop,
                     "full_crop": full_crop,
-                    "detector_crop": crop,
+                    "detector_crop": tight_crop,
                     "border": round(border, 4),
+                    "plausibility": round(float(plausibility), 4),
                     "class_id": class_id,
                     "class_name": config.MULTI_CLASS_NAMES[0],
                     "vehicle_class": vehicle_class,

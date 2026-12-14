@@ -3204,7 +3204,30 @@ def test_stage1_to_4_optimizations_and_modal() -> None:
             check("approach cache hit dalam TTL", _service.APPROACH_CACHE.match("LANE_IN", "B1234XYZ", ttl_seconds=10.0, now=105.0) is not None)
             check("approach cache auto-expire lewat TTL", _service.APPROACH_CACHE.match("LANE_IN", "B1234XYZ", ttl_seconds=10.0, now=115.0) is None)
 
-            # Simulasi approach baca B1234XYZ (sementara, persist=False -> 0 log baru di DB)
+            # Simulasi approach baca buram (conf 0.64 < 0.75) -> TIDAK masuk ApproachEvidenceCache
+            _service.APPROACH_CACHE.clear()
+            ocr.read_plate_robust = lambda *a, **kw: ("D798XF", 0.64, "mock")
+            ocr.read_plate = ocr.read_plate_robust
+            res_appr_low = _service.evaluate(
+                [("cam_in_approach_1", img, "approach")],
+                source="cctv",
+                persist=False,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_approach",
+                object_detect=False,
+            )
+            check(
+                "approach baca keyakinan rendah (0.64 < 0.75) TIDAK masuk ApproachEvidenceCache",
+                res_appr_low.approach_cached is False and _service.APPROACH_CACHE.match("LANE_IN", "D798XF") is None,
+            )
+            check("best_plate_text('1798 XF') tidak boleh halusinasi jadi 'D798XF'", ocr.best_plate_text(["1798 XF"]) == "")
+            check("best_plate_text(' 1562 AG') tidak boleh halusinasi jadi 'D5624G'", ocr.best_plate_text([" 1562 AG"]) == "")
+            check("_looks_like_plate menolak kode wilayah ilegal 'I798XF'", not ocr._looks_like_plate("I798XF"))
+
+            # Simulasi approach baca B1234XYZ kuat (0.91 >= 0.75) -> masuk RAM cache, 0 log DB
+            ocr.read_plate_robust = mock_ocr_robust
+            ocr.read_plate = mock_ocr_robust
             logs_before = _db.count_gate_logs()
             res_appr = _service.evaluate(
                 [("cam_in_approach_1", img, "approach")],
