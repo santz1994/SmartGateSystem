@@ -28,7 +28,7 @@
       <tr><td>Pengemudi / Tamu</td><td>{{ log.driver_or_guest_name or '—' }}</td></tr>
       <tr><td>Perusahaan / Ekspedisi</td><td>{{ log.company_or_vendor or '—' }}</td></tr>
       <tr><td>Tujuan / PIC</td><td>{{ log.visit_purpose_or_host or '—' }}</td></tr>
-      <tr><td>Dokumen BC / Jalan</td><td>{{ log.bc_doc_type if log.bc_doc_type != 'NONE' else '—' }}{% if log.bc_doc_number %} · <code>{{ log.bc_doc_number }}</code>{% endif %}</td></tr>
+      <tr><td>Dokumen BC / Jalan</td><td>{% if (log.bc_doc_type and log.bc_doc_type != 'NONE') or log.bc_doc_number %}{{ log.bc_doc_type if (log.bc_doc_type and log.bc_doc_type != 'NONE') else 'Dokumen' }}{% if log.bc_doc_number %} · <code>{{ log.bc_doc_number }}</code>{% endif %}{% else %}—{% endif %}</td></tr>
       <tr><td>Nomor Segel</td><td><code>{{ log.seal_number or '—' }}</code></td></tr>
       <tr><td>Satpam</td><td>{{ log.override_by or '—' }}</td></tr>
       <tr><td>Catatan Audit</td><td>{{ log.override_note or '—' }}</td></tr>
@@ -61,9 +61,20 @@
 
     <h2 class="mt">Snapshot Bukti</h2>
     {% if log.snapshot_url %}
-      <img class="snapshot" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot">
+      <img class="snapshot" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">
     {% else %}
-      <p class="muted">Tidak ada snapshot.</p>
+      <p class="muted">Belum ada foto bukti tersimpan.</p>
+    {% endif %}
+    {% if can_act %}
+    <div class="mt-sm">
+      <label>Unggah / Ganti Foto Bukti
+        <input type="file" id="log-photo-input" accept="image/*">
+      </label>
+      <div class="actions">
+        <button type="button" id="log-photo-upload-btn" class="small" data-log="{{ log.id }}">Simpan Foto Bukti</button>
+      </div>
+      <p id="log-photo-msg" class="muted small"></p>
+    </div>
     {% endif %}
   </div>
 
@@ -120,19 +131,6 @@
       <label>Tujuan / Gudang
         <input id="f-cargo-purpose" maxlength="200" value="{{ log.visit_purpose_or_host }}" placeholder="mis. Bongkar Muat Gudang A">
       </label>
-      <label>Jenis Dokumen BC / Surat Jalan
-        <select id="f-bc-type">
-          {% for doc in bc_doc_types %}
-            <option value="{{ doc }}" {% if log.bc_doc_type == doc %}selected{% endif %}>{{ doc }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label>Nomor Dokumen BC / Aju / Surat Jalan
-        <input id="f-bc-number" maxlength="64" value="{{ log.bc_doc_number }}" placeholder="mis. 000123-20261127">
-      </label>
-      <label>Nomor Segel (Seal)
-        <input id="f-seal-number" maxlength="64" value="{{ log.seal_number }}" placeholder="mis. SL-889201">
-      </label>
     </div>
 
     <div class="cat-panel {% if log.visit_category not in ('COMPANY_CAR', 'EMPLOYEE') %}is-hidden{% endif %}" data-cat-panel="COMPANY_CAR EMPLOYEE" aria-hidden="{{ 'false' if log.visit_category in ('COMPANY_CAR', 'EMPLOYEE') else 'true' }}">
@@ -145,6 +143,23 @@
       </label>
       <label>Tujuan / Nomor Surat Tugas
         <input id="f-emp-purpose" maxlength="200" value="{{ log.visit_purpose_or_host }}" placeholder="mis. Dinas Luar / ST-045">
+      </label>
+    </div>
+
+    <div class="bc-shared-panel">
+      <p class="muted small"><strong>Dokumen BC / Surat Jalan &amp; Segel (Semua Kategori)</strong></p>
+      <label>Jenis Dokumen BC / Surat Jalan
+        <select id="f-bc-type">
+          {% for doc in bc_doc_types %}
+            <option value="{{ doc }}" {% if log.bc_doc_type == doc %}selected{% endif %}>{{ doc }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Nomor Dokumen BC / Aju / Surat Jalan
+        <input id="f-bc-number" maxlength="64" value="{{ log.bc_doc_number }}" placeholder="mis. 000123-20261127">
+      </label>
+      <label>Nomor Segel (Seal)
+        <input id="f-seal-number" maxlength="64" value="{{ log.seal_number }}" placeholder="mis. SL-889201">
       </label>
     </div>
 

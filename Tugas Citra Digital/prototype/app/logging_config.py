@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime, timedelta, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from . import config
+
+_WIB = timezone(timedelta(hours=7), name="WIB")
 
 _RTSP_CRED_RE = re.compile(r"((?:rtsp|rtsps|http|https)://[^:/@\s]+:)([^@\s]+)(@)", re.IGNORECASE)
 _STICKER_TOKEN_RE = re.compile(r"SGS1\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+")
@@ -67,6 +70,9 @@ def setup_logging(log_dir: Path | None = None, *, force: bool = False) -> loggin
     logger.propagate = False
 
     fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    fmt.converter = lambda secs=None: datetime.fromtimestamp(  # type: ignore[assignment]
+        secs if secs is not None else datetime.now(_WIB).timestamp(), _WIB
+    ).timetuple()
     sanit_filter = SensitiveDataFilter()
 
     console = logging.StreamHandler()

@@ -103,6 +103,8 @@ class EvaluationResult:
     primary_device_id: int | None = None
     assist_used: bool = False
     is_registered: bool = False
+    has_active_booking: bool = False
+    is_authorized: bool = False
     modal_confidence_threshold: float = 0.77
     plate_crop_url: str | None = None
     object_detect: bool = True
@@ -132,6 +134,8 @@ class EvaluationResult:
             "matched_booking": self.matched_booking,
             "matched_vehicle_booking": self.matched_vehicle_booking,
             "is_registered": self.is_registered,
+            "has_active_booking": self.has_active_booking,
+            "is_authorized": self.is_authorized,
             "modal_confidence_threshold": self.modal_confidence_threshold,
             "plate_crop_url": self.plate_crop_url,
             "object_detect": self.object_detect,
@@ -146,6 +150,7 @@ class EvaluationResult:
             "vehicle_class": self.vehicle_class,
             "vehicle_class_label": vehicles.label(self.vehicle_class),
             "vehicle_classes": list(self.vehicle_classes),
+            "vehicle_types_label": vehicles.labels_summary(self.vehicle_classes),
             "vehicle_detected": self.vehicle_detected,
             "gate": self.gate,
             "db_available": self.db_available,
@@ -238,8 +243,75 @@ MAX_SNAPSHOT_SESSIONS = 200
 # memperlambat (thread pool penuh) — antre lebih cepat daripada berbagi CPU.
 _INFERENCE_SLOTS = threading.Semaphore(int(os.getenv("SGS_MAX_CONCURRENT_INFER", "1")))
 
-# Prioritas antrean 4CH: GATE (1) > APPROACH (2) > ASSIST (3).
-ROLE_PRIORITIES: dict[str, int] = {"gate": 1, "approach": 2, "assist": 3}
+# Prioritas antrean 4CH: PLAT GERBANG (1) > KENDARAAN & PENGUAT (2) > ASSIST (3).
+ROLE_PRIORITIES: dict[str, int] = {
+    "gate": 1,
+    "gate_plate": 1,
+    "gate_vehicle": 2,
+    "approach": 2,
+    "assist": 3,
+}
+
+# Cache snapshot preview di RAM (non-persisten) agar tombol Konfirmasi/Bypass/Reject
+# pada modal /camera otomatis menyimpan foto bukti beranotasi ke data/snapshots/.
+_PREVIEW_SNAPSHOT_LOCK = threading.Lock()
+_PREVIEW_SNAPSHOT_CACHE: dict[str, tuple[float, Any, list[Any], str]] = {}
+_PREVIEW_SNAPSHOT_TTL_SECONDS = 600.0
+_PREVIEW_SNAPSHOT_MAX = 24
+
+
+def _cache_preview_frame(
+    session_id: str,
+    image: Any,
+    detections: list[Any],
+    label: str,
+    *,
+    device_id: int | None = None,
+) -> None:
+    if image is None or getattr(image, "size", 0) == 0:
+        return
+    now = time.monotonic()
+    entry = (now, image.copy(), list(detections), label)
+    with _PREVIEW_SNAPSHOT_LOCK:
+        stale = [k for k, v in _PREVIEW_SNAPSHOT_CACHE.items() if now - v[0] > _PREVIEW_SNAPSHOT_TTL_SECONDS]
+        for k in stale:
+            _PREVIEW_SNAPSHOT_CACHE.pop(k, None)
+        _PREVIEW_SNAPSHOT_CACHE[session_id] = entry
+        if device_id is not None:
+            _PREVIEW_SNAPSHOT_CACHE[f"dev:{int(device_id)}"] = entry
+        if len(_PREVIEW_SNAPSHOT_CACHE) > _PREVIEW_SNAPSHOT_MAX:
+            oldest = sorted(_PREVIEW_SNAPSHOT_CACHE.items(), key=lambda kv: kv[1][0])
+            for k, _ in oldest[: len(_PREVIEW_SNAPSHOT_CACHE) - _PREVIEW_SNAPSHOT_MAX]:
+                _PREVIEW_SNAPSHOT_CACHE.pop(k, None)
+
+
+def _save_preview_snapshot(session_id: str, device_id: int | None = None) -> str | None:
+    """Simpan frame preview terbaru dari cache RAM (atau ring buffer kamera) ke disk."""
+    now = time.monotonic()
+    cached: tuple[float, Any, list[Any], str] | None = None
+    with _PREVIEW_SNAPSHOT_LOCK:
+        for key in (session_id, f"dev:{int(device_id)}" if device_id is not None else ""):
+            if not key:
+                continue
+            item = _PREVIEW_SNAPSHOT_CACHE.get(key)
+            if item is not None and (now - item[0]) <= _PREVIEW_SNAPSHOT_TTL_SECONDS:
+                cached = item
+                break
+    if cached is not None:
+        _, orig_img, dets, lbl = cached
+        annotated = pipeline.annotate(orig_img, dets, f"{lbl} [CONFIRM]")
+        rel = _save(annotated, f"{session_id}/confirm.jpg")
+        _prune_snapshots()
+        return rel
+    if device_id is not None:
+        from . import camera_manager
+
+        latest = camera_manager.manager.get_latest_frame(int(device_id))
+        if latest is not None and latest[1] is not None:
+            rel = _save(latest[1], f"{session_id}/confirm.jpg")
+            _prune_snapshots()
+            return rel
+    return None
 
 
 @dataclass
@@ -322,19 +394,21 @@ class ApproachEvidence:
 
 
 class ApproachEvidenceCache:
-    """Buffer sementara hasil kamera ``approach`` per jalur (tidak pernah disimpan ke DB).
+    """Buffer sementara RAM hasil Kamera 2 Depan Gerbang (Jenis Kendaraan & Penguat Plat).
 
-    Saat kendaraan mendekat di kamera ``approach``, pembacaan valid disimpan
-    sementara selama ``ttl_seconds`` (default 25 detik). Ketika kendaraan tiba
-    di kamera ``gate`` (prioritas terdekat), hasil ``gate`` yang cocok dengan
-    buffer ``approach`` mendapat penguatan persentase keyakinan. Bila berbeda,
-    kamera ``gate`` tetap menang mutlak.
+    Tidak pernah menulis log permanen ke DB. Menyimpan dua hal sementara per jalur
+    (TTL default 25 detik):
+    1) Hasil pembacaan plat valid sebagai penguat akurasi Kamera 1 (Plat Nomor).
+    2) Jenis kendaraan terdeteksi (``car``/``motorcycle``/``bus``/``truck``) untuk
+       membantu pengenalan kendaraan pada Kamera 1 yang berjalan cepat (Plat-Only).
+    Bila pembacaan plat berbeda, Kamera 1 (Plat Nomor) tetap menang mutlak.
     """
 
     def __init__(self, max_per_lane: int = 12) -> None:
         self._lock = threading.Lock()
         self._max_per_lane = max(2, int(max_per_lane))
         self._lanes: dict[str, list[ApproachEvidence]] = {}
+        self._lane_vehicles: dict[str, tuple[tuple[str, ...], str, float]] = {}
 
     def _prune_locked(self, lane_id: str, ttl_seconds: float, now: float) -> list[ApproachEvidence]:
         items = self._lanes.get(lane_id, [])
@@ -343,7 +417,42 @@ class ApproachEvidenceCache:
             self._lanes[lane_id] = fresh[-self._max_per_lane :]
         else:
             self._lanes.pop(lane_id, None)
+        veh = self._lane_vehicles.get(lane_id)
+        if veh is not None and (now - veh[2]) > ttl_seconds:
+            self._lane_vehicles.pop(lane_id, None)
         return self._lanes.get(lane_id, [])
+
+    def put_vehicle(
+        self,
+        lane_id: str,
+        vehicle_classes: Iterable[str],
+        *,
+        camera_code: str = "",
+        ttl_seconds: float = 25.0,
+        now: float | None = None,
+    ) -> None:
+        classes = tuple(sorted({str(c).strip().lower() for c in vehicle_classes if str(c).strip()}))
+        if not classes:
+            return
+        ts = time.monotonic() if now is None else float(now)
+        lane = str(lane_id or "LANE_IN").upper()
+        with self._lock:
+            self._prune_locked(lane, max(1.0, float(ttl_seconds)), ts)
+            self._lane_vehicles[lane] = (classes, str(camera_code or ""), ts)
+
+    def latest_vehicles(
+        self,
+        lane_id: str,
+        *,
+        ttl_seconds: float = 25.0,
+        now: float | None = None,
+    ) -> tuple[str, ...]:
+        ts = time.monotonic() if now is None else float(now)
+        lane = str(lane_id or "LANE_IN").upper()
+        with self._lock:
+            self._prune_locked(lane, max(1.0, float(ttl_seconds)), ts)
+            veh = self._lane_vehicles.get(lane)
+            return veh[0] if veh is not None else ()
 
     def put(
         self,
@@ -357,19 +466,22 @@ class ApproachEvidenceCache:
         now: float | None = None,
     ) -> None:
         key = db.normalize_plate_key(plate_text)
-        if not key:
-            return
+        classes = tuple(sorted({str(c).strip().lower() for c in vehicle_classes if str(c).strip()}))
         ts = time.monotonic() if now is None else float(now)
         lane = str(lane_id or "LANE_IN").upper()
         with self._lock:
             fresh = self._prune_locked(lane, max(1.0, float(ttl_seconds)), ts)
+            if classes:
+                self._lane_vehicles[lane] = (classes, str(camera_code or ""), ts)
+            if not key:
+                return
             fresh = [it for it in fresh if db.normalize_plate_key(it.plate_text) != key]
             fresh.append(
                 ApproachEvidence(
                     plate_text=key,
                     confidence=round(float(confidence), 4),
                     camera_code=str(camera_code or ""),
-                    vehicle_classes=tuple(vehicle_classes),
+                    vehicle_classes=classes,
                     created_at=ts,
                 )
             )
@@ -403,9 +515,11 @@ class ApproachEvidenceCache:
     def clear(self) -> None:
         with self._lock:
             self._lanes.clear()
+            self._lane_vehicles.clear()
 
 
 APPROACH_CACHE = ApproachEvidenceCache()
+GATE_VEHICLE_CACHE = APPROACH_CACHE
 
 # Debounce log: plat sama dalam jendela ini tidak dicatat ganda — satu
 # kendaraan = satu kejadian (sliding window: selama plat terus muncul, duplikat
@@ -1042,61 +1156,82 @@ def evaluate(
 
     sources = len({f.cctv_role or f.label for f in frames if not f.is_assist}) or 1
 
-    # --- Penguatan Sementara Kamera Approach -> Kamera Gate (Prioritas Terdekat) ---
-    # Kamera approach menyimpan hasil sementara di RAM (TTL singkat, tidak permanen).
-    # Kamera gate (terdekat) adalah penentu utama; bila approach baru saja membaca
-    # plat yang SAMA di jalur yang sama, akurasi gate diperkuat. Bila berbeda,
-    # kamera gate tetap menang mutlak.
+    # --- Kerja Sama 2 Kamera Depan Gerbang (Jenis Kendaraan & Penguat Plat -> Plat Nomor) ---
+    # Kamera 2 (gate_vehicle / alias lama approach) mengenali jenis kendaraan (Mobil/Motor/Bus/Truk)
+    # serta menyimpan sementara hasil bacaan plat (RAM TTL singkat, tidak permanen).
+    # Kamera 1 (gate / gate_plate) fokus membaca plat nomor; bila plat cocok dengan Kamera 2,
+    # akurasinya diperkuat +6%, dan jenis kendaraan dari Kamera 2 ikut disematkan ke hasil.
+    # Bila pembacaan plat berbeda, Kamera 1 (Plat Nomor) tetap menang mutlak.
     approach_ttl = float(thresholds.get("approach_cache_ttl_seconds", 25.0))
     approach_bonus_cfg = float(thresholds.get("approach_corroboration_bonus", 0.06))
     approach_min_conf = float(thresholds.get("approach_min_confidence", 0.75))
-    primary_roles = {f.cctv_role for f in frames if not f.is_assist and f.cctv_role}
+    primary_roles = {str(f.cctv_role).lower() for f in frames if not f.is_assist and f.cctv_role}
+    is_vehicle_booster_role = bool(primary_roles) and primary_roles.issubset({"approach", "gate_vehicle"})
+    is_gate_plate_role = bool(primary_roles & {"gate", "gate_plate"})
     approach_cached = False
     approach_corroborated = False
     approach_boost = 0.0
+    booster_vehicles: list[str] = []
 
-    # Hanya simpan pra-baca approach bila keyakinan >= 75% agar bacaan buram/rendah
-    # (mis. 64% dari pantulan layar) tidak mencemari buffer sementara RAM.
-    if primary_roles == {"approach"} and plate_text and plate_confidence >= approach_min_conf:
-        APPROACH_CACHE.put(
-            norm_lane,
-            plate_text,
-            plate_confidence,
-            camera_code=camera_code or "",
-            vehicle_classes={c for f in frames for c in f.vehicle_classes},
-            ttl_seconds=approach_ttl,
-        )
-        approach_cached = True
-    elif "gate" in primary_roles and plate_text:
-        corroboration = APPROACH_CACHE.match(
-            norm_lane,
-            plate_text,
-            ttl_seconds=approach_ttl,
-            consume=bool(persist),
-        )
-        if corroboration is not None:
-            approach_corroborated = True
-            approach_boost = round(max(0.0, min(0.15, approach_bonus_cfg)), 4)
-            plate_confidence = round(min(0.99, plate_confidence + approach_boost), 4)
-            sources = max(sources, 2)
-            scores = fusion.fuse_scores(
-                [plate_confidence],
-                [f.sticker_confidence for f in frames if f.sticker_confidence > 0],
-                sources,
-                thresholds.get("multi_camera_bonus", 0.05),
+    detected_frame_vehicles = sorted({c for f in frames for c in f.vehicle_classes})
+
+    if is_vehicle_booster_role:
+        if detected_frame_vehicles:
+            APPROACH_CACHE.put_vehicle(
+                norm_lane,
+                detected_frame_vehicles,
+                camera_code=camera_code or "",
+                ttl_seconds=approach_ttl,
             )
-            decision, reason = fusion.decide(
-                plate_text=plate_text,
-                plate_confidence=plate_confidence,
-                sticker_code=sticker_code,
-                sticker_confidence=sticker_confidence,
-                fused_score=scores.fused_score,
-                match=match,
-                vehicle_booking=vbooking,
-                thresholds=thresholds,
-                registered_only=registered_only,
+        # Hanya simpan penguat plat bila keyakinan >= 75% agar bacaan buram/rendah
+        # tidak mencemari buffer sementara RAM.
+        if plate_text and plate_confidence >= approach_min_conf:
+            APPROACH_CACHE.put(
+                norm_lane,
+                plate_text,
+                plate_confidence,
+                camera_code=camera_code or "",
+                vehicle_classes=detected_frame_vehicles,
+                ttl_seconds=approach_ttl,
             )
-            reason = f"{reason} (diperkuat kamera Approach +{int(round(approach_boost * 100))}%)"
+            approach_cached = True
+    elif is_gate_plate_role:
+        if plate_text:
+            corroboration = APPROACH_CACHE.match(
+                norm_lane,
+                plate_text,
+                ttl_seconds=approach_ttl,
+                consume=bool(persist),
+            )
+            if corroboration is not None:
+                approach_corroborated = True
+                approach_boost = round(max(0.0, min(0.15, approach_bonus_cfg)), 4)
+                plate_confidence = round(min(0.99, plate_confidence + approach_boost), 4)
+                sources = max(sources, 2)
+                if corroboration.vehicle_classes:
+                    booster_vehicles = list(corroboration.vehicle_classes)
+                scores = fusion.fuse_scores(
+                    [plate_confidence],
+                    [f.sticker_confidence for f in frames if f.sticker_confidence > 0],
+                    sources,
+                    thresholds.get("multi_camera_bonus", 0.05),
+                )
+                decision, reason = fusion.decide(
+                    plate_text=plate_text,
+                    plate_confidence=plate_confidence,
+                    sticker_code=sticker_code,
+                    sticker_confidence=sticker_confidence,
+                    fused_score=scores.fused_score,
+                    match=match,
+                    vehicle_booking=vbooking,
+                    thresholds=thresholds,
+                    registered_only=registered_only,
+                )
+                reason = f"{reason} (diperkuat kamera Jenis Kendaraan & Penguat Plat +{int(round(approach_boost * 100))}%)"
+        if not detected_frame_vehicles and not booster_vehicles:
+            cached_vehs = APPROACH_CACHE.latest_vehicles(norm_lane, ttl_seconds=approach_ttl)
+            if cached_vehs:
+                booster_vehicles = list(cached_vehs)
 
     if (
         decision == fusion.AUTO_OPEN
@@ -1182,6 +1317,21 @@ def evaluate(
                 **visit_meta,
             )
         _prune_snapshots()
+    elif frames:
+        best_preview = next((f for f in frames if f.is_best_frame and not f.is_assist), frames[0])
+        _cache_preview_frame(
+            session_id,
+            best_preview.stages.get("original"),
+            best_preview.detections,
+            best_preview.label,
+            device_id=device_id,
+        )
+
+    merged_vehicle_classes = sorted({*detected_frame_vehicles, *booster_vehicles})
+    merged_vehicle_class = next((f.vehicle_class for f in frames if f.vehicle_class), None)
+    if merged_vehicle_class is None and merged_vehicle_classes:
+        merged_vehicle_class = merged_vehicle_classes[0]
+    merged_vehicle_detected = any(f.vehicle_detected for f in frames) or bool(merged_vehicle_classes)
 
     _LOG.info(
         "session=%s dir=%s lane=%s cam=%s plate=%s conf=%.2f decision=%s log_id=%s deduped=%s assist=%s",
@@ -1221,16 +1371,16 @@ def evaluate(
         frames=frames,
         thresholds=thresholds,
         ocr_backend=next((f.ocr_backend for f in frames if f.ocr_backend), ocr.active_backend()),
-        vehicle_class=next((f.vehicle_class for f in frames if f.vehicle_class), None),
-        vehicle_classes=sorted({c for f in frames for c in f.vehicle_classes}),
-        vehicle_detected=any(f.vehicle_detected for f in frames),
+        vehicle_class=merged_vehicle_class,
+        vehicle_classes=merged_vehicle_classes,
+        vehicle_detected=merged_vehicle_detected,
         gate={
             "active": any(f.gate_active for f in frames),
             "passed": all(f.gate_passed for f in frames),
             "fast_exit": any(f.gate_fast_exit for f in frames),
             "reason": next((f.gate_reason for f in frames if f.gate_reason), ""),
-            "vehicle_classes": sorted({c for f in frames for c in f.vehicle_classes}),
-            "vehicle_detected": any(f.vehicle_detected for f in frames),
+            "vehicle_classes": merged_vehicle_classes,
+            "vehicle_detected": merged_vehicle_detected,
             "model_nc": max((f.model_nc for f in frames), default=0),
         },
         db_available=db_available,
@@ -1240,6 +1390,8 @@ def evaluate(
         primary_device_id=device_id,
         assist_used=assist_used,
         is_registered=match is not None,
+        has_active_booking=vbooking is not None,
+        is_authorized=(match is not None) or (vbooking is not None),
         modal_confidence_threshold=modal_conf_thresh,
         plate_crop_url=plate_crop_url,
         object_detect=effective_object_detect,
@@ -1392,38 +1544,64 @@ def confirm_gate_modal(
     score = max(float(fused_score or 0.0), float(plate_confidence or 0.0))
     sid = (session_id or "").strip() or uuid.uuid4().hex[:12]
 
+    # Simpan foto bukti dari frame preview RAM (atau ring buffer kamera) bila belum tersimpan.
+    saved_snapshot_url = _save_preview_snapshot(sid, device_id)
+
+    # Jika kendaraan tidak ada di master/booking dan kategori belum dipilih manual,
+    # gunakan deteksi jenis kendaraan (mis. truk -> kargo/logistik) untuk membantu klasifikasi.
+    if match is None and vbooking is None and "visit_category" not in clean_meta:
+        recent_vehs = APPROACH_CACHE.latest_vehicles(norm_lane)
+        if "truck" in recent_vehs:
+            clean_meta["visit_category"] = "CARGO_LOGISTIC"
+
     if act == "confirm_registered":
-        if match is None:
+        if match is None and vbooking is None:
             return (
                 False,
-                "Kendaraan tidak terdaftar aktif di master_vehicles — konfirmasi terdaftar ditolak (fail-safe).",
+                "Kendaraan tidak terdaftar di master kendaraan maupun Jadwal/Izin aktif — konfirmasi ditolak (fail-safe).",
                 {},
             )
+        if match is not None:
+            confirm_reason = f"Konfirmasi buka gerbang kendaraan terdaftar ({match['owner_name']}) oleh {username}"
+            confirm_note = note.strip() or "Konfirmasi kendaraan terdaftar via modal kamera"
+            confirm_msg = "Gerbang dibuka — kendaraan terdaftar dikonfirmasi."
+        else:
+            guest = vbooking["driver_or_guest_name"] or vbooking["company_or_vendor"] or "Tamu/Vendor"
+            confirm_reason = f"Konfirmasi buka gerbang sesuai Jadwal / Izin aktif HRGA #{vbooking['id']} ({guest}) oleh {username}"
+            confirm_note = note.strip() or f"Konfirmasi Jadwal / Izin HRGA #{vbooking['id']} via modal kamera"
+            confirm_msg = "Gerbang dibuka — Jadwal / Izin aktif (HRGA) dikonfirmasi."
+
         if log_id is not None:
             existing = db.get_gate_log(int(log_id))
             if existing is not None:
+                final_snap = existing["snapshot_url"] or saved_snapshot_url
                 with db.session() as conn:
                     conn.execute(
                         "UPDATE gate_logs SET decision = ?, matched_vehicle_id = ?, "
+                        "snapshot_url = COALESCE(snapshot_url, ?), "
                         "reason = ?, override_by = ?, override_note = ?, "
-                        "override_at = datetime('now', 'localtime') WHERE id = ?",
+                        f"override_at = {db.SQL_NOW_WIB} WHERE id = ?",
                         (
                             fusion.AUTO_OPEN,
-                            int(match["id"]),
-                            f"Konfirmasi buka gerbang kendaraan terdaftar ({match['owner_name']}) oleh {username}",
+                            int(match["id"]) if match is not None else None,
+                            final_snap,
+                            confirm_reason,
                             username,
-                            note.strip() or "Konfirmasi kendaraan terdaftar via modal kamera",
+                            confirm_note,
                             int(log_id),
                         ),
                     )
+                if clean_meta:
+                    db.update_gate_log_metadata(int(log_id), clean_meta)
                 return (
                     True,
-                    "Gerbang dibuka — kendaraan terdaftar dikonfirmasi.",
+                    confirm_msg,
                     {
                         "log_id": int(log_id),
                         "decision": fusion.AUTO_OPEN,
                         "decision_label": DECISION_LABEL[fusion.AUTO_OPEN],
                         "plate_text": norm_plate or existing["plate_text"],
+                        "snapshot_url": final_snap,
                         "audit_action": "GATE_CONFIRM_REGISTERED",
                     },
                 )
@@ -1434,12 +1612,13 @@ def confirm_gate_modal(
             plate_text=norm_plate,
             sticker_code=None,
             fused_score=round(min(1.0, max(0.0, score)), 4),
-            matched_vehicle_id=int(match["id"]),
+            matched_vehicle_id=int(match["id"]) if match is not None else None,
             matched_booking_id=None,
-            snapshot_url=None,
-            reason=f"Konfirmasi buka gerbang kendaraan terdaftar ({match['owner_name']}) oleh {username}",
+            snapshot_url=saved_snapshot_url,
+            reason=confirm_reason,
             override_by=username,
-            override_note=note.strip() or "Konfirmasi kendaraan terdaftar via modal kamera",
+            override_note=confirm_note,
+            override_at=db.now_wib_str(),
             direction=norm_dir,
             primary_device_id=device_id,
             lane_id=norm_lane,
@@ -1448,12 +1627,13 @@ def confirm_gate_modal(
         )
         return (
             True,
-            "Gerbang dibuka — kendaraan terdaftar dikonfirmasi.",
+            confirm_msg,
             {
                 "log_id": new_id,
                 "decision": fusion.AUTO_OPEN,
                 "decision_label": DECISION_LABEL[fusion.AUTO_OPEN],
                 "plate_text": norm_plate,
+                "snapshot_url": saved_snapshot_url,
                 "audit_action": "GATE_CONFIRM_REGISTERED",
             },
         )
@@ -1463,6 +1643,7 @@ def confirm_gate_modal(
         "Bypass manual via modal kamera" if act == "bypass" else "Akses ditolak via modal kamera"
     )
     if log_id is not None:
+        existing = db.get_gate_log(int(log_id))
         ok, msg = guard_action(
             int(log_id),
             act,
@@ -1472,6 +1653,8 @@ def confirm_gate_modal(
         )
         if not ok:
             return False, msg, {}
+        if existing is not None and not existing["snapshot_url"] and saved_snapshot_url:
+            db.update_gate_log_snapshot(int(log_id), saved_snapshot_url)
         dec = fusion.MANUAL_OVERRIDE if act == "bypass" else fusion.REJECTED
         return (
             True,
@@ -1481,6 +1664,7 @@ def confirm_gate_modal(
                 "decision": dec,
                 "decision_label": DECISION_LABEL[dec],
                 "plate_text": norm_plate,
+                "snapshot_url": (existing["snapshot_url"] if existing else None) or saved_snapshot_url,
                 "audit_action": "MANUAL_OVERRIDE" if act == "bypass" else "REJECTED",
             },
         )
@@ -1495,7 +1679,7 @@ def confirm_gate_modal(
         fused_score=round(min(1.0, max(0.0, score)), 4),
         matched_vehicle_id=int(match["id"]) if match is not None else None,
         matched_booking_id=None,
-        snapshot_url=None,
+        snapshot_url=saved_snapshot_url,
         reason=(
             f"Bypass manual oleh {username}: {final_note}"
             if act == "bypass"
@@ -1503,6 +1687,7 @@ def confirm_gate_modal(
         ),
         override_by=username,
         override_note=final_note,
+        override_at=db.now_wib_str(),
         direction=norm_dir,
         primary_device_id=device_id,
         lane_id=norm_lane,
@@ -1517,6 +1702,7 @@ def confirm_gate_modal(
             "decision": dec,
             "decision_label": DECISION_LABEL[dec],
             "plate_text": norm_plate,
+            "snapshot_url": saved_snapshot_url,
             "audit_action": "MANUAL_OVERRIDE" if act == "bypass" else "REJECTED",
         },
     )

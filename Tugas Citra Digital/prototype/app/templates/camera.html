@@ -31,7 +31,7 @@
     </label>
   </div>
   <p class="muted small">
-    Menampilkan <strong>{{ cameras|length }}</strong> dari <strong>{{ total_cameras }}</strong> slot kamera aktif.
+    Menampilkan <strong>{{ cameras|length }}</strong> dari <strong>{{ total_cameras }}</strong> slot kamera aktif (2 kamera depan gerbang per jalur: <strong>Plat Nomor</strong> + <strong>Jenis Kendaraan &amp; Penguat Plat</strong>).
     Mode <strong>Webcam</strong> menggunakan WebRTC browser secara bergilir (<em>round-robin</em>); mode <strong>RTSP</strong> menampilkan stream dari worker server.
   </p>
   <p class="muted small cam-status-line" title="Status global pemindaian">
@@ -57,7 +57,7 @@
         <h2>{{ cam.name }}</h2>
         <div class="badge-row">
           <span class="badge dir-{{ cam.direction }}">{{ cam.direction }}</span>
-          <span class="badge">{{ cam.cctv_role|upper }}</span>
+          <span class="badge">{{ cam.role_badge }}</span>
           <span class="badge">{{ cam.source_type|upper }}</span>
           <span class="badge cam-{{ cam.live_status }} slot-status-badge">{{ cam.live_status }}</span>
         </div>
@@ -126,10 +126,39 @@
     <label>Nama Pengemudi / Tamu (opsional)
       <input type="text" id="gm-driver-name" maxlength="120" placeholder="mis. Budi Santoso">
     </label>
+    <label>Perusahaan / Ekspedisi / Instansi (opsional)
+      <input type="text" id="gm-company" maxlength="120" placeholder="mis. PT Mitra Logistik">
+    </label>
     <label>Catatan Keputusan Satpam (wajib untuk Bypass)
       <input type="text" id="gm-note" maxlength="200" placeholder="mis. Tamu pengiriman konfirmasi HRGA">
     </label>
   </div>
+  <details class="gate-modal-bc" id="gm-bc-panel">
+    <summary>Dokumen BC / Surat Jalan &amp; Segel (opsional)</summary>
+    <div class="gate-modal-bc-grid">
+      <label>Kategori Kunjungan
+        <select id="gm-visit-category">
+          <option value="">Otomatis</option>
+          {% for cat in visit_categories %}
+            <option value="{{ cat }}">{{ visit_category_labels.get(cat, cat) }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Jenis Dokumen BC
+        <select id="gm-bc-type">
+          {% for doc in bc_doc_types %}
+            <option value="{{ doc }}">{{ doc }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>No. Dokumen BC / Surat Jalan
+        <input type="text" id="gm-bc-number" maxlength="64" placeholder="mis. 000123-20261214">
+      </label>
+      <label>No. Segel (Seal)
+        <input type="text" id="gm-seal-number" maxlength="64" placeholder="mis. SL-889201">
+      </label>
+    </div>
+  </details>
   <p id="gm-error" class="badge RED is-hidden"></p>
   <div class="actions sgs-modal-actions" id="gm-actions-reg">
     <button type="button" id="gm-cancel-reg">Tutup / Batal</button>

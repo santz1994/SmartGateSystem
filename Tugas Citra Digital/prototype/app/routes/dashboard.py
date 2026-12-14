@@ -67,7 +67,7 @@ def api_evaluate() -> Any:
     camera_code = (request.args.get("camera_code") or request.form.get("camera_code") or "").strip() or None
     device_id = request.args.get("device_id", type=int) or request.form.get("device_id", type=int)
     cctv_role = (request.args.get("cctv_role") or request.form.get("cctv_role") or "").strip().lower() or None
-    if cctv_role not in (None, "approach", "gate", "assist"):
+    if cctv_role not in (None, "gate", "gate_plate", "gate_vehicle", "approach", "assist"):
         cctv_role = None
 
     resolved_dev: dict[str, Any] | None = None
@@ -110,9 +110,9 @@ def api_evaluate() -> Any:
     if raw_obj_det is not None and str(raw_obj_det).strip() != "":
         object_detect = str(raw_obj_det).strip().lower() not in {"0", "false", "off"}
     elif resolved_dev is not None:
-        object_detect = bool(resolved_dev.get("object_detection_enabled", cctv_role != "gate"))
+        object_detect = bool(resolved_dev.get("object_detection_enabled", cctv_role not in ("gate", "gate_plate")))
     else:
-        object_detect = cctv_role != "gate"
+        object_detect = cctv_role not in ("gate", "gate_plate")
 
     fast = enabled("fast", "0")
     result = service.evaluate(

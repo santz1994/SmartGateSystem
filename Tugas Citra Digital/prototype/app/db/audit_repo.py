@@ -7,7 +7,7 @@ import sqlite3
 from typing import Any
 
 from .cameras_repo import mask_rtsp_url
-from .connection import RTSP_PASSWORD_MASK, session
+from .connection import RTSP_PASSWORD_MASK, now_wib_str, session
 
 
 def insert_audit_log(
@@ -32,8 +32,8 @@ def insert_audit_log(
     payload = json.dumps(safe_details, ensure_ascii=False, default=str)
     with session() as conn:
         cur = conn.execute(
-            "INSERT INTO audit_logs (actor, role, action, target_type, target_id, details_json, ip_address) "
-            "VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO audit_logs (actor, role, action, target_type, target_id, details_json, ip_address, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
             (
                 str(actor or "anonymous"),
                 str(role or ""),
@@ -42,6 +42,7 @@ def insert_audit_log(
                 str(target_id if target_id is not None else ""),
                 payload,
                 str(ip_address or ""),
+                now_wib_str(),
             ),
         )
         return int(cur.lastrowid or 0)

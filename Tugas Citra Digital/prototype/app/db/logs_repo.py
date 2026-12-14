@@ -11,14 +11,19 @@ from .connection import (
     _ALLOWED_LOG_METADATA,
     BC_DOC_TYPES,
     DIRECTIONS,
+    SQL_NOW_WIB,
+    SQL_TODAY_WIB,
     VISIT_CATEGORIES,
     _insert_row,
     _parse_ts,
+    now_wib,
+    now_wib_str,
     session,
 )
 
 
 def insert_detection_event(**fields: Any) -> int:
+    fields.setdefault("created_at", now_wib_str())
     with session() as conn:
         return _insert_row(conn, "detection_events", fields)
 
@@ -111,6 +116,7 @@ def _maybe_pair_after_update(conn: sqlite3.Connection, log_id: int) -> None:
 
 
 def insert_gate_log(**fields: Any) -> int:
+    fields.setdefault("created_at", now_wib_str())
     with session() as conn:
         log_id = _insert_row(conn, "gate_logs", fields)
         if fields.get("direction") == "OUT" and fields.get("plate_text") and not fields.get("paired_log_id"):
@@ -138,7 +144,7 @@ def list_inside_vehicles(
     params.append(limit)
     with session() as conn:
         rows = conn.execute(sql, params).fetchall()
-    now_local = datetime.now()
+    now_local = now_wib().replace(tzinfo=None)
     out: list[dict[str, Any]] = []
     for row in rows:
         item = dict(row)
@@ -163,40 +169,42 @@ def _build_gate_log_where(
     bc_doc_type: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    alias: str = "",
 ) -> tuple[str, list[Any]]:
+    p = f"{alias}." if alias else ""
     clauses: list[str] = []
     params: list[Any] = []
 
     if status == "UNCLOSED_IN":
-        clauses.append("direction = 'IN' AND paired_log_id IS NULL")
+        clauses.append(f"{p}direction = 'IN' AND {p}paired_log_id IS NULL")
     elif status and not decision:
         decision = status
 
     if decision:
-        clauses.append("decision = ?")
+        clauses.append(f"{p}decision = ?")
         params.append(decision)
     if direction and direction.upper() in DIRECTIONS:
-        clauses.append("direction = ?")
+        clauses.append(f"{p}direction = ?")
         params.append(direction.upper())
     if visit_category and visit_category in VISIT_CATEGORIES:
-        clauses.append("visit_category = ?")
+        clauses.append(f"{p}visit_category = ?")
         params.append(visit_category)
     if bc_doc_type and bc_doc_type in BC_DOC_TYPES:
-        clauses.append("bc_doc_type = ?")
+        clauses.append(f"{p}bc_doc_type = ?")
         params.append(bc_doc_type)
     if date_from:
-        clauses.append("date(created_at) >= date(?)")
+        clauses.append(f"date({p}created_at) >= date(?)")
         params.append(date_from)
     if date_to:
-        clauses.append("date(created_at) <= date(?)")
+        clauses.append(f"date({p}created_at) <= date(?)")
         params.append(date_to)
     if q and q.strip():
         needle = f"%{q.strip()}%"
         clauses.append(
-            "(COALESCE(plate_text, '') LIKE ? OR REPLACE(COALESCE(plate_text, ''), ' ', '') LIKE ? "
-            "OR COALESCE(driver_or_guest_name, '') LIKE ? OR COALESCE(company_or_vendor, '') LIKE ? "
-            "OR COALESCE(visit_purpose_or_host, '') LIKE ? OR COALESCE(bc_doc_number, '') LIKE ? "
-            "OR COALESCE(seal_number, '') LIKE ?)"
+            f"(COALESCE({p}plate_text, '') LIKE ? OR REPLACE(COALESCE({p}plate_text, ''), ' ', '') LIKE ? "
+            f"OR COALESCE({p}driver_or_guest_name, '') LIKE ? OR COALESCE({p}company_or_vendor, '') LIKE ? "
+            f"OR COALESCE({p}visit_purpose_or_host, '') LIKE ? OR COALESCE({p}bc_doc_number, '') LIKE ? "
+            f"OR COALESCE({p}seal_number, '') LIKE ?)"
         )
         compact = f"%{q.strip().replace(' ', '')}%"
         params.extend([needle, compact, needle, needle, needle, needle, needle])
@@ -227,8 +235,23 @@ def list_gate_logs(
         bc_doc_type=bc_doc_type,
         date_from=date_from,
         date_to=date_to,
+        alias="g",
     )
-    sql = f"SELECT * FROM gate_logs{where_sql} ORDER BY id DESC LIMIT ? OFFSET ?"
+    sql = (
+        "SELECT g.*, "
+        "p.created_at AS paired_created_at, "
+        "p.direction AS paired_direction, "
+        "p.snapshot_url AS paired_snapshot_url, "
+        "p.driver_or_guest_name AS paired_driver, "
+        "p.company_or_vendor AS paired_vendor, "
+        "p.visit_purpose_or_host AS paired_purpose, "
+        "p.bc_doc_type AS paired_bc_doc_type, "
+        "p.bc_doc_number AS paired_bc_doc_number, "
+        "p.seal_number AS paired_seal_number "
+        "FROM gate_logs g "
+        "LEFT JOIN gate_logs p ON p.id = g.paired_log_id"
+        f"{where_sql} ORDER BY g.id DESC LIMIT ? OFFSET ?"
+    )
     params.extend([max(1, int(limit)), max(0, int(offset))])
     with session() as conn:
         return conn.execute(sql, params).fetchall()
@@ -287,7 +310,7 @@ def summarize_gate_logs(
         "COALESCE(SUM(CASE WHEN direction = 'IN' THEN 1 ELSE 0 END), 0) AS total_in, "
         "COALESCE(SUM(CASE WHEN direction = 'OUT' THEN 1 ELSE 0 END), 0) AS total_out, "
         "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL AND decision <> 'REJECTED' THEN 1 ELSE 0 END), 0) AS unclosed_in, "
-        "COALESCE(SUM(CASE WHEN visit_category = 'CARGO_LOGISTIC' OR (bc_doc_type IS NOT NULL AND bc_doc_type <> 'NONE') THEN 1 ELSE 0 END), 0) AS cargo_bc, "
+        "COALESCE(SUM(CASE WHEN visit_category = 'CARGO_LOGISTIC' OR (bc_doc_type IS NOT NULL AND bc_doc_type <> 'NONE') OR TRIM(COALESCE(bc_doc_number, '')) <> '' THEN 1 ELSE 0 END), 0) AS cargo_bc, "
         "AVG(CASE WHEN dwell_minutes IS NOT NULL THEN dwell_minutes END) AS avg_dwell "
         f"FROM gate_logs{where_sql}"
     )
@@ -323,14 +346,14 @@ def stats() -> dict[str, int]:
             "SELECT COUNT(*) AS total, "
             "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL THEN 1 ELSE 0 END), 0) AS unclosed_in, "
             "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL AND visit_category = 'CARGO_LOGISTIC' THEN 1 ELSE 0 END), 0) AS unclosed_cargo_in, "
-            "COALESCE(SUM(CASE WHEN visit_category = 'CARGO_LOGISTIC' AND date(created_at) = date('now', 'localtime') THEN 1 ELSE 0 END), 0) AS cargo_today, "
+            f"COALESCE(SUM(CASE WHEN visit_category = 'CARGO_LOGISTIC' AND date(created_at) = {SQL_TODAY_WIB} THEN 1 ELSE 0 END), 0) AS cargo_today, "
             "COALESCE(SUM(CASE WHEN visit_category IN ('GUEST', 'COMPANY_CAR') AND direction = 'IN' AND paired_log_id IS NULL THEN 1 ELSE 0 END), 0) AS active_guest_company "
             "FROM gate_logs"
         ).fetchone()
         vehicles = conn.execute("SELECT COUNT(*) FROM master_vehicles WHERE is_active = 1").fetchone()[0]
         active_bookings = conn.execute(
             "SELECT COUNT(*) FROM vehicle_bookings WHERE status = 'ACTIVE' "
-            "AND valid_from <= datetime('now', 'localtime') AND valid_until >= datetime('now', 'localtime')"
+            f"AND valid_from <= {SQL_NOW_WIB} AND valid_until >= {SQL_NOW_WIB}"
         ).fetchone()[0]
     out = {row["decision"]: row["n"] for row in rows}
     out["TOTAL"] = int(agg["total"])
@@ -356,7 +379,7 @@ def resolve_override(
     extra_vals = [meta[k] for k in _ALLOWED_LOG_METADATA if k in meta and meta[k] is not None]
 
     set_clause = (
-        "decision = ?, override_by = ?, override_note = ?, override_at = datetime('now', 'localtime')"
+        f"decision = ?, override_by = ?, override_note = ?, override_at = {SQL_NOW_WIB}"
         + ((", " + ", ".join(extra_cols)) if extra_cols else "")
     )
     with session() as conn:
@@ -369,6 +392,16 @@ def resolve_override(
             return False
         _maybe_pair_after_update(conn, log_id)
         return True
+
+
+def update_gate_log_snapshot(log_id: int, snapshot_url: str) -> bool:
+    """Perbarui path foto bukti (snapshot_url) pada baris gate_logs."""
+    with session() as conn:
+        cur = conn.execute(
+            "UPDATE gate_logs SET snapshot_url = ? WHERE id = ?",
+            (snapshot_url, log_id),
+        )
+        return cur.rowcount > 0
 
 
 def update_gate_log_metadata(log_id: int, metadata: dict[str, Any]) -> bool:
@@ -394,3 +427,13 @@ def update_gate_log_metadata(log_id: int, metadata: dict[str, Any]) -> bool:
             )
         _maybe_pair_after_update(conn, log_id)
         return True
+
+
+def update_gate_log_snapshot(log_id: int, snapshot_url: str) -> bool:
+    """Perbarui path foto bukti (snapshot_url) pada baris gate_logs."""
+    with session() as conn:
+        cur = conn.execute(
+            "UPDATE gate_logs SET snapshot_url = ? WHERE id = ?",
+            (snapshot_url, log_id),
+        )
+        return cur.rowcount > 0

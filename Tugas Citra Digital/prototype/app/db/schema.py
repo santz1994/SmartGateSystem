@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
     full_name     TEXT NOT NULL,
     role          TEXT NOT NULL CHECK (role IN ('admin', 'satpam', 'hrga', 'beacukai')),
     password_hash TEXT,
-    created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    created_at    TEXT NOT NULL DEFAULT (datetime('now', '+7 hours'))
 );
 
 CREATE TABLE IF NOT EXISTS gate_devices (
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS gate_devices (
     name               TEXT NOT NULL,
     lane_id            TEXT NOT NULL DEFAULT 'LANE_IN',
     direction          TEXT NOT NULL CHECK (direction IN ('in', 'out', 'IN', 'OUT')),
-    cctv_role          TEXT NOT NULL CHECK (cctv_role IN ('approach', 'gate')),
+    cctv_role          TEXT NOT NULL CHECK (cctv_role IN ('gate', 'gate_plate', 'gate_vehicle', 'approach')),
     source_type        TEXT NOT NULL DEFAULT 'webcam'
                        CHECK (source_type IN ('rtsp', 'webcam', 'manual')),
     rtsp_url           TEXT,
@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS vehicle_bookings (
     status                 TEXT NOT NULL DEFAULT 'ACTIVE'
                            CHECK (status IN ('ACTIVE', 'USED', 'EXPIRED', 'CANCELLED')),
     created_by             TEXT NOT NULL DEFAULT '',
-    created_at             TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    created_at             TEXT NOT NULL DEFAULT (datetime('now', '+7 hours'))
 );
 
 CREATE TABLE IF NOT EXISTS detection_events (
@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS detection_events (
     is_best_frame      INTEGER NOT NULL DEFAULT 0,
     ocr_backend        TEXT,
     vehicle_class      TEXT,
-    created_at         TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    created_at         TEXT NOT NULL DEFAULT (datetime('now', '+7 hours'))
 );
 
 CREATE TABLE IF NOT EXISTS gate_logs (
@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS gate_logs (
     primary_device_id      INTEGER REFERENCES gate_devices(id),
     lane_id                TEXT,
     assist_used            INTEGER NOT NULL DEFAULT 0,
-    created_at             TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    created_at             TEXT NOT NULL DEFAULT (datetime('now', '+7 hours')),
     CHECK (decision <> 'MANUAL_OVERRIDE'
            OR (override_by IS NOT NULL AND override_note IS NOT NULL))
 );
@@ -156,7 +156,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     target_id    TEXT NOT NULL DEFAULT '',
     details_json TEXT NOT NULL DEFAULT '{}',
     ip_address   TEXT NOT NULL DEFAULT '',
-    created_at   TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    created_at   TEXT NOT NULL DEFAULT (datetime('now', '+7 hours'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_detection_session ON detection_events(session_id);
@@ -185,24 +185,8 @@ SEED_PASSWORDS = {
 
 SEED_DEVICES = [
     (
-        "cam_in_approach",
-        "CCTV 1 - Pendekatan Masuk",
-        "LANE_IN",
-        "in",
-        "approach",
-        "rtsp" if config.DEFAULT_CAMERA_RTSP["cam_in_approach"] else "webcam",
-        config.DEFAULT_CAMERA_RTSP["cam_in_approach"] or "rtsp://192.168.10.11:554/stream1",
-        "",
-        "",
-        "[0.05,0.35,0.95,1.0]",
-        2,
-        None,
-        1,
-        1,
-    ),
-    (
         "cam_in_gate",
-        "CCTV 2 - Gate Masuk",
+        "CCTV 1 - Gerbang Masuk (Plat Nomor)",
         "LANE_IN",
         "in",
         "gate",
@@ -217,13 +201,13 @@ SEED_DEVICES = [
         1,
     ),
     (
-        "cam_out_approach",
-        "CCTV 3 - Pendekatan Keluar",
-        "LANE_OUT",
-        "out",
-        "approach",
-        "rtsp" if config.DEFAULT_CAMERA_RTSP["cam_out_approach"] else "webcam",
-        config.DEFAULT_CAMERA_RTSP["cam_out_approach"] or "rtsp://192.168.10.13:554/stream1",
+        "cam_in_approach",
+        "CCTV 2 - Gerbang Masuk (Jenis Kendaraan & Penguat Plat)",
+        "LANE_IN",
+        "in",
+        "gate_vehicle",
+        "rtsp" if config.DEFAULT_CAMERA_RTSP["cam_in_approach"] else "webcam",
+        config.DEFAULT_CAMERA_RTSP["cam_in_approach"] or "rtsp://192.168.10.11:554/stream1",
         "",
         "",
         "[0.05,0.35,0.95,1.0]",
@@ -234,7 +218,7 @@ SEED_DEVICES = [
     ),
     (
         "cam_out_gate",
-        "CCTV 4 - Gate Keluar",
+        "CCTV 3 - Gerbang Keluar (Plat Nomor)",
         "LANE_OUT",
         "out",
         "gate",
@@ -246,6 +230,22 @@ SEED_DEVICES = [
         1,
         None,
         0,
+        1,
+    ),
+    (
+        "cam_out_approach",
+        "CCTV 4 - Gerbang Keluar (Jenis Kendaraan & Penguat Plat)",
+        "LANE_OUT",
+        "out",
+        "gate_vehicle",
+        "rtsp" if config.DEFAULT_CAMERA_RTSP["cam_out_approach"] else "webcam",
+        config.DEFAULT_CAMERA_RTSP["cam_out_approach"] or "rtsp://192.168.10.13:554/stream1",
+        "",
+        "",
+        "[0.05,0.35,0.95,1.0]",
+        2,
+        None,
+        1,
         1,
     ),
 ]
@@ -333,7 +333,7 @@ def _migrate_users_roles(conn: sqlite3.Connection) -> None:
             full_name     TEXT NOT NULL,
             role          TEXT NOT NULL CHECK (role IN ('admin', 'satpam', 'hrga', 'beacukai')),
             password_hash TEXT,
-            created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+            created_at    TEXT NOT NULL DEFAULT (datetime('now', '+7 hours'))
         )
         """
     )
@@ -351,8 +351,70 @@ def _migrate_users_roles(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE users_v2 RENAME TO users")
 
 
+def _migrate_gate_devices_roles(conn: sqlite3.Connection) -> None:
+    """Perluas CHECK constraint gate_devices.cctv_role agar menerima peran 2-kamera depan gerbang."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'gate_devices'"
+    ).fetchone()
+    ddl = row["sql"] if row and row["sql"] else ""
+    if "'gate_vehicle'" in ddl:
+        return
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(gate_devices)")]
+        conn.execute(
+            """
+            CREATE TABLE gate_devices_v2 (
+                id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+                code                     TEXT UNIQUE,
+                name                     TEXT NOT NULL,
+                lane_id                  TEXT NOT NULL DEFAULT 'LANE_IN',
+                direction                TEXT NOT NULL CHECK (direction IN ('in', 'out', 'IN', 'OUT')),
+                cctv_role                TEXT NOT NULL CHECK (cctv_role IN ('gate', 'gate_plate', 'gate_vehicle', 'approach')),
+                source_type              TEXT NOT NULL DEFAULT 'webcam'
+                                         CHECK (source_type IN ('rtsp', 'webcam', 'manual')),
+                rtsp_url                 TEXT,
+                sub_rtsp_url             TEXT,
+                webcam_device_id         TEXT,
+                roi_json                 TEXT NOT NULL DEFAULT '[0.05,0.35,0.95,1.0]',
+                priority                 INTEGER NOT NULL DEFAULT 2,
+                assist_source_code       TEXT,
+                status                   TEXT NOT NULL DEFAULT 'OFFLINE',
+                last_seen_at             TEXT,
+                object_detection_enabled INTEGER NOT NULL DEFAULT 1,
+                is_active                INTEGER NOT NULL DEFAULT 1
+            )
+            """
+        )
+        v2_cols = {
+            "id", "code", "name", "lane_id", "direction", "cctv_role", "source_type",
+            "rtsp_url", "sub_rtsp_url", "webcam_device_id", "roi_json", "priority",
+            "assist_source_code", "status", "last_seen_at", "object_detection_enabled", "is_active",
+        }
+        shared = [c for c in cols if c in v2_cols]
+        col_list = ", ".join(shared)
+        select_exprs = [
+            "COALESCE(object_detection_enabled, CASE WHEN cctv_role IN ('gate', 'gate_plate') THEN 0 ELSE 1 END)"
+            if c == "object_detection_enabled"
+            else c
+            for c in shared
+        ]
+        conn.execute(
+            f"INSERT INTO gate_devices_v2 ({col_list}) SELECT {', '.join(select_exprs)} FROM gate_devices"
+        )
+        conn.execute("DROP TABLE gate_devices")
+        conn.execute("ALTER TABLE gate_devices_v2 RENAME TO gate_devices")
+        conn.commit()
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     """Tambah kolom/tabel/indeks yang belum ada di DB lama secara idempoten."""
+    _migrate_gate_devices_roles(conn)
+
     existing = {row["name"] for row in conn.execute("PRAGMA table_info(detection_events)")}
     if "vehicle_class" not in existing:
         conn.execute("ALTER TABLE detection_events ADD COLUMN vehicle_class TEXT")
@@ -366,26 +428,48 @@ def _migrate(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE gate_devices ADD COLUMN {col_name} {col_def}")
     conn.execute(
         "UPDATE gate_devices "
-        "SET object_detection_enabled = CASE WHEN cctv_role = 'gate' THEN 0 ELSE 1 END "
+        "SET object_detection_enabled = CASE WHEN cctv_role IN ('gate', 'gate_plate') THEN 0 ELSE 1 END "
         "WHERE object_detection_enabled IS NULL"
     )
 
     conn.execute(
         "UPDATE gate_devices SET code = 'cam_in_approach', lane_id = 'LANE_IN', priority = 2 "
-        "WHERE code IS NULL AND LOWER(direction) = 'in' AND cctv_role = 'approach'"
+        "WHERE code IS NULL AND LOWER(direction) = 'in' AND cctv_role IN ('approach', 'gate_vehicle')"
     )
     conn.execute(
         "UPDATE gate_devices SET code = 'cam_in_gate', lane_id = 'LANE_IN', priority = 1 "
-        "WHERE code IS NULL AND LOWER(direction) = 'in' AND cctv_role = 'gate'"
+        "WHERE code IS NULL AND LOWER(direction) = 'in' AND cctv_role IN ('gate', 'gate_plate')"
     )
     conn.execute(
         "UPDATE gate_devices SET code = 'cam_out_approach', lane_id = 'LANE_OUT', priority = 2 "
-        "WHERE code IS NULL AND LOWER(direction) = 'out' AND cctv_role = 'approach'"
+        "WHERE code IS NULL AND LOWER(direction) = 'out' AND cctv_role IN ('approach', 'gate_vehicle')"
     )
     conn.execute(
         "UPDATE gate_devices SET code = 'cam_out_gate', lane_id = 'LANE_OUT', priority = 1 "
-        "WHERE code IS NULL AND LOWER(direction) = 'out' AND cctv_role = 'gate'"
+        "WHERE code IS NULL AND LOWER(direction) = 'out' AND cctv_role IN ('gate', 'gate_plate')"
     )
+    # Migrasi peran & nama bawaan lama (approach -> 2 kamera depan gerbang: Plat Nomor + Jenis Kendaraan & Penguat).
+    conn.execute("UPDATE gate_devices SET cctv_role = 'gate_vehicle' WHERE cctv_role = 'approach'")
+    legacy_name_map = (
+        ("cam_in_gate", "CCTV 1 - Gerbang Masuk (Plat Nomor)", ("CCTV 2 - Gate Masuk", "CCTV 2 - Zona Gate")),
+        (
+            "cam_in_approach",
+            "CCTV 2 - Gerbang Masuk (Jenis Kendaraan & Penguat Plat)",
+            ("CCTV 1 - Pendekatan Masuk", "CCTV 1 - Zona Pendekatan"),
+        ),
+        ("cam_out_gate", "CCTV 3 - Gerbang Keluar (Plat Nomor)", ("CCTV 4 - Gate Keluar", "CCTV 4 - Zona Gate")),
+        (
+            "cam_out_approach",
+            "CCTV 4 - Gerbang Keluar (Jenis Kendaraan & Penguat Plat)",
+            ("CCTV 3 - Pendekatan Keluar", "CCTV 3 - Zona Pendekatan"),
+        ),
+    )
+    for code_val, new_name, old_names in legacy_name_map:
+        marks = ", ".join("?" * len(old_names))
+        conn.execute(
+            f"UPDATE gate_devices SET name = ? WHERE code = ? AND name IN ({marks})",
+            (new_name, code_val, *old_names),
+        )
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_gate_devices_code "
         "ON gate_devices(code) WHERE code IS NOT NULL"

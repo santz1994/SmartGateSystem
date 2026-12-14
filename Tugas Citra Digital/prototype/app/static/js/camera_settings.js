@@ -48,7 +48,7 @@
       source_type: card.querySelector('.cs-source')?.value || 'webcam',
       direction: card.querySelector('.cs-direction')?.value || 'IN',
       lane_id: card.querySelector('.cs-lane')?.value || 'LANE_IN',
-      cctv_role: card.querySelector('.cs-role')?.value || 'approach',
+      cctv_role: card.querySelector('.cs-role')?.value || 'gate_vehicle',
       priority: Number(card.querySelector('.cs-priority')?.value) || 2,
       rtsp_url: card.querySelector('.cs-rtsp')?.value || '',
       sub_rtsp_url: card.querySelector('.cs-sub-rtsp')?.value || '',
@@ -168,6 +168,15 @@
 
     dirSel?.addEventListener('change', () => {
       if (laneSel) laneSel.value = dirSel.value === 'OUT' ? 'LANE_OUT' : 'LANE_IN';
+    });
+
+    const roleSel = card.querySelector('.cs-role');
+    const objDetChk = card.querySelector('.cs-object-detect');
+    const prioSel = card.querySelector('.cs-priority');
+    roleSel?.addEventListener('change', () => {
+      const isPlate = roleSel.value === 'gate' || roleSel.value === 'gate_plate';
+      if (objDetChk) objDetChk.checked = !isPlate;
+      if (prioSel) prioSel.value = isPlate ? '1' : '2';
     });
 
     if (roiCanvas) {

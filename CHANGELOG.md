@@ -3,6 +3,32 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-14 (v8 Dual Front-Gate, Logbook `/logs`, Foto/BC & WIB GMT+7)] — 2 Kamera Depan Gerbang, Tata Letak Logbook `Waktu (IN | OUT)`, Perbaikan Foto & Dokumen BC, & Zona Waktu GMT+7 Jakarta
+
+### Added
+- **Arsitektur 2 Kamera Depan Gerbang per Jalur (`app/db/schema.py`, `app/db/connection.py`, `app/db/cameras_repo.py`, `app/service.py`, `app/templates/camera*.html`, `app/static/js/camera*.js`)**:
+  - Menghilangkan peran lama `approach` di antarmuka dan menggantinya dengan 2 peran kamera depan gerbang (migrasi idempoten `_migrate_gate_devices_roles()`):
+    1. **Depan Gerbang 1 — Plat Nomor (`PLAT GERBANG`, `gate`)**: Mode cepat **Plat + OCR Saja** (`object_detection_enabled=0`), prioritas 1, penentu utama & pemicu modal konfirmasi.
+    2. **Depan Gerbang 2 — Jenis Kendaraan & Penguat Plat (`KENDARAAN & PENGUAT`, `gate_vehicle`)**: Deteksi objek 6 kelas (`car`/`motorcycle`/`bus`/`truck`) + penguat pembacaan plat sementara di RAM (`GATE_VEHICLE_CACHE`, TTL 25 detik, non-persisten) yang menyuplai jenis kendaraan ke Kamera 1 sekaligus memperkuat akurasi plat **`+6%`** saat cocok (Kamera 1 tetap menang mutlak bila konflik).
+- **Tata Letak Logbook Gerbang `/logs` (`app/routes/logs.py`, `app/db/logs_repo.py`, `app/templates/logs.html`, `app/static/style.css`)**:
+  - Header 2 baris: **`Tanggal`** | **`Plat Nomor`** | **`Driver`** | **`Vendor`** | **`Waktu` (`IN` | `OUT`)** | **`Foto`** | **`Dokumen`** | **`Detail`**.
+  - Pasangan log `IN` ↔ `OUT` otomatis dikelompokkan dalam 1 blok `rowspan="2"` (format tanggal `DD-MM-YYYY`, aksen kuning untuk `IN`, hijau untuk `OUT`, sel kosong gelap diagonal) baik di UI gelap maupun mode cetak (`@media print`).
+- **Standarisasi Zona Waktu GMT+7 (`Asia/Jakarta` / WIB) (`app/db/connection.py`, `app/db/*_repo.py`, `app/db/schema.py`, `app/service.py`, `app/routes/logs.py`, `app/logging_config.py`, `app/static/js/logs.js`)**:
+  - Seluruh timestamp SQLite (`datetime('now', '+7 hours')`, `date('now', '+7 hours')`), helper Python (`db.now_wib()`, `db.now_wib_str()`, `db.today_wib_str()`), file log (`smartgate.log`/`error.log`), nama ekspor CSV/foto, dan preset tanggal `/logs` dikunci eksplisit ke **GMT+7 (WIB)**.
+- **Upload Foto Bukti Manual & Preview Cache Modal (`app/service.py`, `app/routes/logs.py`, `app/templates/log_detail.html`, `app/static/js/log_detail.js`, `app/static/js/core.js`)**:
+  - Cache frame preview di RAM (`_PREVIEW_SNAPSHOT_CACHE`) agar konfirmasi modal `/camera` (`POST /api/gate/confirm`) otomatis menyimpan foto bukti beranotasi ke `data/snapshots/<session_id>/confirm.jpg`.
+  - Endpoint `POST /api/logs/<id>/photo` + form unggah/ganti foto bukti di `/logs/<id>` dan zoom lightbox pada `img.thumb` maupun `img.snapshot`.
+- **Unit Test Regresi (`tests/test_pipeline.py`)**: Penambahan pengujian 2 kamera depan gerbang (`gate_vehicle` → `gate`), penyimpanan foto otomatis modal & upload `/api/logs/<id>/photo`, Dokumen BC lintas kategori, tata letak logbook `rowspan="2"`, modal 3-status `/bookings` aktif (`S 1028 ET`), dan zona waktu GMT+7 (WIB) — total **512/512 pemeriksaan lulus (0 failed, 0 errors)**.
+
+### Fixed
+- **Pengenalan Jadwal Aktif `/bookings` di Modal `/camera` (`app/service.py`, `app/static/js/camera.js`)**: Kendaraan yang terdaftar di jadwal/izin aktif HRGA (`/bookings`, mis. `S 1028 ET`) kini dikenali sebagai **`TERDAFTAR DI JADWAL / IZIN (HRGA)`** (`has_active_booking=True`, `is_authorized=True`) dan dapat langsung dikonfirmasi via `confirm_registered` → `AUTO_OPEN`.
+- **Dokumen BC / Surat Jalan & Segel (`app/templates/logs.html`, `app/templates/log_detail.html`, `app/templates/dashboard.html`, `app/templates/camera.html`, `app/static/js/log_detail.js`, `app/static/js/camera.js`, `app/db/logs_repo.py`)**:
+  - Nomor dokumen (`bc_doc_number`) & segel kini selalu tampil dan terhitung di ringkasan `Kargo / Dok. BC` meski `bc_doc_type == 'NONE'`.
+  - Panel input **Dokumen BC / Surat Jalan & Segel** dibuka untuk semua kategori kunjungan di `/logs/<id>` (tidak lagi terhapus saat menyimpan kategori non-kargo) serta tersedia langsung di modal konfirmasi `/camera`.
+- **Anti-Halusinasi Awalan `D` & Stabilitas Tampilan `/camera` (`app/ocr.py`, `app/detect_yolo.py`, `app/service.py`, `app/static/style.css`)**: Menghapus pemetaan paksa `"1"->"D"`/`"I"->"D"` pada `_PREFIX_FIX`, memprioritaskan crop ketat YOLO (`OCR_PADDING_X=0.03`, `OCR_PADDING_Y=0.05`), serta mengunci tinggi baris status `.cam-status-line` / `.slot-status` agar tampilan kamera tidak naik-turun saat auto-scan.
+
+---
+
 ## [2026-12-14 (v8 Operational Polish, Approach Cache & KP Figures)] — Akselerasi `onnxruntime`, Mode Plat-Only Gate, Modal Konfirmasi ≥ 77%, Upscale Lanczos, `ApproachEvidenceCache`, & Paket Gambar KP
 
 ### Added

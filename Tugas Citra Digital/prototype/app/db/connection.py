@@ -4,10 +4,31 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
 
 from .. import config
+
+# Zona waktu resmi operasional: GMT+7 (Asia/Jakarta / WIB).
+WIB = timezone(timedelta(hours=7), name="WIB")
+TIMEZONE_NAME = "Asia/Jakarta"
+SQL_NOW_WIB = "datetime('now', '+7 hours')"
+SQL_TODAY_WIB = "date('now', '+7 hours')"
+
+
+def now_wib() -> datetime:
+    """Waktu saat ini dalam zona waktu GMT+7 (Asia/Jakarta / WIB)."""
+    return datetime.now(WIB)
+
+
+def now_wib_str() -> str:
+    """Timestamp SQLite 'YYYY-MM-DD HH:MM:SS' dalam zona waktu GMT+7 (WIB)."""
+    return now_wib().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def today_wib_str() -> str:
+    """Tanggal SQLite 'YYYY-MM-DD' dalam zona waktu GMT+7 (WIB)."""
+    return now_wib().strftime("%Y-%m-%d")
 
 ROLE_CHOICES = ("admin", "satpam", "hrga", "beacukai")
 DIRECTIONS = ("IN", "OUT")
@@ -15,7 +36,19 @@ VISIT_CATEGORIES = ("COMPANY_CAR", "EMPLOYEE", "CARGO_LOGISTIC", "GUEST")
 BC_DOC_TYPES = ("NONE", "BC 2.3", "BC 2.5", "BC 2.7", "BC 4.0", "BC 4.1", "SURAT_JALAN")
 BOOKING_STATUSES = ("ACTIVE", "USED", "EXPIRED", "CANCELLED")
 CAMERA_SOURCE_TYPES = ("rtsp", "webcam", "manual")
-CAMERA_ROLES = ("approach", "gate")
+CAMERA_ROLES = ("gate", "gate_plate", "gate_vehicle", "approach")
+CAMERA_ROLE_LABELS = {
+    "gate": "Depan Gerbang — Plat Nomor",
+    "gate_plate": "Depan Gerbang — Plat Nomor",
+    "gate_vehicle": "Depan Gerbang — Jenis Kendaraan & Penguat Plat",
+    "approach": "Depan Gerbang — Jenis Kendaraan & Penguat Plat",
+}
+CAMERA_ROLE_BADGES = {
+    "gate": "PLAT GERBANG",
+    "gate_plate": "PLAT GERBANG",
+    "gate_vehicle": "KENDARAAN & PENGUAT",
+    "approach": "KENDARAAN & PENGUAT",
+}
 CAMERA_LANES = ("LANE_IN", "LANE_OUT")
 CAMERA_STATUSES = ("ONLINE", "OFFLINE", "DEGRADED", "DISABLED")
 RTSP_PASSWORD_MASK = "********"

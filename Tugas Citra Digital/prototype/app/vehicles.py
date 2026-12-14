@@ -77,6 +77,28 @@ def classify(aspect: float, rows: int) -> str:
             best_cost, best_key = cost, profile.key
     return best_key
 
+_EXTRA_LABELS: dict[str, str] = {
+    "bus": "Bus",
+    "person": "Manusia",
+}
+
+
 def label(key: str | None) -> str:
-    profile = PROFILES.get(key or "")
-    return profile.label if profile else "Tidak diketahui"
+    norm = (key or "").strip().lower()
+    profile = PROFILES.get(norm)
+    if profile:
+        return profile.label
+    return _EXTRA_LABELS.get(norm, "Tidak diketahui")
+
+
+def labels_summary(keys: list[str] | tuple[str, ...]) -> str:
+    """Format daftar kelas kendaraan YOLO menjadi label ramah baca (mis. 'Mobil', 'Truk')."""
+    names: list[str] = []
+    for k in keys:
+        norm = str(k or "").strip().lower()
+        if not norm:
+            continue
+        lbl = "Truk" if norm == "truck" else label(norm)
+        if lbl != "Tidak diketahui" and lbl not in names:
+            names.append(lbl)
+    return ", ".join(names)

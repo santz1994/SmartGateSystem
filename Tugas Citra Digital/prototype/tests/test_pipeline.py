@@ -3165,6 +3165,37 @@ def test_stage1_to_4_optimizations_and_modal() -> None:
             )
             check("confirm_registered plat TIDAK terdaftar ditolak fail-safe 400", r_bad_reg.status_code == 400)
 
+            # Plat terdaftar di /bookings (S 1028 ET) -> diakui has_active_booking & boleh confirm_registered -> AUTO_OPEN
+            _db.insert_vehicle_booking(
+                plate_number="S 1028 ET",
+                visit_category="GUEST",
+                driver_or_guest_name="Dani",
+                company_or_vendor="Export",
+                visit_purpose_or_host="Vendor IT",
+                bc_doc_type="NONE",
+                bc_doc_number="",
+                valid_from="2020-01-01 00:00:00",
+                valid_until="2099-12-31 23:59:59",
+                status="ACTIVE",
+                created_by="hrga1",
+            )
+            r_ok_bk = satpam_c.post(
+                "/api/gate/confirm",
+                json={"action": "confirm_registered", "plate_text": "S1028ET", "plate_confidence": 0.974, "fused_score": 0.974, "direction": "IN"},
+                headers={"X-CSRF-Token": satpam_csrf},
+            )
+            j_bk = r_ok_bk.get_json()
+            bk_log = _db.get_gate_log(j_bk["log_id"]) if r_ok_bk.status_code == 200 and j_bk.get("log_id") else None
+            check(
+                "confirm_registered plat aktif di /bookings (S1028ET) -> 200 AUTO_OPEN + metadata tamu terisi",
+                r_ok_bk.status_code == 200
+                and j_bk["decision"] == "AUTO_OPEN"
+                and bk_log is not None
+                and bk_log["driver_or_guest_name"] == "Dani"
+                and bk_log["company_or_vendor"] == "Export",
+                f"(status={r_ok_bk.status_code}, body={j_bk})",
+            )
+
             r_byp = satpam_c.post(
                 "/api/gate/confirm",
                 json={"action": "bypass", "plate_text": "F 8821 AB", "plate_confidence": 0.85, "fused_score": 0.85, "direction": "IN", "note": "Tamu pengiriman", "driver_or_guest_name": "Pak Agus"},
@@ -3274,6 +3305,241 @@ def test_stage1_to_4_optimizations_and_modal() -> None:
                 "konflik approach vs gate -> prioritas terdekat (gate) tetap menang (B1234XYZ, bukan D9999ZZ)",
                 res_gate_win.plate_text == "B1234XYZ" and res_gate_win.approach_corroborated is False,
                 f"(dapat plate={res_gate_win.plate_text}, corr={res_gate_win.approach_corroborated})",
+            )
+
+            # 6) Uji 2 Kamera Depan Gerbang (gate + gate_vehicle), Foto Modal + Upload, Dokumen BC, & Urutan Kolom /logs
+            # 6a. Kamera 2 (gate_vehicle) mendeteksi jenis kendaraan ('truck') + penguat plat -> Kamera 1 (Plat-Only) menerima jenis + boost
+            _service.GATE_VEHICLE_CACHE.clear()
+
+            def mock_det_truck(image, max_candidates=4, conf=None, iou=None, *, object_detect=True):
+                ih, iw = image.shape[:2]
+                quad_p = [[30.0, 40.0], [110.0, 40.0], [110.0, 70.0], [30.0, 70.0]]
+                quad_v = [[5.0, 5.0], [float(iw - 5), 5.0], [float(iw - 5), float(ih - 5)], [5.0, float(ih - 5)]]
+                pdet = pipeline.Detection(
+                    kind="plate",
+                    quad=quad_p,
+                    confidence=0.93,
+                    crop=image,
+                    meta={"raw_crop": image, "full_crop": image, "class_name": "number-plate", "backend": "yolo"},
+                )
+                vdet = (
+                    [
+                        pipeline.Detection(
+                            kind="vehicle",
+                            quad=quad_v,
+                            confidence=0.91,
+                            crop=None,
+                            meta={"class_id": 4, "class_name": "truck"},
+                        )
+                    ]
+                    if object_detect
+                    else []
+                )
+                return pipeline.SceneDetections(
+                    plates=[pdet],
+                    vehicles=vdet,
+                    persons=[],
+                    model_nc=6,
+                    backend="onnxruntime",
+                )
+
+            _dy.detect_objects = mock_det_truck
+            ocr.read_plate_robust = lambda *a, **kw: ("B1234XYZ", 0.90, "mock")
+            ocr.read_plate = ocr.read_plate_robust
+
+            logs_before_v = _db.count_gate_logs()
+            res_veh_cam = _service.evaluate(
+                [("cam_in_vehicle_1", img, "gate_vehicle")],
+                source="cctv",
+                persist=False,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_approach",
+                object_detect=True,
+            )
+            check(
+                "Kamera 2 (gate_vehicle): simpan jenis kendaraan ('truck') + penguat plat di RAM tanpa tulis DB",
+                res_veh_cam.approach_cached is True
+                and "truck" in res_veh_cam.vehicle_classes
+                and _db.count_gate_logs() == logs_before_v,
+                f"(cached={res_veh_cam.approach_cached}, veh={res_veh_cam.vehicle_classes})",
+            )
+
+            # Kamera 1 (Plat-Only, object_detect=False) baca plat sama (conf 0.80) -> dapat boost +6% (0.86) + jenis 'truck'
+            ocr.read_plate_robust = lambda *a, **kw: ("B1234XYZ", 0.80, "mock")
+            ocr.read_plate = ocr.read_plate_robust
+            res_plate_cam = _service.evaluate(
+                [("cam_in_gate_1", img, "gate")],
+                source="cctv",
+                persist=False,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_gate",
+                object_detect=False,
+            )
+            d_plate_cam = res_plate_cam.to_dict()
+            check(
+                "Kamera 1 (Plat-Only): dapat penguatan +6% (0.80 -> 0.86) & jenis kendaraan 'Truk' dari Kamera 2",
+                d_plate_cam["approach_corroborated"] is True
+                and abs(d_plate_cam["plate_confidence"] - 0.86) < 1e-4
+                and "truck" in d_plate_cam["vehicle_classes"]
+                and d_plate_cam["vehicle_types_label"] == "Truk",
+                f"(conf={d_plate_cam['plate_confidence']}, veh={d_plate_cam['vehicle_classes']}, lbl={d_plate_cam['vehicle_types_label']})",
+            )
+
+            # 6b. Modal konfirmasi setelah preview persist=False -> otomatis menyimpan FOTO bukti + Dokumen BC
+            r_modal_photo = satpam_c.post(
+                "/api/gate/confirm",
+                json={
+                    "action": "confirm_registered",
+                    "session_id": d_plate_cam["session_id"],
+                    "plate_text": "B 1234 XYZ",
+                    "plate_confidence": d_plate_cam["plate_confidence"],
+                    "fused_score": d_plate_cam["fused_score"],
+                    "direction": "IN",
+                    "device_id": devs["cam_in_gate"]["id"],
+                    "bc_doc_type": "BC 4.0",
+                    "bc_doc_number": "BC40-MODAL-77",
+                    "seal_number": "SL-7788",
+                },
+                headers={"X-CSRF-Token": satpam_csrf},
+            )
+            j_mp = r_modal_photo.get_json()
+            mp_log = _db.get_gate_log(j_mp["log_id"]) if r_modal_photo.status_code == 200 and j_mp.get("log_id") else None
+            snap_file = _service.snapshot_path(mp_log["snapshot_url"].replace("snapshots/", "")) if mp_log and mp_log["snapshot_url"] else None
+            check(
+                "Modal konfirmasi otomatis menyimpan foto bukti (snapshot_url valid di disk) & Dokumen BC",
+                r_modal_photo.status_code == 200
+                and mp_log is not None
+                and bool(mp_log["snapshot_url"])
+                and snap_file is not None
+                and snap_file.is_file()
+                and mp_log["bc_doc_type"] == "BC 4.0"
+                and mp_log["bc_doc_number"] == "BC40-MODAL-77"
+                and mp_log["seal_number"] == "SL-7788",
+                f"(snap={mp_log['snapshot_url'] if mp_log else None}, bc={mp_log['bc_doc_number'] if mp_log else None})",
+            )
+
+            # 6c. Upload foto bukti manual pada /api/logs/<id>/photo
+            import io as _io
+            jpg_bytes = _service.encode_image(img, ".jpg")
+            r_up_photo = satpam_c.post(
+                f"/api/logs/{j_mp['log_id']}/photo",
+                data={"photo": (_io.BytesIO(jpg_bytes), "bukti_manual.jpg")},
+                headers={"X-CSRF-Token": satpam_csrf},
+                content_type="multipart/form-data",
+            )
+            j_up = r_up_photo.get_json()
+            check(
+                "POST /api/logs/<id>/photo berhasil memperbarui foto bukti",
+                r_up_photo.status_code == 200 and j_up.get("ok") is True and bool(j_up.get("snapshot_url")),
+                f"(status={r_up_photo.status_code}, body={j_up})",
+            )
+
+            # 6d. Dokumen BC tetap tampil meski bc_doc_type == 'NONE' bila bc_doc_number terisi, dan tidak terhapus pada kategori GUEST
+            _db.insert_gate_log(
+                session_id="bc_none_in",
+                decision="AUTO_OPEN",
+                plate_text="L 5555 BCX",
+                fused_score=0.94,
+                direction="IN",
+                visit_category="GUEST",
+                driver_or_guest_name="Pak Joko",
+                company_or_vendor="PT Ekspedisi",
+                bc_doc_type="NONE",
+                bc_doc_number="DOC-GUEST-991",
+                seal_number="SEAL-991",
+                created_at="2026-12-14 08:15:00",
+            )
+            _db.insert_gate_log(
+                session_id="bc_none_out",
+                decision="AUTO_OPEN",
+                plate_text="L 5555 BCX",
+                fused_score=0.95,
+                direction="OUT",
+                visit_category="GUEST",
+                driver_or_guest_name="Pak Joko",
+                company_or_vendor="PT Ekspedisi",
+                bc_doc_type="NONE",
+                bc_doc_number="DOC-GUEST-991",
+                seal_number="SEAL-991",
+                created_at="2026-12-14 10:45:00",
+            )
+
+            r_logs_new = admin_c.get("/logs")
+            html_logs_new = r_logs_new.data.decode("utf-8")
+            main_tbl_idx = html_logs_new.find('id="logs-filter-form"')
+            main_tbl_html = html_logs_new[main_tbl_idx:] if main_tbl_idx >= 0 else html_logs_new
+            cols = [
+                '<th rowspan="2">Tanggal</th>',
+                '<th rowspan="2">Plat Nomor</th>',
+                '<th rowspan="2">Driver</th>',
+                '<th rowspan="2">Vendor</th>',
+                '<th colspan="2" class="th-waktu">Waktu</th>',
+                '<th rowspan="2">Foto</th>',
+                '<th rowspan="2">Dokumen</th>',
+                '<th class="th-sub">IN</th>',
+                '<th class="th-sub">OUT</th>',
+            ]
+            col_pos = [main_tbl_html.find(c) for c in cols]
+            check(
+                "Header tabel /logs sesuai format: Tanggal - Plat Nomor - Driver - Vendor - Waktu (IN | OUT) - Foto - Dokumen",
+                all(p >= 0 for p in col_pos) and col_pos == sorted(col_pos) and "(HH:MM)" not in html_logs_new,
+                f"(pos={col_pos})",
+            )
+            check(
+                "/logs mengelompokkan pasangan IN (14-12-2026 08:15) & OUT (14-12-2026 10:45) dengan rowspan=2 + Dokumen BC",
+                'class="log-pair-top"' in html_logs_new
+                and 'class="log-pair-bottom"' in html_logs_new
+                and "14-12-2026" in html_logs_new
+                and "<strong>08:15</strong>" in html_logs_new
+                and "<strong>10:45</strong>" in html_logs_new
+                and "DOC-GUEST-991" in html_logs_new
+                and "BC40-MODAL-77" in html_logs_new,
+            )
+
+            # 6e. UI /camera dan /cameras/settings memakai peran 2 kamera depan gerbang (tanpa badge APPROACH)
+            cam_ui = admin_c.get("/camera").data.decode("utf-8")
+            cam_set_ui = admin_c.get("/cameras/settings").data.decode("utf-8")
+            check(
+                "/camera & /cameras/settings menampilkan PLAT GERBANG & KENDARAAN & PENGUAT tanpa badge APPROACH",
+                "PLAT GERBANG" in cam_ui
+                and "KENDARAAN &amp; PENGUAT" in cam_ui
+                and ">APPROACH<" not in cam_ui
+                and "Depan Gerbang 1" in cam_set_ui
+                and "Depan Gerbang 2" in cam_set_ui,
+            )
+            check(
+                "CSP-safe: /logs, /camera, /cameras/settings bebas inline style/onclick",
+                'style="' not in html_logs_new and 'style="' not in cam_ui and 'style="' not in cam_set_ui,
+            )
+
+            # 6f. Zona waktu resmi GMT+7 (Asia/Jakarta / WIB)
+            from datetime import timedelta as _td
+            wib_now = _db.now_wib()
+            check(
+                "Zona waktu sistem menggunakan GMT+7 (Asia/Jakarta / WIB)",
+                wib_now.utcoffset() == _td(hours=7)
+                and _db.TIMEZONE_NAME == "Asia/Jakarta"
+                and "+7 hours" in _db.SQL_NOW_WIB
+                and "+7 hours" in _db.SQL_TODAY_WIB,
+            )
+            wib_log_id = _db.insert_gate_log(
+                session_id="wib_tz_test",
+                decision="AUTO_OPEN",
+                plate_text="B 7000 WIB",
+                fused_score=0.95,
+                direction="IN",
+            )
+            wib_log = _db.get_gate_log(wib_log_id)
+            check(
+                "insert_gate_log menulis created_at sesuai tanggal & jam WIB (GMT+7)",
+                wib_log is not None and str(wib_log["created_at"]).startswith(_db.today_wib_str()),
+                f"(dapat {wib_log['created_at'] if wib_log else None}, today_wib={_db.today_wib_str()})",
+            )
+            check(
+                "/logs menampilkan indikator zona waktu WIB (GMT+7 Jakarta)",
+                "WIB (GMT+7 Jakarta)" in html_logs_new,
             )
         finally:
             _service.APPROACH_CACHE.clear()

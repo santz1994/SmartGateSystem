@@ -75,7 +75,7 @@
       if (ev.target === dialog) closeBox();
     });
     document.addEventListener('click', (ev) => {
-      const thumb = ev.target?.closest?.('img.thumb');
+      const thumb = ev.target?.closest?.('img.thumb, img.snapshot');
       if (!thumb || !thumb.src) return;
       imgEl.src = thumb.src;
       imgEl.alt = thumb.alt || 'Pratinjau foto bukti';
@@ -125,11 +125,17 @@
 
   function renderResult(data) {
     const showSticker = showStickerUI();
+    const roleLabel = (role) => {
+      const r = String(role || 'manual').toLowerCase();
+      if (r === 'gate' || r === 'gate_plate') return 'Plat Gerbang';
+      if (r === 'gate_vehicle' || r === 'approach') return 'Kendaraan & Penguat';
+      return role || 'manual';
+    };
     const frames = data.frames
       .map(
         (f) => `<tr>
           <td>${esc(f.label)}</td>
-          <td>${esc(f.cctv_role || 'manual')}</td>
+          <td>${esc(roleLabel(f.cctv_role))}</td>
           <td><code>${esc(f.plate_text) || '—'}</code></td>
           <td>${f.plate_confidence.toFixed(2)}</td>
           ${showSticker ? `<td><code>${esc(f.sticker_code) || '—'}</code></td><td>${f.sticker_confidence.toFixed(2)}</td>` : ''}
@@ -151,9 +157,12 @@
 
     // --- Diagnostik gagal baca (Tahap 4) ---------------------------------
     const vehicleClasses = (data.vehicle_classes || []).filter(Boolean);
-    const vehicleStatus = vehicleClasses.length
-      ? `Terdeteksi: ${vehicleClasses.map((c) => esc(c)).join(', ')}`
-      : (data.vehicle_detected ? 'Terdeteksi' : 'Tidak terdeteksi');
+    const vehicleTypesLabel = data.vehicle_types_label || '';
+    const vehicleStatus = vehicleTypesLabel
+      ? `Terdeteksi: ${esc(vehicleTypesLabel)} (${vehicleClasses.map((c) => esc(c)).join(', ')})`
+      : (vehicleClasses.length
+          ? `Terdeteksi: ${vehicleClasses.map((c) => esc(c)).join(', ')}`
+          : (data.vehicle_detected ? 'Terdeteksi' : 'Tidak terdeteksi'));
     const gateInfo = data.gate && data.gate.active
       ? (data.gate.fast_exit
           ? `Aktif — FAST-EXIT, 0 panggilan OCR (${esc(data.gate.reason || '')})`

@@ -24,6 +24,8 @@ def camera_page() -> str:
         cameras=active_cams,
         total_cameras=len(all_cams),
         settings=db.settings(),
+        visit_categories=db.VISIT_CATEGORIES,
+        bc_doc_types=db.BC_DOC_TYPES,
         backend=ocr.active_backend(),
     )
 
@@ -139,7 +141,7 @@ def api_update_camera_config(device_id: int) -> Any:
     if "object_detection_enabled" in payload:
         object_detection_enabled = 1 if bool(payload["object_detection_enabled"]) else 0
     else:
-        object_detection_enabled = 1 if bool(existing.get("object_detection_enabled", cctv_role != "gate")) else 0
+        object_detection_enabled = 1 if bool(existing.get("object_detection_enabled", cctv_role not in ("gate", "gate_plate"))) else 0
     try:
         priority = max(1, min(3, int(payload.get("priority", existing["priority"]))))
     except (TypeError, ValueError):

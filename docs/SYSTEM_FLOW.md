@@ -49,7 +49,7 @@ flowchart TD
     U2 --> X
 ```
 
-> **Status Bobot Produksi Aktif:** Model **YOLOv11n v8 Multi-Class (`nc == 6`, `best.onnx` `10,67 MB`, `99,74 ms` avg CPU 1-thread)** kini aktif sebagai default produksi dengan *Vehicle-First Containment Gate* menyala otomatis (`2/2` / `100%` *unseen hard-negative fast-exit* dengan `0` panggilan OCR). **Model v7 Legacy (`nc == 1`, hanya `number-plate`)** tetap didukung penuh untuk kompatibilitas mundur: detektor membaca `nc` model secara otomatis dan melewati containment gate bila `nc < 6`.
+> **Status Bobot Produksi Aktif & Operasional:** Model **YOLOv11n v8 Multi-Class (`nc == 6`, `best.onnx` `10,67 MB`, `99,74 ms` avg CPU 1-thread)** aktif sebagai default produksi dengan 2 kamera depan gerbang per jalur (**Kamera 1 Plat Nomor** mode *Plat-Only* + **Kamera 2 Jenis Kendaraan & Penguat Plat** `GATE_VEHICLE_CACHE` `+6%`), modal konfirmasi 3-status ≥ `77%` (termasuk pengenalan jadwal aktif `/bookings` HRGA + simpan foto bukti otomatis & Dokumen BC), tata letak logbook `/logs` `Waktu (IN | OUT)` (`rowspan="2"`), serta seluruh waktu dikunci ke **GMT+7 (`Asia/Jakarta` / WIB)**. **Model v7 Legacy (`nc == 1`)** tetap didukung penuh untuk kompatibilitas mundur.
 
 ---
 
@@ -59,7 +59,7 @@ flowchart TD
 sequenceDiagram
     autonumber
     participant V as Kendaraan / Objek
-    participant C as CCTV (gate / approach)
+    participant C as CCTV (Plat Gerbang / Kendaraan & Penguat)
     participant AI as Inference (Single-Pass ONNX + OCR)
     participant GATE as Vehicle-First Gate
     participant API as Backend Flask

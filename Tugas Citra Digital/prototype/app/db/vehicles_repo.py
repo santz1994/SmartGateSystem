@@ -6,7 +6,7 @@ import re
 import sqlite3
 from typing import Any
 
-from .connection import BOOKING_STATUSES, _insert_row, session
+from .connection import BOOKING_STATUSES, SQL_NOW_WIB, SQL_TODAY_WIB, _insert_row, now_wib_str, session
 
 # Kunci pencocokan nomor plat: kebal huruf besar-kecil dan SEMUA jenis spasi
 # (spasi, tab, baris baru) sehingga "B 1234 XYZ" == "B1234XYZ".
@@ -38,7 +38,7 @@ def find_vehicle(plate_text: str | None, sticker_code: str | None) -> sqlite3.Ro
         return None
     sql = (
         "SELECT * FROM master_vehicles WHERE is_active = 1 "
-        "AND (valid_until IS NULL OR valid_until >= date('now', 'localtime')) "
+        f"AND (valid_until IS NULL OR valid_until >= {SQL_TODAY_WIB}) "
         f"AND ({' OR '.join(clauses)}) LIMIT 1"
     )
     with session() as conn:
@@ -50,7 +50,7 @@ def active_booking(plate_number: str) -> sqlite3.Row | None:
     with session() as conn:
         return conn.execute(
             f"SELECT * FROM car_bookings WHERE {_plate_key_sql()} = ? AND status = 'active' "
-            "AND valid_from <= datetime('now', 'localtime') AND valid_to >= datetime('now', 'localtime') "
+            f"AND valid_from <= {SQL_NOW_WIB} AND valid_to >= {SQL_NOW_WIB} "
             "ORDER BY valid_to DESC LIMIT 1",
             (plate_key,),
         ).fetchone()
@@ -67,7 +67,7 @@ def active_vehicle_booking(plate_number: str) -> sqlite3.Row | None:
         return conn.execute(
             "SELECT * FROM vehicle_bookings "
             f"WHERE {_plate_key_sql()} = ? AND status = 'ACTIVE' "
-            "AND valid_from <= datetime('now', 'localtime') AND valid_until >= datetime('now', 'localtime') "
+            f"AND valid_from <= {SQL_NOW_WIB} AND valid_until >= {SQL_NOW_WIB} "
             "ORDER BY valid_until DESC, id DESC LIMIT 1",
             (plate_key,),
         ).fetchone()
@@ -80,7 +80,7 @@ def list_vehicle_bookings(
     limit: int = 100,
 ) -> list[sqlite3.Row]:
     effective_status = (
-        "CASE WHEN status = 'ACTIVE' AND valid_until < datetime('now', 'localtime') "
+        f"CASE WHEN status = 'ACTIVE' AND valid_until < {SQL_NOW_WIB} "
         "THEN 'EXPIRED' ELSE status END"
     )
     sql = (
@@ -93,9 +93,9 @@ def list_vehicle_bookings(
     params: list[Any] = []
     if status and status in BOOKING_STATUSES:
         if status == "ACTIVE":
-            clauses.append("status = 'ACTIVE' AND valid_until >= datetime('now', 'localtime')")
+            clauses.append(f"status = 'ACTIVE' AND valid_until >= {SQL_NOW_WIB}")
         elif status == "EXPIRED":
-            clauses.append("(status = 'EXPIRED' OR (status = 'ACTIVE' AND valid_until < datetime('now', 'localtime')))")
+            clauses.append(f"(status = 'EXPIRED' OR (status = 'ACTIVE' AND valid_until < {SQL_NOW_WIB}))")
         else:
             clauses.append("status = ?")
             params.append(status)
@@ -122,6 +122,7 @@ def get_vehicle_booking(booking_id: int) -> sqlite3.Row | None:
 
 
 def insert_vehicle_booking(**fields: Any) -> int:
+    fields.setdefault("created_at", now_wib_str())
     with session() as conn:
         return _insert_row(conn, "vehicle_bookings", fields)
 

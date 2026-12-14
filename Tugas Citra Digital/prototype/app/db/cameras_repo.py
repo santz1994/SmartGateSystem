@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from .. import config
-from .connection import CAMERA_STATUSES, RTSP_PASSWORD_MASK, session
+from .connection import CAMERA_ROLE_BADGES, CAMERA_ROLE_LABELS, CAMERA_STATUSES, RTSP_PASSWORD_MASK, SQL_NOW_WIB, session
 
 _settings_cache: dict[str, dict[str, float]] = {}
 
@@ -114,11 +114,18 @@ def serialize_device(row: sqlite3.Row | dict[str, Any], *, mask_credentials: boo
     d["lane_id"] = d.get("lane_id") or ("LANE_OUT" if d["direction"] == "OUT" else "LANE_IN")
     d["source_type"] = d.get("source_type") or "webcam"
     d["is_active"] = bool(d.get("is_active", 1))
+    role = str(d.get("cctv_role") or "gate_vehicle").lower()
+    is_plate_cam = role in ("gate", "gate_plate")
+    d["cctv_role"] = role
+    d["role_label"] = CAMERA_ROLE_LABELS.get(role, "Depan Gerbang — Jenis Kendaraan & Penguat Plat")
+    d["role_badge"] = CAMERA_ROLE_BADGES.get(role, "KENDARAAN & PENGUAT")
+    d["is_plate_camera"] = is_plate_cam
+    d["is_vehicle_booster"] = not is_plate_cam
     raw_obj_det = d.get("object_detection_enabled")
     d["object_detection_enabled"] = (
-        bool(raw_obj_det) if raw_obj_det is not None else (d.get("cctv_role") != "gate")
+        bool(raw_obj_det) if raw_obj_det is not None else (not is_plate_cam)
     )
-    d["priority"] = int(d.get("priority") or (1 if d.get("cctv_role") == "gate" else 2))
+    d["priority"] = int(d.get("priority") or (1 if is_plate_cam else 2))
     d["roi"] = list(parse_roi(d.get("roi_json")))
     d["roi_json"] = json.dumps(d["roi"])
     d["status"] = "DISABLED" if not d["is_active"] else (d.get("status") or "OFFLINE")
@@ -132,7 +139,10 @@ def list_devices(active_only: bool = False) -> list[sqlite3.Row]:
     sql = "SELECT * FROM gate_devices"
     if active_only:
         sql += " WHERE is_active = 1"
-    sql += " ORDER BY CASE WHEN UPPER(direction) = 'IN' THEN 0 ELSE 1 END, CASE WHEN cctv_role = 'approach' THEN 0 ELSE 1 END, id"
+    sql += (
+        " ORDER BY CASE WHEN UPPER(direction) = 'IN' THEN 0 ELSE 1 END, "
+        "CASE WHEN cctv_role IN ('gate', 'gate_plate') THEN 0 ELSE 1 END, id"
+    )
     with session() as conn:
         return conn.execute(sql).fetchall()
 
@@ -187,12 +197,12 @@ def touch_device_status(code_or_id: int | str, status: str) -> bool:
     with session() as conn:
         if isinstance(code_or_id, int):
             cur = conn.execute(
-                "UPDATE gate_devices SET status = ?, last_seen_at = datetime('now', 'localtime') WHERE id = ?",
+                f"UPDATE gate_devices SET status = ?, last_seen_at = {SQL_NOW_WIB} WHERE id = ?",
                 (norm_status, code_or_id),
             )
         else:
             cur = conn.execute(
-                "UPDATE gate_devices SET status = ?, last_seen_at = datetime('now', 'localtime') WHERE code = ?",
+                f"UPDATE gate_devices SET status = ?, last_seen_at = {SQL_NOW_WIB} WHERE code = ?",
                 (norm_status, str(code_or_id)),
             )
         return cur.rowcount > 0

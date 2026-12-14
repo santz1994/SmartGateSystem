@@ -1,7 +1,7 @@
 /* Halaman Detail Log (/logs/<id>): panel kategori dinamis & aksi satpam. */
 
 (() => {
-  const { $, postJSON, showToast } = window.SGS;
+  const { $, csrfToken, postJSON, showToast } = window.SGS;
 
   const logCatInput = $('#log-category');
   function syncCategoryPanels(category) {
@@ -36,9 +36,9 @@
       driver_or_guest_name: '',
       company_or_vendor: '',
       visit_purpose_or_host: '',
-      bc_doc_type: 'NONE',
-      bc_doc_number: '',
-      seal_number: '',
+      bc_doc_type: $('#f-bc-type')?.value || 'NONE',
+      bc_doc_number: ($('#f-bc-number')?.value || '').trim(),
+      seal_number: ($('#f-seal-number')?.value || '').trim(),
     };
     if (visit_category === 'GUEST') {
       base.driver_or_guest_name = ($('#f-guest-name')?.value || '').trim();
@@ -48,9 +48,6 @@
       base.company_or_vendor = ($('#f-cargo-company')?.value || '').trim();
       base.driver_or_guest_name = ($('#f-cargo-driver')?.value || '').trim();
       base.visit_purpose_or_host = ($('#f-cargo-purpose')?.value || '').trim();
-      base.bc_doc_type = $('#f-bc-type')?.value || 'NONE';
-      base.bc_doc_number = ($('#f-bc-number')?.value || '').trim();
-      base.seal_number = ($('#f-seal-number')?.value || '').trim();
     } else {
       base.driver_or_guest_name = ($('#f-emp-driver')?.value || '').trim();
       base.company_or_vendor = ($('#f-emp-company')?.value || '').trim();
@@ -88,5 +85,38 @@
         actionButtons.forEach((b) => { b.disabled = false; });
       }
     });
+  });
+
+  const photoBtn = $('#log-photo-upload-btn');
+  const photoInput = $('#log-photo-input');
+  const photoMsg = $('#log-photo-msg');
+  photoBtn?.addEventListener('click', async () => {
+    const file = photoInput?.files?.[0];
+    if (!file) {
+      if (photoMsg) photoMsg.textContent = 'Pilih berkas foto terlebih dahulu.';
+      showToast('Pilih berkas foto terlebih dahulu.', 'warn');
+      return;
+    }
+    const form = new FormData();
+    form.append('photo', file, file.name);
+    photoBtn.disabled = true;
+    if (photoMsg) photoMsg.textContent = 'Mengunggah foto bukti…';
+    try {
+      const res = await fetch(`/api/logs/${photoBtn.dataset.log}/photo`, {
+        method: 'POST',
+        body: form,
+        headers: { 'X-CSRF-Token': csrfToken() },
+      });
+      const data = await res.json();
+      const msg = data.message || data.error || '';
+      if (photoMsg) photoMsg.textContent = msg;
+      showToast(msg || (res.ok ? 'Foto tersimpan.' : 'Gagal mengunggah foto.'), res.ok ? 'ok' : 'bad');
+      if (res.ok) setTimeout(() => window.location.reload(), 550);
+      else photoBtn.disabled = false;
+    } catch (err) {
+      if (photoMsg) photoMsg.textContent = `Gagal mengunggah foto: ${err.message}`;
+      showToast(`Gagal mengunggah foto: ${err.message}`, 'bad');
+      photoBtn.disabled = false;
+    }
   });
 })();

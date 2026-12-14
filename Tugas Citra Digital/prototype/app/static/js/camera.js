@@ -27,7 +27,13 @@
   const gmBookingBox = $('#gm-booking-box');
   const gmUnregFields = $('#gm-unreg-fields');
   const gmDriverInput = $('#gm-driver-name');
+  const gmCompanyInput = $('#gm-company');
   const gmNoteInput = $('#gm-note');
+  const gmBcPanel = $('#gm-bc-panel');
+  const gmVisitCategory = $('#gm-visit-category');
+  const gmBcType = $('#gm-bc-type');
+  const gmBcNumber = $('#gm-bc-number');
+  const gmSealNumber = $('#gm-seal-number');
   const gmError = $('#gm-error');
   const gmActionsReg = $('#gm-actions-reg');
   const gmActionsUnreg = $('#gm-actions-unreg');
@@ -230,6 +236,8 @@
     const isReg = Boolean(data.is_registered);
     const mv = data.matched_vehicle || null;
     const vb = data.matched_vehicle_booking || null;
+    const hasBooking = Boolean(data.has_active_booking || vb);
+    const isAuthorized = isReg || hasBooking;
 
     modalOpen = true;
     modalSubmitting = false;
@@ -237,6 +245,8 @@
       slot,
       data,
       isRegistered: isReg,
+      hasBooking,
+      isAuthorized,
       direction,
       plateText: plate,
       plateConfidence: conf,
@@ -247,8 +257,16 @@
     };
 
     if (gmBadge) {
-      gmBadge.textContent = isReg ? 'KENDARAAN TERDAFTAR' : 'KENDARAAN TIDAK TERDAFTAR';
-      gmBadge.className = `badge ${isReg ? 'GREEN' : 'AMBER'}`;
+      if (isReg) {
+        gmBadge.textContent = 'KENDARAAN TERDAFTAR';
+        gmBadge.className = 'badge GREEN';
+      } else if (hasBooking) {
+        gmBadge.textContent = 'TERDAFTAR DI JADWAL / IZIN (HRGA)';
+        gmBadge.className = 'badge GREEN';
+      } else {
+        gmBadge.textContent = 'KENDARAAN TIDAK TERDAFTAR';
+        gmBadge.className = 'badge AMBER';
+      }
     }
     if (gmMetaLine) {
       gmMetaLine.textContent = `${direction} · ${slot.code} · ${(conf * 100).toFixed(1)}%`;
@@ -257,24 +275,34 @@
 
     if (gmDetails) {
       const boostNote = data.approach_corroborated
-        ? ` (+${Math.round((Number(data.approach_boost) || 0) * 100)}% diperkuat Approach)`
+        ? ` (+${Math.round((Number(data.approach_boost) || 0) * 100)}% diperkuat Kamera Kendaraan & Penguat)`
         : '';
+      const detectedType = data.vehicle_types_label || '';
       const rows = [
         ['Skor Keyakinan', `${(conf * 100).toFixed(1)}%${boostNote} (ambang modal ${(threshold * 100).toFixed(0)}%)`],
-        ['Arah / Kamera', `${direction} — ${slot.name} (${slot.code})`],
+        ['Arah / Kamera', `${direction} — ${slot.name}`],
       ];
+      if (detectedType) {
+        rows.push(['Jenis Kendaraan (Kamera)', detectedType]);
+      }
       if (isReg && mv) {
         rows.push(['Pemilik', mv.owner_name || '—']);
         rows.push(['Jenis / Tipe', `${mv.vehicle_type || '—'} (${mv.owner_type || '—'})`]);
+      } else if (hasBooking && vb) {
+        rows.push(['Sumber Otorisasi', `Jadwal / Izin Aktif HRGA #${vb.id}`]);
+        rows.push(['Pengemudi / Tamu', vb.driver_or_guest_name || '—']);
+        rows.push(['Perusahaan / Vendor', vb.company_or_vendor || '—']);
+        rows.push(['Tujuan / PIC', vb.visit_purpose_or_host || '—']);
+        rows.push(['Berlaku s.d.', vb.valid_until || '—']);
       } else {
-        rows.push(['Status Master', 'Tidak terdaftar di master_vehicles']);
+        rows.push(['Status', 'Tidak terdaftar di Master Kendaraan maupun Jadwal / Izin']);
       }
       gmDetails.innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
     }
 
     if (gmBookingBox) {
-      if (!isReg && vb) {
-        gmBookingBox.innerHTML = `<strong>Referensi Jadwal HRGA Aktif:</strong> ${esc(vb.driver_or_guest_name || '—')} — ${esc(vb.company_or_vendor || '—')} (${esc(vb.visit_purpose_or_host || '—')})${vb.bc_doc_number ? ` · BC: <code>${esc(vb.bc_doc_number)}</code>` : ''}`;
+      if (vb) {
+        gmBookingBox.innerHTML = `<strong>Jadwal / Izin HRGA Aktif (#${esc(vb.id)}):</strong> ${esc(vb.driver_or_guest_name || '—')} — ${esc(vb.company_or_vendor || '—')} (${esc(vb.visit_purpose_or_host || '—')})${vb.bc_doc_number ? ` · BC: <code>${esc(vb.bc_doc_number)}</code>` : ''}`;
         gmBookingBox.classList.remove('is-hidden');
       } else {
         gmBookingBox.textContent = '';
@@ -282,23 +310,36 @@
       }
     }
 
-    if (gmDriverInput) gmDriverInput.value = (!isReg && vb?.driver_or_guest_name) ? vb.driver_or_guest_name : '';
-    if (gmNoteInput) gmNoteInput.value = (!isReg && vb) ? 'Tamu dengan jadwal HRGA aktif' : '';
+    const confirmBtn = $('#gm-confirm-reg');
+    if (confirmBtn) {
+      confirmBtn.textContent = isReg
+        ? 'Konfirmasi Buka Gerbang'
+        : 'Konfirmasi Buka Gerbang (Jadwal Aktif)';
+    }
+
+    if (gmDriverInput) gmDriverInput.value = (!isAuthorized && vb?.driver_or_guest_name) ? vb.driver_or_guest_name : '';
+    if (gmCompanyInput) gmCompanyInput.value = (!isAuthorized && vb?.company_or_vendor) ? vb.company_or_vendor : '';
+    if (gmNoteInput) gmNoteInput.value = '';
+    if (gmVisitCategory) gmVisitCategory.value = vb?.visit_category || ((data.vehicle_classes || []).includes('truck') ? 'CARGO_LOGISTIC' : '');
+    if (gmBcType) gmBcType.value = vb?.bc_doc_type || 'NONE';
+    if (gmBcNumber) gmBcNumber.value = vb?.bc_doc_number || '';
+    if (gmSealNumber) gmSealNumber.value = '';
+    if (gmBcPanel) gmBcPanel.open = Boolean(vb && ((vb.bc_doc_type && vb.bc_doc_type !== 'NONE') || vb.bc_doc_number));
     if (gmError) {
       gmError.textContent = '';
       gmError.classList.add('is-hidden');
     }
 
-    gmUnregFields?.classList.toggle('is-hidden', isReg);
-    gmActionsReg?.classList.toggle('is-hidden', !isReg);
-    gmActionsUnreg?.classList.toggle('is-hidden', isReg);
+    gmUnregFields?.classList.toggle('is-hidden', isAuthorized);
+    gmActionsReg?.classList.toggle('is-hidden', !isAuthorized);
+    gmActionsUnreg?.classList.toggle('is-hidden', isAuthorized);
 
     if (typeof modal.showModal === 'function') {
       modal.showModal();
     } else {
       modal.setAttribute('open', 'open');
     }
-    if (isReg) {
+    if (isAuthorized) {
       $('#gm-confirm-reg')?.focus();
     }
   }
@@ -307,6 +348,11 @@
     if (!modalCtx || modalSubmitting) return;
     const note = (gmNoteInput?.value || '').trim();
     const driverName = (gmDriverInput?.value || '').trim();
+    const companyName = (gmCompanyInput?.value || '').trim();
+    const visitCategory = (gmVisitCategory?.value || '').trim();
+    const bcDocType = (gmBcType?.value || 'NONE').trim();
+    const bcDocNumber = (gmBcNumber?.value || '').trim();
+    const sealNumber = (gmSealNumber?.value || '').trim();
     if (action === 'bypass' && !note) {
       if (gmError) {
         gmError.textContent = 'Catatan wajib diisi untuk Buka Manual (Bypass).';
@@ -330,6 +376,11 @@
         note,
       };
       if (driverName) payload.driver_or_guest_name = driverName;
+      if (companyName) payload.company_or_vendor = companyName;
+      if (visitCategory) payload.visit_category = visitCategory;
+      if (bcDocType && bcDocType !== 'NONE') payload.bc_doc_type = bcDocType;
+      if (bcDocNumber) payload.bc_doc_number = bcDocNumber;
+      if (sealNumber) payload.seal_number = sealNumber;
       const { ok, data } = await postJSON('/api/gate/confirm', payload);
       if (!ok) {
         if (gmError) {
@@ -364,7 +415,7 @@
     closeGateModal(true);
   });
   modal?.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && modalCtx?.isRegistered && !modalSubmitting) {
+    if (ev.key === 'Enter' && modalCtx?.isAuthorized && !modalSubmitting) {
       ev.preventDefault();
       submitGateModal('confirm_registered');
     }
@@ -412,10 +463,12 @@
         if (i) await new Promise((resolve) => setTimeout(resolve, 150));
         form.append('images', await snapSlotBlob(slot), `${slot.code}_${i + 1}.jpg`);
       }
-      // Kamera approach hanya menyimpan sementara di RAM (tidak auto-simpan log permanen
-      // & tidak membuka modal gerbang — prioritas keputusan adalah kamera gate terdekat).
-      const isApproachPreview = !persist && slot.role === 'approach';
-      const autoSave = !persist && !isApproachPreview && Boolean($('#cam-auto-save')?.checked);
+      // Kamera 2 Depan Gerbang (Jenis Kendaraan & Penguat Plat) hanya menyimpan
+      // sementara di RAM untuk menentukan jenis kendaraan & memperkuat akurasi Kamera 1
+      // (Plat Nomor) — tidak auto-simpan log ganda dan tidak membuka modal gerbang sendiri.
+      const isVehicleBoosterRole = slot.role === 'gate_vehicle' || slot.role === 'approach';
+      const isBoosterPreview = !persist && isVehicleBoosterRole;
+      const autoSave = !persist && !isBoosterPreview && Boolean($('#cam-auto-save')?.checked);
       const params = new URLSearchParams({
         persist: (persist || autoSave) ? '1' : '0',
         persist_only_if_plate: autoSave ? '1' : '0',
@@ -439,27 +492,34 @@
       drawSlotDetections(slot, data);
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       const detectModeTag = slot.objectDetect ? 'Objek + Plat' : 'Plat-Only';
-      const approachTag = data.approach_cached
-        ? ' · Pra-baca disimpan sementara (RAM)'
+      const roleDisplay = isVehicleBoosterRole ? 'Kendaraan & Penguat' : 'Plat Gerbang';
+      const vehTypeNote = data.vehicle_types_label ? ` · Jenis: ${data.vehicle_types_label}` : '';
+      const boosterTag = data.approach_cached
+        ? ' · Penguat plat disimpan sementara (RAM)'
         : (data.approach_corroborated
-            ? ` · Diperkuat Approach (+${Math.round((Number(data.approach_boost) || 0) * 100)}%)`
+            ? ` · Diperkuat Kamera Kendaraan (+${Math.round((Number(data.approach_boost) || 0) * 100)}%)`
             : '');
       const modeTag = persist
-        ? ` (3 frame, simpan log, ${detectModeTag}${approachTag})`
-        : (autoSave ? (data.log_id ? ` (auto-simpan Log #${data.log_id}, ${detectModeTag}${approachTag})` : ` (auto-simpan aktif, ${detectModeTag}${approachTag})`) : ` (preview cepat, ${detectModeTag}${approachTag})`);
+        ? ` (3 frame, simpan log, ${detectModeTag}${vehTypeNote}${boosterTag})`
+        : (autoSave ? (data.log_id ? ` (auto-simpan Log #${data.log_id}, ${detectModeTag}${vehTypeNote}${boosterTag})` : ` (auto-simpan aktif, ${detectModeTag}${vehTypeNote}${boosterTag})`) : ` (preview cepat, ${detectModeTag}${vehTypeNote}${boosterTag})`);
       resultBox.insertAdjacentHTML(
         'afterbegin',
-        `<p class="muted small">Sumber: <code>${esc(slot.code)}</code> (${esc(slot.direction)} / ${esc(slot.role)}) · Waktu baca: ${elapsed} dtk${modeTag}</p>`
+        `<p class="muted small">Sumber: <code>${esc(slot.code)}</code> (${esc(slot.direction)} / ${esc(roleDisplay)}) · Waktu baca: ${elapsed} dtk${modeTag}</p>`
       );
       const logNote = data.log_id ? ` · Log #${data.log_id} tersimpan` : (data.log_deduped ? ' · Duplikat ditahan' : '');
-      if (isApproachPreview && data.approach_cached && data.plate_text) {
-        slot.statusEl.textContent = `Pra-baca Approach: ${data.plate_text} (${(data.plate_confidence * 100).toFixed(0)}%) — disimpan sementara untuk perkuat Gate · ${elapsed} dtk`;
+      if (isBoosterPreview && (data.approach_cached || data.vehicle_types_label)) {
+        const parts = [];
+        if (data.vehicle_types_label) parts.push(`Jenis: ${data.vehicle_types_label}`);
+        if (data.approach_cached && data.plate_text) {
+          parts.push(`Penguat Plat: ${data.plate_text} (${(data.plate_confidence * 100).toFixed(0)}%)`);
+        }
+        slot.statusEl.textContent = `${parts.join(' · ')} — disinkronkan ke Kamera Plat · ${elapsed} dtk`;
       } else {
-        slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${(data.plate_confidence * 100).toFixed(0)}%) — ${data.decision_label}${approachTag}${logNote} · ${elapsed} dtk`;
+        slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${(data.plate_confidence * 100).toFixed(0)}%)${vehTypeNote} — ${data.decision_label}${boosterTag}${logNote} · ${elapsed} dtk`;
       }
-      if (globalStatus) globalStatus.textContent = `Terakhir: ${slot.code} → ${data.plate_text || '—'}${approachTag}${logNote} (${elapsed} dtk)`;
+      if (globalStatus) globalStatus.textContent = `Terakhir: ${slot.name} → ${data.plate_text || (data.vehicle_types_label || '—')}${boosterTag}${logNote} (${elapsed} dtk)`;
 
-      if (!isApproachPreview) {
+      if (!isBoosterPreview) {
         openGateModal(slot, data);
       }
     } catch (err) {
@@ -567,16 +627,17 @@
   }
 
   slotEls.forEach((el) => {
+    const slotRole = (el.dataset.role || 'gate_vehicle').toLowerCase();
     const defaultObj = el.dataset.objectDetect !== undefined
       ? el.dataset.objectDetect === '1'
-      : (el.dataset.role || 'approach') !== 'gate';
+      : (slotRole !== 'gate' && slotRole !== 'gate_plate');
     const slot = {
       el,
       deviceId: Number(el.dataset.deviceId),
       code: el.dataset.cameraCode || '',
       name: el.querySelector('h2')?.textContent?.trim() || el.dataset.cameraCode || '',
       direction: el.dataset.direction || 'IN',
-      role: el.dataset.role || 'approach',
+      role: slotRole,
       source: el.dataset.source || 'webcam',
       active: el.dataset.active === '1',
       defaultObjectDetect: defaultObj,

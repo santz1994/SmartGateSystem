@@ -88,6 +88,88 @@ def _stage_files(session_id: str) -> list[dict[str, str]]:
     return [{"name": p.stem, "url": f"snapshots/{session_id}/stages/{p.name}"} for p in files]
 
 
+def _split_dmy_hhmm(ts: str | None) -> tuple[str, str]:
+    """Konversi 'YYYY-MM-DD HH:MM:SS' -> ('DD-MM-YYYY', 'HH:MM')."""
+    raw = (ts or "").strip()
+    if len(raw) < 10:
+        return "—", "—"
+    ymd = raw[:10]
+    parts = ymd.split("-")
+    dmy = f"{parts[2]}-{parts[1]}-{parts[0]}" if len(parts) == 3 else ymd
+    hhmm = raw[11:16] if len(raw) >= 16 else "—"
+    return dmy, hhmm
+
+
+def _group_log_entries(rows: list[Any], *, single_direction_filter: bool = False) -> list[dict[str, Any]]:
+    """Kelompokkan pasangan log IN ↔ OUT menjadi satu entri 2-sub-baris (rowspan=2) bergaya logbook gerbang."""
+    row_by_id = {int(r["id"]): dict(r) for r in rows}
+    seen_ids: set[int] = set()
+    entries: list[dict[str, Any]] = []
+
+    for raw in rows:
+        r = dict(raw)
+        rid = int(r["id"])
+        if rid in seen_ids:
+            continue
+
+        pid = int(r["paired_log_id"]) if r.get("paired_log_id") is not None else None
+        is_paired = bool(pid and not single_direction_filter)
+        if is_paired:
+            seen_ids.add(rid)
+            if pid in row_by_id:
+                seen_ids.add(pid)
+
+        is_in = r.get("direction") == "IN"
+        own_date, own_time = _split_dmy_hhmm(r.get("created_at"))
+        pair_date, pair_time = _split_dmy_hhmm(r.get("paired_created_at")) if pid else ("—", "—")
+
+        in_date = own_date if is_in else pair_date
+        in_time = own_time if is_in else pair_time
+        out_date = pair_date if is_in else own_date
+        out_time = pair_time if is_in else own_time
+
+        # Kumpulkan foto bukti (utamakan foto masuk & keluar bila keduanya ada dan berbeda)
+        photos: list[dict[str, str]] = []
+        in_snap = r.get("snapshot_url") if is_in else r.get("paired_snapshot_url")
+        out_snap = r.get("paired_snapshot_url") if is_in else r.get("snapshot_url")
+        if in_snap:
+            photos.append({"url": str(in_snap), "tag": "IN", "time": f"{in_date} {in_time}"})
+        if out_snap and out_snap != in_snap:
+            photos.append({"url": str(out_snap), "tag": "OUT", "time": f"{out_date} {out_time}"})
+
+        bc_type = r.get("bc_doc_type") or "NONE"
+        if bc_type == "NONE" and r.get("paired_bc_doc_type") and r.get("paired_bc_doc_type") != "NONE":
+            bc_type = r.get("paired_bc_doc_type")
+        bc_num = (r.get("bc_doc_number") or "").strip() or (r.get("paired_bc_doc_number") or "").strip()
+        seal_num = (r.get("seal_number") or "").strip() or (r.get("paired_seal_number") or "").strip()
+
+        entries.append(
+            {
+                "id": rid,
+                "paired_id": pid,
+                "is_paired": is_paired,
+                "direction": r.get("direction") or "IN",
+                "in_date": in_date,
+                "in_time": in_time,
+                "out_date": out_date,
+                "out_time": out_time,
+                "plate_text": r.get("plate_text") or "",
+                "decision": r.get("decision") or "NO_MATCH",
+                "driver": (r.get("driver_or_guest_name") or "").strip() or (r.get("paired_driver") or "").strip(),
+                "vendor": (r.get("company_or_vendor") or "").strip() or (r.get("paired_vendor") or "").strip(),
+                "purpose": (r.get("visit_purpose_or_host") or "").strip() or (r.get("paired_purpose") or "").strip(),
+                "visit_category": r.get("visit_category") or "GUEST",
+                "dwell_minutes": r.get("dwell_minutes"),
+                "photos": photos,
+                "bc_doc_type": bc_type,
+                "bc_doc_number": bc_num,
+                "seal_number": seal_num,
+                "created_at": r.get("created_at") or "",
+            }
+        )
+    return entries
+
+
 @bp.get("/logs")
 @auth.login_required
 def logs_page() -> str:
@@ -104,6 +186,7 @@ def logs_page() -> str:
     offset = (page - 1) * per_page
 
     rows = _query_logs_from_filters(filters, limit=per_page, offset=offset)
+    log_entries = _group_log_entries(rows, single_direction_filter=bool(filters["direction"]))
     summary = _summarize_logs_from_filters(filters)
     inside_vehicles = db.list_inside_vehicles(
         visit_category="CARGO_LOGISTIC" if role == "beacukai" else None,
@@ -122,6 +205,7 @@ def logs_page() -> str:
     return render_template(
         "logs.html",
         logs=rows,
+        log_entries=log_entries,
         inside_vehicles=inside_vehicles,
         summary=summary,
         pagination=pagination,
@@ -258,7 +342,7 @@ def api_export_logs_csv() -> Any:
             ]
         )
 
-    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    stamp = db.now_wib().strftime("%Y%m%d_%H%M")
     return Response(
         buf.getvalue(),
         mimetype="text/csv; charset=utf-8",
@@ -372,5 +456,27 @@ def api_gate_confirm() -> Any:
             "decision": info.get("decision"),
             "decision_label": info.get("decision_label"),
             "plate_text": info.get("plate_text"),
+            "snapshot_url": info.get("snapshot_url"),
         }
     )
+
+
+@bp.post("/api/logs/<int:log_id>/photo")
+@auth.login_required
+@auth.roles_required("admin", "satpam")
+def api_upload_log_photo(log_id: int) -> Any:
+    """Unggah atau perbarui foto bukti untuk baris gate_logs tertentu."""
+    row = db.get_gate_log(log_id)
+    if row is None:
+        return jsonify({"ok": False, "error": "Log tidak ditemukan."}), 404
+    storage = request.files.get("photo")
+    if not storage or not storage.filename:
+        return jsonify({"ok": False, "error": "Pilih berkas foto terlebih dahulu."}), 400
+    image = service.decode_image(storage.read())
+    if image is None:
+        return jsonify({"ok": False, "error": "Berkas yang diunggah bukan citra yang valid."}), 400
+    stamp = db.now_wib().strftime("%Y%m%d_%H%M%S")
+    rel = service._save(image, f"{row['session_id']}/photo_{stamp}.jpg")
+    db.update_gate_log_snapshot(log_id, rel)
+    record_audit("LOG_PHOTO_UPDATE", "gate_log", log_id, {"snapshot_url": rel})
+    return jsonify({"ok": True, "message": "Foto bukti berhasil disimpan.", "snapshot_url": rel})
