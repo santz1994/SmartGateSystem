@@ -49,9 +49,7 @@ flowchart TD
     U2 --> X
 ```
 
-> **Model v7 Legacy (`nc == 1`, hanya `number-plate`)** tetap didukung penuh:
-> detektor membaca `nc` model secara otomatis dan **melewati** containment gate
-> sehingga tidak ada regresi sebelum bobot v8 selesai dilatih di Colab.
+> **Status Bobot Produksi Aktif:** Model **YOLOv11n v8 Multi-Class (`nc == 6`, `best.onnx` `10,67 MB`, `99,74 ms` avg CPU 1-thread)** kini aktif sebagai default produksi dengan *Vehicle-First Containment Gate* menyala otomatis (`2/2` / `100%` *unseen hard-negative fast-exit* dengan `0` panggilan OCR). **Model v7 Legacy (`nc == 1`, hanya `number-plate`)** tetap didukung penuh untuk kompatibilitas mundur: detektor membaca `nc` model secara otomatis dan melewati containment gate bila `nc < 6`.
 
 ---
 

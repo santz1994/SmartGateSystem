@@ -1,240 +1,412 @@
 {
-  "model": "/content/smartgate-sources/runs/detect/smartgate-colab-v7-yolov8n/weights/best.pt",
-  "onnx_model": "/content/smartgate-sources/runs/detect/smartgate-colab-v7-yolov8n/weights/best.onnx",
+  "model": "/content/smartgate-sources/runs/detect/smartgate-colab-v8-yolov8n/weights/best.pt",
+  "onnx_model": "/content/smartgate-sources/runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx",
   "cv_folds": [
     {
       "fold": 0,
-      "mAP50": 0.8387,
-      "mAP50_95": 0.567,
-      "weights": "/content/smartgate-sources/runs/detect/smartgate-colab-v7-yolov8n/weights/best.pt"
+      "mAP50": 0.7906,
+      "mAP50_95": 0.5717,
+      "weights": "/content/smartgate-sources/runs/detect/smartgate-colab-v8-yolov8n/weights/best.pt"
     }
   ],
-  "cv_mAP50_mean": 0.8387,
+  "cv_mAP50_mean": 0.7906,
   "cv_mAP50_std": 0.0,
   "validation": {
-    "mAP50": 0.8387356615855152,
-    "mAP50_95": 0.5670167650176889
+    "mAP50": 0.7905849707497795,
+    "mAP50_95": 0.5716838943341943
+  },
+  "val_per_class": {
+    "number-plate": {
+      "mAP50": 0.923,
+      "mAP50_95": 0.6369
+    },
+    "car": {
+      "mAP50": 0.8842,
+      "mAP50_95": 0.6948
+    },
+    "motorcycle": {
+      "mAP50": 0.905,
+      "mAP50_95": 0.6278
+    },
+    "bus": {
+      "mAP50": 0.4389,
+      "mAP50_95": 0.3157
+    },
+    "truck": {
+      "mAP50": 0.7905,
+      "mAP50_95": 0.6418
+    },
+    "person": {
+      "mAP50": 0.8019,
+      "mAP50_95": 0.5131
+    }
   },
   "test": {
-    "images": 84,
-    "mAP50": 0.9368579087496542,
-    "mAP50_95": 0.5969399523672041
+    "images": 328,
+    "mAP50": 0.7489787489211169,
+    "mAP50_95": 0.5388891783776556
   },
-  "onnx_cpu_benchmark": {
-    "samples": 30,
-    "intra_op_num_threads": 1,
-    "avg_latency_ms": 113.14,
-    "p95_latency_ms": 156.49
+  "test_per_class": {
+    "number-plate": {
+      "mAP50": 0.9312,
+      "mAP50_95": 0.6303
+    },
+    "car": {
+      "mAP50": 0.8861,
+      "mAP50_95": 0.6892
+    },
+    "motorcycle": {
+      "mAP50": 0.8898,
+      "mAP50_95": 0.6183
+    },
+    "bus": {
+      "mAP50": 0.2312,
+      "mAP50_95": 0.1886
+    },
+    "truck": {
+      "mAP50": 0.7356,
+      "mAP50_95": 0.5832
+    },
+    "person": {
+      "mAP50": 0.8199,
+      "mAP50_95": 0.5236
+    }
+  },
+  "test_tta": null,
+  "vehicle_first_gate_benchmark": {
+    "test_images": 328,
+    "test_fast_exit_skipped": 120,
+    "unseen_hard_negative_source": [
+      "fold_0_val(non_kendaraan/manusia)",
+      "fold_0_val(non_kendaraan/pohon_dinding)"
+    ],
+    "unseen_hard_negative_count": 2,
+    "unseen_fast_exit_count": 2,
+    "hard_negative_fast_exit_rate": 1.0,
+    "hard_negative_ocr_calls": 0,
+    "unit_scenarios": [
+      {
+        "label": "plat di dalam kotak mobil -> LOLOS ke OCR",
+        "passed": true,
+        "fast_exit": false,
+        "ocr_calls": 1,
+        "reason": "Plat di dalam kotak kendaraan - lolos Vehicle-First Containment Gate"
+      },
+      {
+        "label": "hanya person bawa plat -> FAST-EXIT, 0 panggilan OCR",
+        "passed": false,
+        "fast_exit": true,
+        "ocr_calls": 0,
+        "reason": "Tidak ada kendaraan terdeteksi - objek non-kendaraan/manusia membawa plat diabaikan"
+      },
+      {
+        "label": "plat di luar kendaraan (pohon/tembok) -> DITOLAK, 0 panggilan OCR",
+        "passed": false,
+        "fast_exit": true,
+        "ocr_calls": 0,
+        "reason": "Plat tidak berada di dalam kotak kendaraan - kandidat plat di luar kendaraan diabaikan"
+      },
+      {
+        "label": "frame kosong -> FAST-EXIT, 0 panggilan OCR",
+        "passed": false,
+        "fast_exit": true,
+        "ocr_calls": 0,
+        "reason": "Tidak ada kendaraan terdeteksi - objek non-kendaraan/manusia membawa plat diabaikan"
+      },
+      {
+        "label": "model v7 1-class (nc=1) -> TANPA gate (kompatibilitas mundur)",
+        "passed": true,
+        "fast_exit": false,
+        "ocr_calls": 1,
+        "reason": "Model v7 Legacy (nc=1) - gate dilewati"
+      }
+    ]
   },
   "ocr_and_gate_benchmark": {
-    "ocr_engine_note": "EasyOCR Colab benchmark (bukan PaddleOCR produksi web)",
-    "total_detected_plates": 114,
-    "valid_indonesian_format_count": 83,
-    "valid_format_rate": 0.7281,
-    "avg_end_to_end_latency_ms": 96.37,
-    "p95_end_to_end_latency_ms": 184.24
+    "ocr_engine_note": "EasyOCR Colab benchmark hanya pada cls==0 yang lolos Vehicle-First Gate",
+    "total_detected_plates": 263,
+    "valid_indonesian_format_count": 132,
+    "valid_format_rate": 0.5019,
+    "avg_end_to_end_latency_ms": 54.29,
+    "p95_end_to_end_latency_ms": 148.69
   },
+  "onnx_parity_check": {
+    "nc_onnx": 6,
+    "output_shape": [
+      1,
+      10,
+      8400
+    ],
+    "samples_tested": 5,
+    "exact_match_count": 5,
+    "details": [
+      {
+        "file": "kg_00044.jpg",
+        "pt_vehicles": 0,
+        "onnx_vehicles": 0,
+        "pt_plates": 1,
+        "onnx_plates": 1,
+        "exact_match": true
+      },
+      {
+        "file": "kg_00052.jpg",
+        "pt_vehicles": 0,
+        "onnx_vehicles": 0,
+        "pt_plates": 1,
+        "onnx_plates": 1,
+        "exact_match": true
+      },
+      {
+        "file": "kg_00058.jpg",
+        "pt_vehicles": 0,
+        "onnx_vehicles": 0,
+        "pt_plates": 1,
+        "onnx_plates": 1,
+        "exact_match": true
+      },
+      {
+        "file": "kg_00060.jpg",
+        "pt_vehicles": 0,
+        "onnx_vehicles": 0,
+        "pt_plates": 1,
+        "onnx_plates": 1,
+        "exact_match": true
+      },
+      {
+        "file": "kg_00070.jpg",
+        "pt_vehicles": 0,
+        "onnx_vehicles": 0,
+        "pt_plates": 1,
+        "onnx_plates": 1,
+        "exact_match": true
+      }
+    ]
+  },
+  "onnx_cpu_benchmark": {
+    "device": "CPU-only (1-thread benchmark, target i5-8250U 12 GB RAM)",
+    "intra_op_threads": 1,
+    "runs": 50,
+    "avg_ms": 143.86,
+    "median_ms": 153.02,
+    "min_ms": 100.06,
+    "max_ms": 179.65,
+    "p95_ms": 171.6,
+    "model_mb": 12.78,
+    "num_classes": 6
+  },
+  "visual_samples": [
+    "sample_vis_test_01_kg_00093.jpg",
+    "sample_vis_test_02_kg_00140.jpg",
+    "sample_vis_test_03_kg_00145.jpg",
+    "sample_vis_test_04_mg_00464.jpg",
+    "sample_vis_test_05_mg_00551.jpg",
+    "sample_vis_test_06_mg_00816.jpg",
+    "sample_vis_test_07_mg_00836.jpg",
+    "sample_vis_test_08_mg_00967.jpg",
+    "sample_vis_hardneg_01_bg_00000.jpg",
+    "sample_vis_hardneg_02_bg_00004.jpg"
+  ],
   "detector_target_mAP50": 0.98,
   "detector_target_met": false,
   "production_kpi_status": "NOT_CLAIMED",
   "sample_reads": [
     {
-      "file": "pl_test (1).jpg",
+      "file": "kg_00088.jpg",
       "bbox": [
-        239,
-        507,
-        480,
-        614
+        139,
+        453,
+        273,
+        491
       ],
-      "plate_number": "6541",
-      "raw_ocr": "6541",
+      "plate_number": "806KR",
+      "raw_ocr": "1806KR",
+      "is_valid_format": false,
+      "plate_color": "BLACK",
+      "det_conf": 0.7603,
+      "ocr_conf": 0.6721,
+      "quality": {
+        "blur_score": 4286.41,
+        "brightness": 68.31,
+        "is_usable": true
+      }
+    },
+    {
+      "file": "kg_00091.jpg",
+      "bbox": [
+        477,
+        533,
+        554,
+        553
+      ],
+      "plate_number": "I62",
+      "raw_ocr": "I62",
+      "is_valid_format": false,
+      "plate_color": "BLACK",
+      "det_conf": 0.7071,
+      "ocr_conf": 0.0489,
+      "quality": {
+        "blur_score": 5970.31,
+        "brightness": 69.34,
+        "is_usable": true
+      }
+    },
+    {
+      "file": "kg_00093.jpg",
+      "bbox": [
+        310,
+        400,
+        389,
+        441
+      ],
+      "plate_number": "L 6337 OM",
+      "raw_ocr": "L6337OM",
+      "is_valid_format": true,
+      "plate_color": "WHITE",
+      "det_conf": 0.576,
+      "ocr_conf": 0.4285,
+      "quality": {
+        "blur_score": 3821.93,
+        "brightness": 117.65,
+        "is_usable": true
+      }
+    },
+    {
+      "file": "kg_00132.jpg",
+      "bbox": [
+        204,
+        454,
+        258,
+        468
+      ],
+      "plate_number": "",
+      "raw_ocr": "",
+      "is_valid_format": false,
+      "plate_color": "BLACK",
+      "det_conf": 0.7503,
+      "ocr_conf": 0.0,
+      "quality": {
+        "blur_score": 20285.56,
+        "brightness": 64.75,
+        "is_usable": true
+      }
+    },
+    {
+      "file": "kg_00137.jpg",
+      "bbox": [
+        123,
+        473,
+        192,
+        491
+      ],
+      "plate_number": "",
+      "raw_ocr": "",
+      "is_valid_format": false,
+      "plate_color": "BLACK",
+      "det_conf": 0.766,
+      "ocr_conf": 0.0,
+      "quality": {
+        "blur_score": 8534.68,
+        "brightness": 64.39,
+        "is_usable": true
+      }
+    },
+    {
+      "file": "kg_00140.jpg",
+      "bbox": [
+        398,
+        483,
+        476,
+        502
+      ],
+      "plate_number": "D 670 NRI",
+      "raw_ocr": "1670NRI",
+      "is_valid_format": true,
+      "plate_color": "WHITE",
+      "det_conf": 0.7737,
+      "ocr_conf": 0.4107,
+      "quality": {
+        "blur_score": 13919.73,
+        "brightness": 137.96,
+        "is_usable": true
+      }
+    },
+    {
+      "file": "kg_00141.jpg",
+      "bbox": [
+        338,
+        468,
+        409,
+        486
+      ],
+      "plate_number": "",
+      "raw_ocr": "",
       "is_valid_format": false,
       "plate_color": "WHITE",
-      "det_conf": 0.8292,
-      "ocr_conf": 0.1428,
+      "det_conf": 0.7282,
+      "ocr_conf": 0.0,
       "quality": {
-        "blur_score": 148.52,
-        "brightness": 175.6,
+        "blur_score": 8380.37,
+        "brightness": 181.85,
         "is_usable": true
       }
     },
     {
-      "file": "pl_test (10).jpg",
+      "file": "kg_00142.jpg",
       "bbox": [
-        327,
-        386,
-        476,
-        453
-      ],
-      "plate_number": "DD 5677 USL",
-      "raw_ocr": "ID05677USL",
-      "is_valid_format": true,
-      "plate_color": "WHITE",
-      "det_conf": 0.8725,
-      "ocr_conf": 0.3609,
-      "quality": {
-        "blur_score": 3557.48,
-        "brightness": 109.86,
-        "is_usable": true
-      }
-    },
-    {
-      "file": "pl_test (11).jpg",
-      "bbox": [
-        88,
-        670,
-        268,
-        761
-      ],
-      "plate_number": "D 541 XS",
-      "raw_ocr": "D541XS",
-      "is_valid_format": true,
-      "plate_color": "WHITE",
-      "det_conf": 0.8673,
-      "ocr_conf": 0.9163,
-      "quality": {
-        "blur_score": 1301.39,
-        "brightness": 142.78,
-        "is_usable": true
-      }
-    },
-    {
-      "file": "pl_test (12).jpg",
-      "bbox": [
-        318,
-        436,
-        476,
+        410,
+        489,
+        458,
         501
       ],
-      "plate_number": "DD 2947 XBI",
-      "raw_ocr": "DD2947XBI",
-      "is_valid_format": true,
-      "plate_color": "WHITE",
-      "det_conf": 0.7959,
-      "ocr_conf": 0.6025,
+      "plate_number": "",
+      "raw_ocr": "",
+      "is_valid_format": false,
+      "plate_color": "RED",
+      "det_conf": 0.5948,
+      "ocr_conf": 0.0,
       "quality": {
-        "blur_score": 2734.88,
-        "brightness": 121.3,
+        "blur_score": 27976.77,
+        "brightness": 121.95,
         "is_usable": true
       }
     },
     {
-      "file": "pl_test (13).jpg",
+      "file": "kg_00145.jpg",
       "bbox": [
-        395,
-        359,
-        539,
-        423
+        436,
+        454,
+        510,
+        473
       ],
-      "plate_number": "DD 1407 QA",
-      "raw_ocr": "DD1407QA",
-      "is_valid_format": true,
-      "plate_color": "WHITE",
-      "det_conf": 0.7609,
-      "ocr_conf": 0.8752,
-      "quality": {
-        "blur_score": 874.65,
-        "brightness": 132.24,
-        "is_usable": true
-      }
-    },
-    {
-      "file": "pl_test (14).jpg",
-      "bbox": [
-        432,
-        535,
-        571,
-        599
-      ],
-      "plate_number": "DD 2270",
-      "raw_ocr": "DD2270",
+      "plate_number": "D 1271 MF",
+      "raw_ocr": "11271MF",
       "is_valid_format": true,
       "plate_color": "BLACK",
-      "det_conf": 0.8265,
-      "ocr_conf": 0.7375,
+      "det_conf": 0.7454,
+      "ocr_conf": 0.5432,
       "quality": {
-        "blur_score": 477.95,
-        "brightness": 87.99,
+        "blur_score": 13653.68,
+        "brightness": 84.54,
         "is_usable": true
       }
     },
     {
-      "file": "pl_test (15).jpg",
+      "file": "kg_00179.jpg",
       "bbox": [
-        292,
-        570,
-        442,
-        640
+        466,
+        493,
+        552,
+        513
       ],
-      "plate_number": "DD 2978 NT",
-      "raw_ocr": "DD2978NT",
-      "is_valid_format": true,
-      "plate_color": "WHITE",
-      "det_conf": 0.8132,
-      "ocr_conf": 0.8827,
-      "quality": {
-        "blur_score": 1639.45,
-        "brightness": 131.97,
-        "is_usable": true
-      }
-    },
-    {
-      "file": "pl_test (16).jpg",
-      "bbox": [
-        262,
-        562,
-        444,
-        646
-      ],
-      "plate_number": "B 2287 TXO",
-      "raw_ocr": "B2287TXO",
-      "is_valid_format": true,
-      "plate_color": "WHITE",
-      "det_conf": 0.8361,
-      "ocr_conf": 0.6542,
-      "quality": {
-        "blur_score": 1797.58,
-        "brightness": 109.28,
-        "is_usable": true
-      }
-    },
-    {
-      "file": "pl_test (17).jpg",
-      "bbox": [
-        177,
-        567,
-        383,
-        667
-      ],
-      "plate_number": "9DEZ",
-      "raw_ocr": "9DEZ",
+      "plate_number": "367",
+      "raw_ocr": "367",
       "is_valid_format": false,
       "plate_color": "WHITE",
-      "det_conf": 0.8756,
-      "ocr_conf": 0.2515,
+      "det_conf": 0.7988,
+      "ocr_conf": 0.9232,
       "quality": {
-        "blur_score": 621.52,
-        "brightness": 180.37,
-        "is_usable": true
-      }
-    },
-    {
-      "file": "pl_test (18).jpg",
-      "bbox": [
-        253,
-        462,
-        385,
-        525
-      ],
-      "plate_number": "DD 2671 IHD",
-      "raw_ocr": "IDD26711HD",
-      "is_valid_format": true,
-      "plate_color": "WHITE",
-      "det_conf": 0.784,
-      "ocr_conf": 0.5134,
-      "quality": {
-        "blur_score": 1166.86,
-        "brightness": 141.66,
+        "blur_score": 10218.03,
+        "brightness": 122.3,
         "is_usable": true
       }
     }

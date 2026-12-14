@@ -3,6 +3,30 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-14 (v8 Multi-Class Weights Integration)] — Integrasi Penuh Bobot YOLOv11n & YOLOv8n v8 (6 Kelas), Perbaikan Loader/Generasi, & Pemutakhiran `/training`
+
+### Added
+- **Integrasi Artefak Model v8 Multi-Class (6 Kelas, 70 Epoch)**:
+  - **YOLOv11n v8 (`smartgate-colab-v8-yolo11n`, default produksi)**: `best.onnx` (`10,67 MB`, `[1, 10, 8400]`, `nc=6`), `best.pt` (`5,50 MB`), Test Hold-out mAP@50 `77,53%` (6 kelas) / `93,54%` (`number-plate`), ONNX CPU 1-thread `99,74 ms` avg / `114,19 ms` P95, paritas PyTorch ↔ ONNX `5/5 exact match`, serta *Vehicle-First Gate* `100%` (`2/2`, `0` OCR) pada *unseen hard-negative* dan `119/328` (`36,28%`) *fast-exit* di test set.
+  - **YOLOv8n v8 (`smartgate-colab-v8-yolov8n`, pembanding)**: `best.onnx` (`12,78 MB`, `nc=6`), `best.pt` (`6,50 MB`), Test Hold-out mAP@50 `74,90%` (6 kelas) / `93,12%` (`number-plate`), ONNX CPU 1-thread `143,86 ms` avg / `171,60 ms` P95, paritas `5/5 exact match`.
+- **Upgrade `tools/fetch_weights.py`**: Menargetkan `runs/detect/smartgate-colab-v8-{yolo11n,yolov8n}/`, menambahkan flag `--force` untuk menimpa artefak lama secara aman, menyalin `teacher_audit_report.json` serta seluruh bukti visual `visual_samples/sample_vis_*.jpg`, dan tetap menolak stub Git LFS (`< 1 MB`).
+- **Unit Test Regresi v8 (`tests/test_pipeline.py`)**: Pembaruan `test_model_variant()` (verifikasi default `yolo11n` & switch `yolov8n` memuat `best.onnx` generasi `v8`, `nc=6`, `multi_class=True`, plus `generation_of()` pada `smartgate-artifacts-Y*` & legacy v7 `nc=1`) dan penambahan `test_fetch_weights_v8()` — total **458 pemeriksaan lulus (0 failed, 0 errors)**.
+
+### Fixed
+- **Deteksi Generasi & Prioritas Bobot (`app/config.py`, `app/detect_yolo.py`)**:
+  - Memperbaiki urutan `YOLO_ONNX_CANDIDATES` dan `YOLO_MODEL_CANDIDATES` agar kandidat `v8` dan folder `smartgate-artifacts-Y11N`/`Y8N` selalu dievaluasi sebelum fallback legacy `smartgate-colab-v7-*`.
+  - Memperbaiki bug `generation_of(path, nc=None)` yang sebelumnya memaksa path `smartgate-artifacts-Y*` menjadi `"v7"`; kini membaca parameter `nc`, `evaluation_summary.json` saudara, atau dimensi output tensor ONNX sebelum fallback `"v7"`.
+  - Memperbarui `available_variants()`, `status()`, dan `model_info()` agar mengekspor metrik lengkap v8 (`test_map50`, `plate_test_map50`, `onnx_cpu_avg_ms`, `onnx_cpu_p95_ms`, `fast_exit_skipped`, `hard_negative_ocr_calls`) secara kompatibel mundur dengan v7.
+- **Resolver Dinamis Halaman `/training` (`app/routes/admin.py`, `app/templates/training.html`)**:
+  - Mengganti konstanta statis direktori training dengan `_active_train_run_dir()` yang mengikuti `detect_yolo.current_variant()` sehingga metrik, tabel epoch, status bobot `best.onnx` & `best.pt`, serta plot `confusion_matrix.png` otomatis berubah saat admin menukar `yolo11n` ↔ `yolov8n`.
+  - Memperbarui template `/training` untuk menampilkan generasi & mode *Vehicle-First Gate*, `Test mAP@50 (6 kelas)` & `Test number-plate mAP@50`, latensi ONNX CPU 1-thread, serta ringkasan *fast-exit* dengan guard Jinja aman.
+- **`.env.example`**: Memperbarui contoh `SGS_YOLO_WEIGHTS` ke `runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx`.
+
+### Changed
+- **Sinkronisasi Dokumentasi Proyek**: Memperbarui `README.md`, `Tugas Citra Digital/prototype/README.md`, `docs/TECHNICAL.md`, `docs/TRAINING_GUIDE.md`, `docs/SYSTEM_FLOW.md`, `docs/PRESENTASI.md`, `docs/LAPORAN_KP_TEMUAN.md`, dan `docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md` ke angka resmi **YOLOv11n v8** & **YOLOv8n v8** dengan tetap mempertahankan v7 sebagai *baseline* historis.
+
+---
+
 ## [2026-12-14 (v8 Dataset Clean Rebuild & Colab Hardening)] — Clean Rebuild Perpol 7/2021, Teacher Audit GPU T4, ONNX Parity & Anti-Leakage
 
 ### Added

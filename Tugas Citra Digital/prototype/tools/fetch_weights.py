@@ -34,11 +34,16 @@ VARIANTS = {
     "yolov8n": "Y8N",
 }
 TARGETS = {
-    name: PROTOTYPE / "runs" / "detect" / f"smartgate-colab-v7-{name}" / "weights" / "best.pt"
+    name: PROTOTYPE / "runs" / "detect" / f"smartgate-colab-v8-{name}" / "weights" / "best.pt"
     for name in VARIANTS
 }
 # File pendukung untuk halaman /training (metrik evaluasi per varian).
-EXTRAS = ("evaluation_summary.json", "results.csv", "confusion_matrix.png")
+EXTRAS = (
+    "evaluation_summary.json",
+    "results.csv",
+    "confusion_matrix.png",
+    "teacher_audit_report.json",
+)
 
 
 def is_lfs_pointer(path: Path) -> bool:
@@ -62,10 +67,23 @@ def is_valid_weight_file(path: Path) -> bool:
 
 
 def _copy_extras(source_dir: Path, target: Path) -> None:
+    run_dir = target.parent.parent
     for name in EXTRAS:
         candidate = source_dir / name
         if candidate.is_file():
-            shutil.copy2(candidate, target.parent.parent / name)
+            shutil.copy2(candidate, run_dir / name)
+    # Salin bukti visual overlay (visual_samples/sample_vis_*.jpg atau top-level sample_vis_*.jpg)
+    vis_sources: list[Path] = []
+    vis_dir = source_dir / "visual_samples"
+    if vis_dir.is_dir():
+        vis_sources.extend(sorted(p for p in vis_dir.glob("sample_vis_*.jpg") if p.is_file()))
+    vis_sources.extend(sorted(p for p in source_dir.glob("sample_vis_*.jpg") if p.is_file()))
+    if vis_sources:
+        vis_dst_dir = run_dir / "visual_samples"
+        vis_dst_dir.mkdir(parents=True, exist_ok=True)
+        for vp in vis_sources:
+            shutil.copy2(vp, vis_dst_dir / vp.name)
+
     onnx_src = source_dir / "best.onnx"
     if is_valid_weight_file(onnx_src):
         shutil.copy2(onnx_src, target.parent / "best.onnx")
@@ -105,6 +123,16 @@ def _from_zip(archive: Path, target: Path) -> bool:
             for name in extras:
                 with handle.open(name) as src, (target.parent.parent / Path(name).name).open("wb") as dst:
                     shutil.copyfileobj(src, dst)
+            vis_members = [
+                n for n in handle.namelist()
+                if not n.endswith("/") and Path(n).name.startswith("sample_vis_") and Path(n).suffix.lower() == ".jpg"
+            ]
+            if vis_members:
+                vis_dst_dir = target.parent.parent / "visual_samples"
+                vis_dst_dir.mkdir(parents=True, exist_ok=True)
+                for vm in vis_members:
+                    with handle.open(vm) as src, (vis_dst_dir / Path(vm).name).open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
     except zipfile.BadZipFile:
         print(f"  PERINGATAN: {archive.name} bukan arsip ZIP valid, dilewati.")
         return False
@@ -151,12 +179,21 @@ def _try_source(name: str, source: Path | None, target: Path) -> bool:
     return False
 
 
-def fetch(name: str, source: Path | None = None, url: str | None = None) -> bool:
+def fetch(
+    name: str,
+    source: Path | None = None,
+    url: str | None = None,
+    *,
+    force: bool = False,
+) -> bool:
     target = TARGETS[name]
-    if target.is_file():
-        if is_valid_weight_file(target):
-            print(f"  ada    {name}: {target.relative_to(PROTOTYPE)}")
-            return True
+    onnx_target = target.parent / "best.onnx"
+    if not force and target.is_file() and is_valid_weight_file(target) and (
+        not onnx_target.exists() or is_valid_weight_file(onnx_target)
+    ):
+        print(f"  ada    {name}: {target.relative_to(PROTOTYPE)}")
+        return True
+    if target.is_file() and not is_valid_weight_file(target):
         print(
             f"  PERINGATAN: {target.relative_to(PROTOTYPE)} adalah stub Git LFS ({target.stat().st_size} B) — "
             "menghapus stub dan mencari bobot asli..."
@@ -181,11 +218,15 @@ def main() -> int:
     parser.add_argument("variants", nargs="*", help="varian yang diisi: yolov8n yolo11n (default: semua)")
     parser.add_argument("--source", type=Path, help="folder/zip artefak lokal")
     parser.add_argument("--url", help="URL unduhan best.pt")
+    parser.add_argument("--force", action="store_true", help="Timpa bobot & metadata lama bila sudah ada")
     args = parser.parse_args()
     unknown = [name for name in args.variants if name not in VARIANTS]
     if unknown:
         parser.error(f"varian tidak dikenal: {', '.join(unknown)}")
-    ok = all(fetch(name, args.source, args.url) for name in (args.variants or sorted(VARIANTS)))
+    ok = all(
+        fetch(name, args.source, args.url, force=args.force)
+        for name in (args.variants or sorted(VARIANTS))
+    )
     return 0 if ok else 1
 
 

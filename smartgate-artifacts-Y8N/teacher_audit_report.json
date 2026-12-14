@@ -1,0 +1,42 @@
+{
+  "model": "yolo11l.pt",
+  "device": "0",
+  "applied": true,
+  "transitions": {
+    "kendaraan/mobil -> kendaraan/campuran": 423,
+    "kendaraan/mobil -> kendaraan/mobil": 773,
+    "kendaraan/mobil -> kendaraan/truk": 13,
+    "kendaraan/mobil -> kendaraan/bus": 6,
+    "kendaraan/motor -> kendaraan/campuran": 444,
+    "kendaraan/motor -> kendaraan/motor": 193,
+    "kendaraan/motor -> kendaraan/mobil": 5
+  },
+  "hard_negatives": {
+    "non_kendaraan/manusia": {
+      "images": 2,
+      "person_boxes": 3
+    },
+    "non_kendaraan/pohon_dinding": {
+      "images": 5,
+      "empty_labels": 5
+    }
+  },
+  "test_labels_updated": 327,
+  "test_closeup_guarded": 94,
+  "category_counts": {
+    "kendaraan/mobil": 778,
+    "kendaraan/motor": 193,
+    "kendaraan/truk": 89,
+    "kendaraan/bus": 16,
+    "kendaraan/campuran": 867,
+    "plat_nomor": 990,
+    "non_kendaraan/manusia": 2,
+    "non_kendaraan/pohon_dinding": 5
+  },
+  "manifests": {
+    "train": 2646,
+    "val": 294,
+    "test": 328
+  },
+  "elapsed_seconds": 102.5
+}

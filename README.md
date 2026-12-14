@@ -120,9 +120,10 @@ Pipeline pengenalan dirancang berlapis di [`app/pipeline.py`](Tugas%20Citra%20Di
 1. **Seleksi Spasial & ROI Gerbang (`detection_roi` & `filter_gate_zone`)**:
    - Memotong area atas frame kamera lebar (`SGS_DETECTION_ROI=0.05,0.35,0.95,1.0`) sebelum pra-pemrosesan agar wajah/jaket/latar atas tidak memicu false positive dan menghemat komputasi CPU.
    - Menyaring kandidat di luar zona gerbang dan memilih kendaraan terdekat kamera.
-2. **Deteksi Plat & Gerbang Kualitas Visual (`detect_plates`)**:
-   - Menggunakan model YOLO aktif (**default produksi CPU-only: `yolo11n` v7 via `ONNX Runtime` `SGS_USE_ONNX=1` — `best.onnx` 10,17 MB dengan `ORT_ENABLE_ALL`, `SGS_YOLO_CONF=0.35`, `SGS_YOLO_IOU=0.45`**, dapat diganti runtime ke `yolov8n` v7) dengan fallback detektor morfologi-kontur OpenCV klasik.
-   - Setiap kandidat wajib lolos *geometry gate* (rasio aspek & proporsi luas), *texture gate* (tepi Canny pada kanal LAB), *plate border score* (bingkai gelap mengelilingi bidang plat untuk menolak subtitle/video), serta *glyph plausibility* (jumlah karakter minimum per baris sesuai profil kelas kendaraan di `app/vehicles.py`).
+2. **Deteksi Multi-Class Vehicle-First & Gerbang Kualitas Visual (`detect_objects` / `detect_plates`)**:
+   - Menggunakan model YOLO aktif (**default produksi CPU-only: `yolo11n` v8 Multi-Class 6 kelas via `ONNX Runtime` / `OpenCV DNN ONNX` `SGS_USE_ONNX=1` — `best.onnx` 10,67 MB dengan `ORT_ENABLE_ALL`, `SGS_YOLO_CONF=0.35`, `SGS_YOLO_IOU=0.45`, *class-aware NMS***, dapat diganti runtime ke `yolov8n` v8 `12,78 MB`) dengan fallback otomatis v7 legacy (`nc=1`) dan detektor morfologi-kontur OpenCV klasik.
+   - Menjalankan **Vehicle-First Containment Gate**: hanya kandidat `0: number-plate` yang berada di dalam kotak kendaraan (`1: car`, `2: motorcycle`, `3: bus`, `4: truck`) yang diteruskan ke OCR; frame tanpa kendaraan (termasuk manusia membawa plat) langsung **Fast-Exit (`0` panggilan OCR)**.
+   - Setiap kandidat plat juga lolos *geometry gate* (rasio aspek & proporsi luas), *texture gate* (tepi Canny pada kanal LAB), *plate border score*, serta *glyph plausibility*.
 3. **Penyempitan Pita Teks & Restorasi Crop (`snap_to_text_band`, `pad_crop`, `enhance_plate`, `deglare`)**:
    - Memangkas bodi/lampu dari kandidat plat, mengembalikan margin tepi (`pad_crop`) agar lengan huruf seperti `Y`, `G`, `4` tidak terpotong, serta menerapkan median blur 3×3 (anti-moiré monitor), CLAHE, penutupan morfologi, dan *unsharp mask* pada saat retry.
 4. **Pengenalan Karakter & Koreksi Struktur NRKB (`read_plate_robust`, `normalize_plate`, `best_plate_text`)**:
@@ -162,26 +163,27 @@ Sistem menegakkan aturan identifikasi plat nomor kendaraan Indonesia mengacu pad
 
 ---
 
-## Perbandingan Model Detektor (v7 Multi-Domain Fold 0 — 70 Epoch, Runtime-Switchable)
+## Perbandingan Model Detektor (v8 Multi-Class 6 Kelas — 70 Epoch, Runtime-Switchable)
 
-Kedua model dilatih dengan protokol **5-Fold Stratified Group Cross-Validation (Fold 0: ~3.259 train : ~807 val multi-domain, anti-leakage `dHash` 64-bit + SHA-256)** dan regularisasi anti-degradasi **v7 selama 70 epoch** (`cls=0.7`, `hsv_v=0.55`, `degrees=10.0`, `perspective=0.0006`, `fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) di Google Colab GPU T4. Bobot default produksi CPU-only adalah **`YOLOv11n` (`best.onnx`, 10,17 MB)** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + ONNX Runtime + PaddleOCR** dan dapat diganti langsung saat runtime dari halaman **`/training`**:
+Kedua model dilatih pada dataset bersih hasil *clean rebuild* + *Teacher Audit* (`yolo11l.pt`, 102,5 dtk): **2.646 train / 294 val / 328 hold-out test** (3.268 foto nyata, 8 kategori fisik, sesuai Perpol No. 7 Tahun 2021) dengan protokol **5-Fold Stratified Group Cross-Validation** (`dHash` 64-bit + profil 6 kelas) dan regularisasi anti-degradasi **70 epoch** (`fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) di Google Colab GPU T4. Bobot default produksi CPU-only adalah **`YOLOv11n` v8 (`best.onnx`, 10,67 MB)** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + ONNX + PaddleOCR** dan dapat diganti langsung saat runtime dari halaman **`/training`**:
 
-| Metrik Evaluasi | YOLOv8n (`smartgate-colab-v7-yolov8n`) | YOLOv11n (`smartgate-colab-v7-yolo11n`) | Selisih / Keterangan |
+| Metrik Evaluasi | YOLOv8n v8 (`smartgate-colab-v8-yolov8n`) | YOLOv11n v8 (`smartgate-colab-v8-yolo11n`, **Default**) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
-| **Epoch & Durasi Training** | 70 epoch (4.266,81 dtk) | 70 epoch (4.633,10 dtk) | Y11n ~6 menit lebih lama saat training |
-| **Ukuran Bobot (`best.pt` / `best.onnx`)** | 6,18 MB / 12,18 MB | **5,23 MB / 10,17 MB** | **Y11n 16,5% lebih kecil (ONNX)** |
-| **Validation mAP@50** | 0,8387 (83,87%) | **0,8611 (86,11%)** | **+2,23 pp lebih tinggi** |
-| **Validation mAP@50-95** | 0,5670 (56,70%) | **0,5727 (57,27%)** | **+0,57 pp lebih tinggi** |
-| **Test mAP@50 (84 gambar)** | 0,9369 (93,69%) | **0,9647 (96,47%)** | **+2,78 pp lebih tinggi** |
-| **Test mAP@50-95 (84 gambar)** | 0,5969 (59,69%) | **0,6053 (60,53%)** | **+0,84 pp lebih tinggi** |
-| **Confusion Matrix (TP / FP / FN)** | 177 / 24 / 45 | **180 / 21 / 42** | **Y11n deteksi lebih tinggi, miss & false alarm lebih rendah** |
-| **ONNX CPU Avg Latency (1 thread)** | 113,14 ms | **91,57 ms** | **19,1% lebih cepat (-21,57 ms)** |
-| **ONNX CPU P95 Latency (1 thread)** | 156,49 ms | **105,84 ms** | **32,4% lebih cepat (-50,65 ms)** |
-| **OCR Valid Format Rate (EasyOCR Colab)** | 72,81% (83/114) | 70,09% (82/117) | Y11n menangkap 3 plat tambahan (117 vs 114) |
-| **End-to-End Latency (EasyOCR Colab)** | 96,37 ms (P95: 184,24 ms) | 103,45 ms (P95: 194,32 ms) | Bottleneck di EasyOCR Colab (bukan PaddleOCR produksi) |
+| **Skema Kelas & Output ONNX** | 6 kelas (`[1, 10, 8400]`) | **6 kelas (`[1, 10, 8400]`)** | Paritas PyTorch ↔ ONNX: **5/5 exact match** |
+| **Ukuran Bobot (`best.pt` / `best.onnx`)** | 6,50 MB / 12,78 MB | **5,50 MB / 10,67 MB** | **Y11n 16,5% lebih kecil (ONNX)** |
+| **Validation mAP@50 (6 kelas)** | 79,06% (mAP50-95: 57,17%) | **78,72%** (mAP50-95: **57,31%**) | Val `number-plate`: **92,86%** vs 92,30% |
+| **Test mAP@50 (6 kelas, 328 citra)** | 74,90% (mAP50-95: 53,89%) | **77,53%** (mAP50-95: **56,40%**) | **Y11n +2,63 pp lebih tinggi** |
+| **Test `number-plate` mAP@50** | 93,12% (mAP50-95: 63,03%) | **93,54%** (mAP50-95: **63,90%**) | 5 kelas utama tanpa `bus`: **84,81%**; 4 kelas inti: **88,28%** |
+| **Test per Kelas (`car` / `motor` / `person` / `truck` / `bus`)** | 88,61% / 88,98% / 81,99% / 73,56% / 23,12% | **89,09% / 89,12% / 81,37% / 70,95% / 41,12%** | Y11n unggul signifikan di kelas langka `bus` (+18,00 pp) |
+| **ONNX CPU 1-Thread Avg Latency** | 143,86 ms (~6,95 FPS) | **99,74 ms (~10,03 FPS)** | **30,7% lebih cepat (-44,12 ms)** |
+| **ONNX CPU 1-Thread Median / P95** | 153,02 ms / 171,60 ms | **97,58 ms / 114,19 ms** | **33,5% P95 lebih cepat (-57,41 ms)** |
+| **Vehicle-First Gate (Test / Unseen Hard-Neg)** | 120/328 skip · 2/2 (100%, 0 OCR) | **119/328 (36,28%) skip · 2/2 (100%, 0 OCR)** | 5/5 unit scenario PASS |
+| **OCR Valid Format Rate (EasyOCR Colab)** | 50,19% (132/263) · E2E 54,29 ms | **51,17% (131/256) · E2E 56,07 ms (P95 149,25 ms)** | Hanya plat lolos Containment Gate *(bukan PaddleOCR produksi)* |
 | **Status Target KPI (0.98)** | `detector_target_met: false` | `detector_target_met: false` | `production_kpi_status: NOT_CLAIMED` |
 
-> **Catatan Benchmark OCR:** Angka *OCR Valid Format Rate* dan *End-to-End Latency* pada tabel di atas berasal dari benchmark **EasyOCR di Google Colab**. Pada server web produksi CPU-only, sistem menggunakan **PaddleOCR (`PP-OCRv6_medium_rec` recognizer-only) + parser struktur TNKB/NRKB Perpol No. 7 Tahun 2021** bersama runner murni **`YOLOv11n` `best.onnx`** tanpa memuat PyTorch.
+> **Baseline Historis v7 (1 kelas `number-plate`, 84 citra test):** `YOLOv11n v7` (`best.onnx` 10,17 MB) mencatat Val mAP@50 `86,11%`, Test mAP@50 `96,47%`, ONNX CPU `91,57 ms` avg / `105,84 ms` P95 — namun tanpa deteksi kendaraan sehingga tidak memiliki *Vehicle-First Containment Gate*. Model v8 menggantikannya sebagai default produksi dengan kompatibilitas mundur v7 (`nc == 1`) tetap terjaga penuh.
+>
+> **Catatan Benchmark OCR:** Angka *OCR Valid Format Rate* pada tabel berasal dari benchmark **EasyOCR di Google Colab**. Pada server web produksi CPU-only, sistem menjalankan **PaddleOCR (`PP-OCRv6_medium_rec` recognizer-only) + parser struktur TNKB/NRKB Perpol No. 7 Tahun 2021** bersama runner murni **`YOLOv11n` v8 `best.onnx`** tanpa memuat PyTorch.
 
 ### Strategi Generalisasi & Cross-Validation (Mitigasi Degradasi Model)
 

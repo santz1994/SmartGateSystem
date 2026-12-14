@@ -2,7 +2,7 @@
 
 > **Catatan lingkup & implementasi aktual:** Fitur stiker QR dan RFID dalam dokumen ini adalah
 > **rencana pengembangan mendatang / bahan skripsi**. Implementasi produksi/prototipe aktual saat ini
-> berjalan pada **Python + Flask + Waitress (`--prod`) + SQLite (WAL) + YOLOv11n v7 ONNX (`best.onnx`, 10,17 MB) + PaddleOCR (`PP-OCRv6_medium_rec`)**
+> berjalan pada **Python + Flask + Waitress (`--prod`) + SQLite (WAL) + YOLOv11n v8 Multi-Class ONNX (`best.onnx`, 10,67 MB, 6 kelas) + PaddleOCR (`PP-OCRv6_medium_rec`)**
 > dengan fokus pembacaan plat nomor TNKB/NRKB (Perpol No. 7 Tahun 2021) dan keputusan *fail-safe*.
 
 Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [DATASET_CATEGORIZATION.md](DATASET_CATEGORIZATION.md) · [API.md](API.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
@@ -68,10 +68,10 @@ Prinsip: **seluruh jalur kritis on-premise**. Kegagalan internet eksternal tidak
 
 | Lapisan | Teknologi | Alasan |
 | :--- | :--- | :--- |
-| Deteksi objek | **YOLOv11n v7** (default produksi, `best.onnx` 10,17 MB) / YOLOv8n v7 (runtime-switchable) | Akurat, ringan, berjalan murni di CPU via ONNX Runtime tanpa PyTorch |
+| Deteksi objek | **YOLOv11n v8 Multi-Class** (default produksi, 6 kelas, `best.onnx` 10,67 MB) / YOLOv8n v8 (`12,78 MB`, runtime-switchable) | Akurat, ringan, *Vehicle-First Containment Gate* murni di CPU via ONNX tanpa PyTorch |
 | OCR plat | **PaddleOCR (`PP-OCRv6_medium_rec` produksi)** / EasyOCR (benchmark Colab & fallback opsional) | Pengenalan cepat recognizer-only + parser Perpol No. 7 Tahun 2021 |
 | Dekode stiker | Detektor QR/AprilTag + klasifikasi warna/pola *(rencana lanjut)* | Tahan kompresi CCTV, cepat |
-| Inference runtime | **ONNX Runtime (`ORT_ENABLE_ALL`, `SGS_USE_ONNX=1`)** / TensorRT (GPU bila ada) | Latensi rendah (`91,57 ms` avg / `105,84 ms` P95 di CPU 1-thread), deterministik |
+| Inference runtime | **ONNX Runtime (`ORT_ENABLE_ALL`, `SGS_USE_ONNX=1`)** / OpenCV DNN ONNX fallback | Latensi rendah (`99,74 ms` avg / `114,19 ms` P95 di CPU 1-thread, ~10,03 FPS), deterministik |
 | Backend | **Python + Flask + Waitress (`--prod`)** *(aktual)* / FastAPI *(blueprint produksi skala besar)* | Ringan untuk deployment on-premise CPU-only |
 | Broker | Mosquitto (MQTT 3.1.1/5) *(blueprint integrasi ESP32)* | Ringan, cocok untuk ESP32 |
 | State sesi | In-memory + SQLite *(aktual)* / Redis 7 *(blueprint skala besar)* | TTL jendela sesi, counter gambar |
@@ -83,17 +83,20 @@ Prinsip: **seluruh jalur kritis on-premise**. Kegagalan internet eksternal tidak
 | Reverse proxy | Nginx / Caddy | TLS internal, sertifikat self-signed |
 | Monitoring | Prometheus + Grafana + Loki | Latensi, akurasi, status perangkat |
 
-### 2.1 Ringkasan Benchmark Model Produksi v7 (70 Epoch)
+### 2.1 Ringkasan Benchmark Model Produksi v8 Multi-Class (6 Kelas, 70 Epoch)
 
-| Metrik Evaluasi | YOLOv8n (`v7-yolov8n`) | YOLOv11n (`v7-yolo11n`, **Default**) | Selisih / Keterangan |
+| Metrik Evaluasi | YOLOv8n v8 (`v8-yolov8n`) | YOLOv11n v8 (`v8-yolo11n`, **Default**) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
-| **Ukuran Bobot (`best.pt` / `best.onnx`)** | 6,18 MB / 12,18 MB | **5,23 MB / 10,17 MB** | **Y11n 16,5% lebih kecil (ONNX)** |
-| **Validation mAP@50 / mAP@50-95** | 83,87% / 56,70% | **86,11% / 57,27%** | **+2,23 pp / +0,57 pp** |
-| **Test mAP@50 / mAP@50-95 (84 gambar)** | 93,69% / 59,69% | **96,47% / 60,53%** | **+2,78 pp / +0,84 pp** |
-| **Confusion Matrix (TP / FP / FN)** | 177 / 24 / 45 | **180 / 21 / 42** | **Deteksi lebih tinggi, miss & FP lebih rendah** |
-| **ONNX CPU Avg / P95 Latency (1 thread)** | 113,14 ms / 156,49 ms | **91,57 ms / 105,84 ms** | **19,1% avg / 32,4% P95 lebih cepat** |
-| **OCR Valid Rate (EasyOCR Colab)** | 72,81% (83/114) | 70,09% (82/117) | *Benchmark EasyOCR Colab; produksi web memakai PaddleOCR + Perpol 7/2021* |
+| **Ukuran Bobot (`best.pt` / `best.onnx`)** | 6,50 MB / 12,78 MB | **5,50 MB / 10,67 MB** | **Y11n 16,5% lebih kecil (ONNX)** |
+| **Validation mAP@50 (6 kelas / `number-plate`)** | 79,06% / 92,30% | **78,72% / 92,86%** | mAP50-95 Val: **57,31%** (`number-plate` 64,96%) |
+| **Test mAP@50 (6 kelas / `number-plate`, 328 citra)** | 74,90% / 93,12% | **77,53% / 93,54%** | **+2,63 pp (6 kelas)** · 5 kelas tanpa `bus`: **84,81%** |
+| **ONNX CPU 1-Thread Avg / P95 Latency** | 143,86 ms / 171,60 ms | **99,74 ms / 114,19 ms** | **30,7% avg / 33,5% P95 lebih cepat (~10,03 FPS)** |
+| **Paritas PyTorch ↔ ONNX (`[1, 10, 8400]`)** | 5/5 exact match (`nc=6`) | **5/5 exact match (`nc=6`)** | *Class-aware NMS* (`max_wh = 7680.0`) |
+| **Vehicle-First Gate (Test / Unseen Hard-Neg)** | 120/328 skip · 2/2 (0 OCR) | **119/328 (36,28%) skip · 2/2 (100%, 0 OCR)** | 5/5 unit scenario PASS |
+| **OCR Valid Rate (EasyOCR Colab, lolos Gate)** | 50,19% (132/263) | **51,17% (131/256)** | E2E `56,07 ms` avg / `149,25 ms` P95 *(produksi web memakai PaddleOCR)* |
 | **Status Target KPI (0.98)** | `false` (`NOT_CLAIMED`) | `false` (`NOT_CLAIMED`) | Pelaporan transparan tanpa klaim prematur |
+
+> *Baseline historis v7 (1 kelas `number-plate`, 84 citra test):* `YOLOv11n v7` (`best.onnx` 10,17 MB) mencatat Test mAP@50 `96,47%`, Val mAP@50 `86,11%`, ONNX CPU `91,57 ms` avg / `105,84 ms` P95 (tanpa deteksi kendaraan/gate).
 
 ---
 
@@ -224,11 +227,11 @@ Hasil akhir yang tetap melanggar struktur NRKB (bagian depan wajib kode wilayah 
 
 ### 5.5 Pemilihan Varian Model Deteksi
 
-Dua bobot custom **v7 (70 epoch)** tersedia dan dapat ditukar saat runtime (model dimuat ulang
-otomatis): **`yolo11n` (default produksi, prioritas `best.onnx` 10,17 MB)** dan `yolov8n` — dipetakan di
+Dua bobot custom **v8 Multi-Class (6 kelas, 70 epoch)** tersedia dan dapat ditukar saat runtime (model dimuat ulang
+otomatis): **`yolo11n` (default produksi, prioritas `best.onnx` 10,67 MB)** dan `yolov8n` (`12,78 MB`) — dipetakan di
 `app/detect_yolo.py::ONNX_VARIANTS` / `VARIANTS` (dan `app/config.py::YOLO_ONNX_CANDIDATES` / `YOLO_MODEL_CANDIDATES`) ke
-`runs/detect/smartgate-colab-v7-yolo11n/weights/best.onnx` (`best.pt`) dan
-`runs/detect/smartgate-colab-v7-yolov8n/weights/best.onnx` (`best.pt`).
+`runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx` (`best.pt`) dan
+`runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx` (`best.pt`), dengan fallback otomatis ke artefak lokal repo (`smartgate-artifacts-Y11N` / `Y8N`) dan v7 legacy (`nc == 1`).
 
 - Pilih lewat halaman **/training** ("Pilih Model Deteksi Aktif") atau
   `POST /api/settings {"yolo_variant": "yolo11n"}`.

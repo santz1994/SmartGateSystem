@@ -481,31 +481,53 @@ def test_model_variant() -> None:
 
     check("varian default produksi = yolo11n", detect_yolo.current_variant() == "yolo11n")
     default_path = detect_yolo.weights_path()
+    info_11 = detect_yolo.model_info()
     check(
-        "default yolo11n memprioritaskan best.onnx v7",
+        "default yolo11n memprioritaskan best.onnx v8 (nc=6, multi_class=True)",
         default_path is not None
         and default_path.suffix.lower() == ".onnx"
-        and ("yolo11n" in str(default_path) or "Y11N" in str(default_path)),
-        f"(dapat {default_path})",
+        and ("v8-yolo11n" in str(default_path) or "Y11N" in str(default_path))
+        and info_11["generation"] == "v8"
+        and info_11["num_classes"] == 6
+        and info_11["multi_class"] is True,
+        f"(dapat path={default_path}, info={info_11})",
     )
     detect_yolo.set_variant("yolov8n")
     path_n = detect_yolo.weights_path()
+    info_8 = detect_yolo.model_info()
     check(
-        "varian yolov8n -> bobot v7-yolov8n",
-        path_n is not None and ("yolov8n" in str(path_n) or "Y8N" in str(path_n)),
-        f"(dapat {path_n})",
+        "varian yolov8n -> bobot best.onnx v8 (nc=6, multi_class=True)",
+        path_n is not None
+        and path_n.suffix.lower() == ".onnx"
+        and ("v8-yolov8n" in str(path_n) or "Y8N" in str(path_n))
+        and info_8["generation"] == "v8"
+        and info_8["num_classes"] == 6
+        and info_8["multi_class"] is True,
+        f"(dapat path={path_n}, info={info_8})",
     )
     detect_yolo.set_variant("yolo11n")
     path_x = detect_yolo.weights_path()
-    if detect_yolo.available_variants()["yolo11n"]["ready"]:
-        check(
-            "varian yolo11n -> bobot v7-yolo11n",
-            path_x is not None and ("yolo11n" in str(path_x) or "Y11N" in str(path_x)),
-            f"(dapat {path_x})",
-        )
-    else:
-        check("varian yolo11n tanpa bobot -> fallback ke yolov8n", path_x == path_n, f"(dapat {path_x})")
+    check(
+        "varian yolo11n -> bobot v8-yolo11n",
+        path_x is not None and ("v8-yolo11n" in str(path_x) or "Y11N" in str(path_x)),
+        f"(dapat {path_x})",
+    )
     check("current_variant kembali yolo11n", detect_yolo.current_variant() == "yolo11n")
+
+    # Verifikasi generation_of() untuk artefak v8 (smartgate-artifacts-Y*) & fallback legacy v7
+    from app import config as _cfg
+    art11 = _cfg.REPO_ROOT / "smartgate-artifacts-Y11N" / "best.onnx"
+    art8 = _cfg.REPO_ROOT / "smartgate-artifacts-Y8N" / "best.onnx"
+    if art11.is_file():
+        check("generation_of(smartgate-artifacts-Y11N/best.onnx) == 'v8'", detect_yolo.generation_of(art11) == "v8")
+    if art8.is_file():
+        check("generation_of(smartgate-artifacts-Y8N/best.onnx) == 'v8'", detect_yolo.generation_of(art8) == "v8")
+    check("generation_of(path, nc=6) == 'v8'", detect_yolo.generation_of(Path("custom/best.onnx"), nc=6) == "v8")
+    check(
+        "generation_of(v7 legacy, nc=1) == 'v7'",
+        detect_yolo.generation_of(Path("runs/detect/smartgate-colab-v7-yolo11n/weights/best.onnx"), nc=1) == "v7",
+    )
+
     try:
         detect_yolo.set_variant("salah")
         check("varian tak dikenal ditolak", False, "tidak melempar ValueError")
@@ -513,11 +535,17 @@ def test_model_variant() -> None:
         check("varian tak dikenal ditolak", True)
     variants = detect_yolo.available_variants()
     check(
-        "daftar varian lengkap (yolo11n & yolov8n) + bobot siap + metrik evaluasi",
+        "daftar varian lengkap (yolo11n & yolov8n) + v8 nc=6 + metrik v8",
         set(variants) == {"yolov8n", "yolo11n"}
         and variants["yolo11n"]["ready"]
         and variants["yolov8n"]["ready"]
+        and variants["yolo11n"]["generation"] == "v8"
+        and variants["yolov8n"]["generation"] == "v8"
+        and variants["yolo11n"]["num_classes"] == 6
+        and variants["yolov8n"]["num_classes"] == 6
         and "metrics" in variants["yolo11n"]
+        and variants["yolo11n"]["metrics"].get("plate_test_map50") is not None
+        and variants["yolo11n"]["metrics"].get("onnx_cpu_avg_ms") is not None
         and "metrics" in variants["yolov8n"],
         f"(dapat {variants})",
     )
@@ -1085,15 +1113,48 @@ def test_multi_camera_4ch_and_settings() -> None:
             check("persist_only_if_plate: frame tanpa plat tidak menulis gate_logs", res_empty.log_id is None)
             clear_pair = simulate.cctv_quad("B 1234 XYZ", None, direction="IN")
             service._recent_log_plates.clear()
-            res_auto_save = service.evaluate(
-                [clear_pair[1]],
-                source="cctv",
-                persist=True,
-                persist_only_if_plate=True,
-                fast=True,
-                direction="IN",
-                camera_code="cam_in_gate",
-            )
+            # Model v8 Multi-Class mengaktifkan Vehicle-First Gate sehingga citra kartun sintetis
+            # dari simulate.py akan fast-exit tanpa kendaraan nyata. Bungkus deteksi plat OpenCV
+            # pada frame sintetis dengan bbox 'car' agar pengujian persist_only_if_plate hermetik.
+            from app import detect_yolo as _dy4ch
+
+            orig_detect_obj = _dy4ch.detect_objects
+            try:
+                def _stub_sim_scene(img, *args, **kwargs):
+                    found_plates = pipeline.detect_plates_classic(img)
+                    h_s, w_s = img.shape[:2]
+                    vehs = (
+                        [
+                            pipeline.Detection(
+                                kind="vehicle",
+                                quad=[[0.0, 0.0], [float(w_s), 0.0], [float(w_s), float(h_s)], [0.0, float(h_s)]],
+                                confidence=0.95,
+                                meta={"class_id": 1, "class_name": "car"},
+                            )
+                        ]
+                        if found_plates
+                        else []
+                    )
+                    return pipeline.SceneDetections(
+                        vehicles=vehs,
+                        plates=found_plates,
+                        persons=[],
+                        model_nc=6,
+                        backend="mock-v8",
+                    )
+
+                _dy4ch.detect_objects = _stub_sim_scene
+                res_auto_save = service.evaluate(
+                    [clear_pair[1]],
+                    source="cctv",
+                    persist=True,
+                    persist_only_if_plate=True,
+                    fast=True,
+                    direction="IN",
+                    camera_code="cam_in_gate",
+                )
+            finally:
+                _dy4ch.detect_objects = orig_detect_obj
             check("persist_only_if_plate: plat valid otomatis menulis gate_logs", res_auto_save.log_id is not None)
 
             # Uji API & RBAC /cameras/settings & /api/cameras*
@@ -2864,6 +2925,58 @@ def test_clean_rebuild_dataset() -> None:
     )
 
 
+def test_fetch_weights_v8() -> None:
+    print("tools/fetch_weights.py (target v8, extras, visual_samples, & penolakan stub LFS)")
+    import tempfile
+    from pathlib import Path as _Path
+    from tools import fetch_weights as _fw
+
+    check(
+        "TARGETS menunjuk ke smartgate-colab-v8-{yolo11n,yolov8n}",
+        "smartgate-colab-v8-yolo11n" in str(_fw.TARGETS["yolo11n"])
+        and "smartgate-colab-v8-yolov8n" in str(_fw.TARGETS["yolov8n"]),
+    )
+    check("teacher_audit_report.json masuk EXTRAS", "teacher_audit_report.json" in _fw.EXTRAS)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _Path(tmp)
+        src = root / "smartgate-artifacts-Y11N"
+        (src / "visual_samples").mkdir(parents=True)
+        # 1. Stub LFS ditolak
+        lfs_stub = root / "stub.pt"
+        lfs_stub.write_bytes(b"version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 123\n")
+        check("is_lfs_pointer mendeteksi stub LFS", _fw.is_lfs_pointer(lfs_stub))
+        check("is_valid_weight_file menolak stub LFS", not _fw.is_valid_weight_file(lfs_stub))
+
+        # 2. Salin penuh best.pt + best.onnx + metadata + visual_samples
+        (src / "best.pt").write_bytes(b"P" * 4096)
+        (src / "best.onnx").write_bytes(b"O" * 8192)
+        (src / "evaluation_summary.json").write_text('{"onnx_cpu_benchmark":{"num_classes":6}}', encoding="utf-8")
+        (src / "teacher_audit_report.json").write_text('{"model":"yolo11l.pt"}', encoding="utf-8")
+        (src / "results.csv").write_text("epoch,metrics/mAP50(B)\n1,0.78\n", encoding="utf-8")
+        (src / "visual_samples" / "sample_vis_test_01.jpg").write_bytes(b"J" * 2048)
+
+        dst_pt = root / "runs" / "detect" / "smartgate-colab-v8-yolo11n" / "weights" / "best.pt"
+        orig_targets = dict(_fw.TARGETS)
+        orig_proto = _fw.PROTOTYPE
+        try:
+            _fw.PROTOTYPE = root
+            _fw.TARGETS["yolo11n"] = dst_pt
+            ok = _fw.fetch("yolo11n", source=src, force=True)
+        finally:
+            _fw.TARGETS.clear()
+            _fw.TARGETS.update(orig_targets)
+            _fw.PROTOTYPE = orig_proto
+
+        run_dir = dst_pt.parent.parent
+        check("fetch_weights berhasil menyalin artefak v8", ok)
+        check("best.pt & best.onnx tersalin valid", _fw.is_valid_weight_file(dst_pt) and _fw.is_valid_weight_file(dst_pt.parent / "best.onnx"))
+        check("evaluation_summary.json & teacher_audit_report.json tersalin",
+              (run_dir / "evaluation_summary.json").is_file() and (run_dir / "teacher_audit_report.json").is_file())
+        check("visual_samples/sample_vis_test_01.jpg ikut tersalin",
+              (run_dir / "visual_samples" / "sample_vis_test_01.jpg").is_file())
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -2904,6 +3017,7 @@ def main() -> int:
         test_autolabel_multiclass_mapping,
         test_dataset_organizer,
         test_clean_rebuild_dataset,
+        test_fetch_weights_v8,
     ]
     for test in tests:
         test()

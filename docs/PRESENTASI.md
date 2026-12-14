@@ -16,7 +16,7 @@ rawan salah catat, dan tidak ada jejak audit.
 mencocokkannya dengan database kendaraan, lalu membuka gerbang otomatis —
 dengan satpam tetap memegang kendali penuh.
 
-**Hasil:** Akurasi deteksi Test Hold-out mAP@50 **96,47%** dan Validation mAP@50 **86,11%** (**YOLOv11n v7**, 70 epoch, bobot ONNX **`10,17 MB`**, inferensi ONNX CPU rata-rata **`91,57 ms` / P95 `105,84 ms`**),
+**Hasil:** Akurasi deteksi **YOLOv11n v8 Multi-Class (6 kelas, 70 epoch)** mencapai **Test Hold-out `number-plate` mAP@50 `93,54%`** (`77,53%` mAP@50 rata-rata 6 kelas pada 328 citra; `84,81%` pada 5 kelas utama tanpa `bus`), bobot ONNX **`10,67 MB`**, inferensi ONNX CPU 1-thread rata-rata **`99,74 ms` (`~10,03 FPS`) / P95 `114,19 ms`**, **Vehicle-First Containment Gate** (`100%` *unseen hard-negative fast-exit* dengan `0` panggilan OCR),
 kepatuhan penuh **Perpol No. 7 Tahun 2021** pada produksi web (**PaddleOCR** + **Flask/Waitress + SQLite WAL**), dan seluruh keputusan tercatat dalam log audit.
 
 **Prinsip utama:** *sistem tidak pernah membuka gerbang bila ragu* (fail-safe).
@@ -53,8 +53,8 @@ detik**. Manusia tidak akan sadar, tetapi beban CPU turun drastis. Pencarian
 plat juga dibatasi ke **zona gerbang** (ROI) — langit, pohon, dan layar di
 luar zona tidak ikut diproses.
 
-### Tahap 3 — Cari Plat
-Model **YOLOv11n v7 (Nano, ONNX `10,17 MB`)** — default produksi CPU-only (dapat ditukar ke YOLOv8n di `/training`) — menemukan kotak plat. Bila model
+### Tahap 3 — Cari Kendaraan & Plat (*Vehicle-First* Multi-Class)
+Model **YOLOv11n v8 Multi-Class (Nano, 6 kelas, ONNX `10,67 MB`)** — default produksi CPU-only (dapat ditukar ke YOLOv8n v8 di `/training`) — mendeteksi kendaraan (`car`, `motorcycle`, `bus`, `truck`), manusia (`person`), dan plat (`number-plate`) dalam **satu kali inferensi**. *Vehicle-First Containment Gate* memastikan hanya plat di dalam kotak kendaraan yang diteruskan ke OCR (manusia/pohon langsung *Fast-Exit* dengan `0` panggilan OCR). Bila model
 ragu, detektor klasik OpenCV menjadi cadangan. Kandidat dinilai dari
 **kemiripannya dengan papan plat** (ada bingkai gelap, struktur huruf/angka),
 bukan sekadar "objek yang mirip teks". Inilah yang menahan distraktor seperti
@@ -116,21 +116,24 @@ cocok** gerbang membuka sendiri. Selain itu, satpam yang memutuskan.
 
 ---
 
-## 6. Hasil & Kejujuran Angka (Eksperimen v7 Multi-Domain Fold 0 — 70 Epoch)
+## 6. Hasil & Kejujuran Angka (Eksperimen v8 Multi-Class 6 Kelas — 70 Epoch, 3.268 Foto Nyata)
 
-| Metrik | YOLOv8n (`v7-yolov8n`) | YOLOv11n (`v7-yolo11n`, **Default**) |
+| Metrik | YOLOv8n (`v8-yolov8n`) | YOLOv11n (`v8-yolo11n`, **Default**) |
 | --- | ---: | ---: |
-| Validation Fold 0 mAP@50 *(multi-domain)* | 83,87% | **86,11%** |
-| **Test Hold-out mAP@50** *(84 citra)* | 93,69% | **96,47%** |
-| Test Hold-out mAP@50-95 | 59,69% | **60,53%** |
-| Confusion Matrix (TP / FP / FN) | 177 / 24 / 45 | **180 / 21 / 42** |
-| **ONNX CPU Avg / P95 Latency (1 thread)** | 113,14 ms / 156,49 ms | **91,57 ms / 105,84 ms** |
-| OCR Valid Format Rate *(EasyOCR Colab)* | 72,81% (83/114) | 70,09% (82/117) |
-| Ukuran Bobot `.pt` / `.onnx` | 6,18 MB / 12,18 MB | **5,23 MB / 10,17 MB** |
+| Validation Fold 0 mAP@50 *(6 kelas / `number-plate`)* | **79,06%** / 92,30% | 78,72% / **92,86%** |
+| **Test Hold-out mAP@50 *(6 kelas, 328 citra)*** | 74,90% | **77,53%** |
+| **Test `number-plate` mAP@50** | 93,12% | **93,54%** |
+| Test Hold-out mAP@50-95 *(6 kelas / `number-plate`)* | 53,89% / 63,03% | **56,40% / 63,90%** |
+| Test Per Kelas (`car` / `motorcycle` / `person` / `truck` / `bus`) | 88,61% / 88,98% / 81,99% / 73,56% / 23,12% | **89,09% / 89,12% / 81,37% / 70,95% / 41,12%** |
+| **ONNX CPU Avg / P95 Latency *(1 thread, 50 runs)*** | 143,86 ms / 171,60 ms | **99,74 ms / 114,19 ms** |
+| Vehicle-First Gate *(Test Fast-Exit / Unseen Hard-Neg)* | 120/328 (36,59%) / 2/2 (0 OCR) | **119/328 (36,28%) / 2/2 (0 OCR)** |
+| Paritas PyTorch ↔ ONNX (`nc=6`) | 5/5 exact match | **5/5 exact match** |
+| OCR Valid Format Rate *(EasyOCR Colab, pasca-gate)* | 50,19% (132/263) | **51,17% (131/256)** |
+| Ukuran Bobot `.pt` / `.onnx` | 6,50 MB / 12,78 MB | **5,50 MB / 10,67 MB** |
 
-*(Catatan: benchmark OCR di Colab menggunakan EasyOCR; produksi web memakai **PaddleOCR `PP-OCRv6_medium_rec` + parser Perpol No. 7 Tahun 2021**.)*
+*(Catatan: benchmark OCR di Colab menggunakan EasyOCR hanya pada plat lolos Gate; produksi web memakai **PaddleOCR `PP-OCRv6_medium_rec` + parser Perpol No. 7 Tahun 2021**. Baseline historis v7 1-kelas pada 84 citra test: YOLOv11n v7 `Test mAP@50 96,47%`, `10,17 MB` ONNX, `91,57 ms`.)*
 
-**Target 98% belum tercapai (`detector_target_met: false`, `production_kpi_status: NOT_CLAIMED`) — dan itu disampaikan apa adanya.** Pelatihan v7 (70 epoch) mengonfirmasi **YOLOv11n** unggul di akurasi, latensi CPU ONNX, dan ukuran bobot; untuk mengejar sisa target ke 98%, jalannya adalah **data-centric**: menambah hard-negative background 8–10% dan variasi kondisi ekstrem.
+**Target 98% belum tercapai (`detector_target_met: false`, `production_kpi_status: NOT_CLAIMED`) — dan itu disampaikan apa adanya.** Pelatihan v8 (6 kelas, 70 epoch, clean rebuild + Teacher Audit `yolo11l.pt`) mengonfirmasi **YOLOv11n v8** unggul di akurasi hold-out test (`77,53%` 6 kelas / `93,54%` plat), **30,7% lebih cepat di ONNX CPU (`99,74 ms`)**, dan **16,5% lebih kecil (`10,67 MB`)**; penurunan rata-rata 6 kelas terutama dipengaruhi kelangkaan sampel kelas `bus` (`16` foto latih, mAP@50 `41,12%`), sedangkan 5 kelas utama tanpa `bus` mencapai **`84,81%`** dan 4 kelas inti **`88,28%`**. Solusinya bersifat **data-centric**: menambah sampel nyata `bus`/`truk` dan *hard-negative* background lapangan.
 
 ---
 
@@ -178,7 +181,7 @@ pembatasan thread CPU, dan jalur cepat OCR (recognizer tanpa deteksi teks)
 menjaga scan tetap di bawah 2 detik.
 
 **Q: Kenapa memilih model ringan (YOLOv11n & YOLOv8n), bukan model besar?**
-Model *nano* generasi baru (**YOLOv11n v7**, `5,23 MB` `.pt` / `10,17 MB` `.onnx`) mencapai **Test mAP@50 96,47%** dan **Val mAP@50 86,11%** dengan inferensi ONNX CPU rata-rata **`91,57 ms` (P95 `105,84 ms`)** — 19,1% lebih cepat dan 16,5% lebih kecil dibanding YOLOv8n (`12,18 MB` ONNX, `113,14 ms`), sangat ideal untuk server web CPU-only tanpa GPU. Keduanya tetap dapat dibandingkan langsung di aplikasi lewat pemilih model di `/training`.
+Model *nano* generasi baru (**YOLOv11n v8 Multi-Class**, `5,50 MB` `.pt` / `10,67 MB` `.onnx`, 6 kelas) mencapai **Test `number-plate` mAP@50 `93,54%`** (`77,53%` 6 kelas / `88,28%` 4 kelas inti) dengan inferensi ONNX CPU 1-thread rata-rata **`99,74 ms` (`~10,03 FPS`, P95 `114,19 ms`)** — **30,7% lebih cepat** dan **16,5% lebih kecil** dibanding YOLOv8n v8 (`12,78 MB` ONNX, `143,86 ms`), sekaligus menjalankan *Vehicle-First Containment Gate* dalam satu kali inferensi tanpa GPU. Keduanya tetap dapat dibandingkan langsung di aplikasi lewat pemilih model di `/training`.
 
 ---
 

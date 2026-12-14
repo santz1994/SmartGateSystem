@@ -4,37 +4,35 @@ Prototipe aplikasi **Smart Gate System** berbasis Flask, Ultralytics **YOLOv8n /
 
 ---
 
-## 1. Benchmark Model Detektor & OCR (v7 Multi-Domain Fold 0 — 70 Epoch)
+## 1. Benchmark Model Detektor & OCR (v8 Multi-Class 6 Kelas — 70 Epoch)
 
-Kedua model dilatih di Google Colab (GPU Tesla T4, **70 epoch**, `cls=0.7`, `hsv_v=0.55`, `degrees=10.0`, `perspective=0.0006`, `fliplr=0.0`, `seed=42`) menggunakan **5-Fold Stratified Group Cross-Validation (Fold 0: ~3.259 citra train : ~807 citra val multi-domain dengan anti-leakage `dHash` 64-bit + SHA-256)** dan regularisasi anti-degradasi (`ANTI_DEGRADATION_HYPS`):
+Kedua model dilatih di Google Colab (GPU Tesla T4, **70 epoch**, `fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) pada dataset bersih hasil *clean rebuild* + *Teacher Audit* (`yolo11l.pt`, 102,5 dtk): **2.646 train / 294 val / 328 hold-out test** (3.268 foto nyata, 8 kategori fisik, sesuai Perpol No. 7 Tahun 2021):
 
-| Metrik Evaluasi | YOLOv8n (`smartgate-colab-v7-yolov8n`) | YOLOv11n (`smartgate-colab-v7-yolo11n`) | Selisih / Keterangan |
+| Metrik Evaluasi | YOLOv8n v8 (`smartgate-colab-v8-yolov8n`) | YOLOv11n v8 (`smartgate-colab-v8-yolo11n`, **Default**) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
-| **Epoch & Durasi Training** | `70 epoch` (`4.266,81 dtk`) | `70 epoch` (`4.633,10 dtk`) | Y11n ~6 menit lebih lama saat training |
-| **Ukuran Bobot (`best.pt` / `best.onnx`)** | `6,18 MB` / `12,18 MB` | **`5,23 MB` / `10,17 MB`** | **Y11n 16,5% lebih kecil (ONNX)** |
-| **Validation mAP@50** | `0,8387` (`83,87%`) | **`0,8611` (`86,11%`)** | **+2,23 pp lebih tinggi** |
-| **Validation mAP@50-95** | `0,5670` (`56,70%`) | **`0,5727` (`57,27%`)** | **+0,57 pp lebih tinggi** |
-| **Test mAP@50 (84 gambar)** | `0,9369` (`93,69%`) | **`0,9647` (`96,47%`)** | **+2,78 pp lebih tinggi** |
-| **Test mAP@50-95 (84 gambar)** | `0,5969` (`59,69%`) | **`0,6053` (`60,53%`)** | **+0,84 pp lebih tinggi** |
-| **Confusion Matrix (TP / FP / FN)** | `177 / 24 / 45` | **`180 / 21 / 42`** | **Y11n deteksi lebih tinggi, miss & false alarm lebih rendah** |
-| **ONNX CPU Avg Latency (1 thread)** | `113,14 ms` | **`91,57 ms`** | **19,1% lebih cepat (-21,57 ms)** |
-| **ONNX CPU P95 Latency (1 thread)** | `156,49 ms` | **`105,84 ms`** | **32,4% lebih cepat (-50,65 ms)** |
-| **OCR Valid Format Rate (EasyOCR Colab)** | `72,81%` (`83/114`) | `70,09%` (`82/117`) | Y11n menangkap 3 plat tambahan (117 vs 114) |
-| **End-to-End Latency (EasyOCR Colab)** | `96,37 ms` (`P95: 184,24 ms`) | `103,45 ms` (`P95: 194,32 ms`) | Bottleneck di EasyOCR Colab (bukan PaddleOCR produksi) |
+| **Skema Kelas & Output ONNX** | `6 kelas` (`[1, 10, 8400]`) | **`6 kelas` (`[1, 10, 8400]`)** | Paritas PyTorch ↔ ONNX: **5/5 exact match** |
+| **Ukuran Bobot (`best.pt` / `best.onnx`)** | `6,50 MB` / `12,78 MB` | **`5,50 MB` / `10,67 MB`** | **Y11n 16,5% lebih kecil (ONNX)** |
+| **Validation mAP@50 (6 kelas)** | `79,06%` (`57,17%` mAP50-95) | **`78,72%`** (`57,31%` mAP50-95) | Val `number-plate`: **`92,86%`** vs `92,30%` |
+| **Test mAP@50 (6 kelas, 328 citra)** | `74,90%` (`53,89%` mAP50-95) | **`77,53%`** (`56,40%` mAP50-95) | **+2,63 pp lebih tinggi** |
+| **Test `number-plate` mAP@50** | `93,12%` (`63,03%` mAP50-95) | **`93,54%`** (`63,90%` mAP50-95) | 5 kelas utama tanpa `bus`: `84,81%`; 4 kelas inti: `88,28%` |
+| **ONNX CPU 1-Thread Avg Latency** | `143,86 ms` (`~6,95 FPS`) | **`99,74 ms` (`~10,03 FPS`)** | **30,7% lebih cepat (-44,12 ms)** |
+| **ONNX CPU 1-Thread Median / P95** | `153,02 ms` / `171,60 ms` | **`97,58 ms` / `114,19 ms`** | **33,5% P95 lebih cepat (-57,41 ms)** |
+| **Vehicle-First Gate (Test / Unseen HN)** | `120/328` skip · `2/2` (`0` OCR) | **`119/328` (`36,28%`) skip · `2/2` (`100%`, `0` OCR)** | `5/5` unit scenario PASS |
+| **OCR Valid Format Rate (EasyOCR Colab)** | `50,19%` (`132/263`) · E2E `54,29 ms` | **`51,17%` (`131/256`) · E2E `56,07 ms` (P95 `149,25 ms`)** | Hanya plat lolos Containment Gate *(bukan PaddleOCR produksi)* |
 | **Status Target KPI (0.98)** | `detector_target_met: false` | `detector_target_met: false` | `production_kpi_status: NOT_CLAIMED` |
 
-> **Catatan:** Benchmark OCR di Colab menggunakan **EasyOCR**, sedangkan aplikasi produksi CPU-only menjalankan **Python + Flask + Waitress (`--prod`) + SQLite WAL + `YOLOv11n` `best.onnx` + PaddleOCR (`PP-OCRv6_medium_rec`) + parser Perpol No. 7 Tahun 2021**.
+> **Catatan:** Benchmark OCR di Colab menggunakan **EasyOCR**, sedangkan aplikasi produksi CPU-only menjalankan **Python + Flask + Waitress (`--prod`) + SQLite WAL + `YOLOv11n` v8 Multi-Class `best.onnx` + PaddleOCR (`PP-OCRv6_medium_rec`) + parser Perpol No. 7 Tahun 2021**.
 
 ### Penempatan Bobot Model (`runs/detect/` & `smartgate-artifacts-*/`)
 
-Aplikasi secara otomatis menggunakan bobot hasil training **v7** (`YOLO_MODEL_PATH` di [`app/config.py`](app/config.py) dan `VARIANTS` / `ONNX_VARIANTS` / `ARTIFACT_FALLBACKS` di [`app/detect_yolo.py`](app/detect_yolo.py)) dengan default produksi **`yolo11n`** dan prioritas **`best.onnx`** murni (`SGS_USE_ONNX=1`, berjalan via `onnxruntime` dengan `ORT_ENABLE_ALL` tanpa memuat PyTorch sehingga bebas konflik DLL Windows dengan PaddlePaddle) serta fallback mulus ke `best.pt`:
-1. `runs/detect/smartgate-colab-v7-yolo11n/weights/best.onnx` / `best.pt` (atau langsung dari `../../smartgate-artifacts-Y11N/`) — **default produksi**
-2. `runs/detect/smartgate-colab-v7-yolov8n/weights/best.onnx` / `best.pt` (atau langsung dari `../../smartgate-artifacts-Y8N/`)
+Aplikasi secara otomatis menggunakan bobot hasil training **v8 Multi-Class (6 kelas)** (`YOLO_ONNX_CANDIDATES` / `YOLO_MODEL_CANDIDATES` di [`app/config.py`](app/config.py) dan `VARIANTS` / `ONNX_VARIANTS` di [`app/detect_yolo.py`](app/detect_yolo.py)) dengan default produksi **`yolo11n`** dan prioritas **`best.onnx`** murni (`SGS_USE_ONNX=1`, tanpa memuat PyTorch) serta fallback otomatis ke `best.pt` dan kompatibilitas mundur v7 (`nc == 1`):
+1. `runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx` / `best.pt` (atau langsung dari `../../smartgate-artifacts-Y11N/`) — **default produksi**
+2. `runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx` / `best.pt` (atau langsung dari `../../smartgate-artifacts-Y8N/`)
 
-Untuk menyalin bobot beserta `evaluation_summary.json`, `results.csv`, dan `confusion_matrix.png` dari folder/ZIP artefak Colab di root repositori (`smartgate-artifacts-Y11N` dan `smartgate-artifacts-Y8N`), jalankan:
+Untuk menyalin bobot beserta `evaluation_summary.json`, `results.csv`, `confusion_matrix.png`, `teacher_audit_report.json`, dan `visual_samples/` dari folder/ZIP artefak Colab di root repositori (`smartgate-artifacts-Y11N` dan `smartgate-artifacts-Y8N`), jalankan:
 
 ```powershell
-python tools\fetch_weights.py
+python tools\fetch_weights.py --force
 ```
 
 Varian model aktif (`yolo11n` atau `yolov8n`) dapat diganti langsung saat runtime melalui halaman **`/training`** atau variabel lingkungan `SGS_YOLO_VARIANT=yolo11n`.

@@ -73,14 +73,14 @@ VARIANT_RUN_DIRS: dict[str, dict[str, str]] = {
         "v7": "runs/detect/smartgate-colab-v7-yolov8n",
     },
 }
-# Dipertahankan untuk kompatibilitas mundur (test & pemanggil lama).
+# Target utama generasi v8 Multi-Class (fallback v7 tetap ditangani via VARIANT_RUN_DIRS).
 VARIANTS: dict[str, str] = {
-    "yolo11n": "runs/detect/smartgate-colab-v7-yolo11n/weights/best.pt",
-    "yolov8n": "runs/detect/smartgate-colab-v7-yolov8n/weights/best.pt",
+    "yolo11n": "runs/detect/smartgate-colab-v8-yolo11n/weights/best.pt",
+    "yolov8n": "runs/detect/smartgate-colab-v8-yolov8n/weights/best.pt",
 }
 ONNX_VARIANTS: dict[str, str] = {
-    "yolo11n": "runs/detect/smartgate-colab-v7-yolo11n/weights/best.onnx",
-    "yolov8n": "runs/detect/smartgate-colab-v7-yolov8n/weights/best.onnx",
+    "yolo11n": "runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx",
+    "yolov8n": "runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx",
 }
 ARTIFACT_FALLBACKS: dict[str, Path] = {
     "yolo11n": config.REPO_ROOT / "smartgate-artifacts-Y11N" / "best.pt",
@@ -351,42 +351,84 @@ def set_variant(name: str) -> None:
 def _variant_candidates(name: str, prefer_onnx: bool) -> list[Path]:
     """Urutan kandidat bobot satu varian.
 
-    Prioritas: **v8 Multi-Class** (6 kelas, Vehicle-First) lalu **v7 Legacy**
-    (1 kelas ``number-plate``); untuk tiap generasi ``.onnx`` didahulukan bila
-    ``prefer_onnx`` aktif, dengan fallback artefak di akhir.
+    Prioritas: **v8 Multi-Class** (`runs/detect/smartgate-colab-v8-*`),
+    artefak repo (`smartgate-artifacts-Y*`), lalu **v7 Legacy**
+    (`runs/detect/smartgate-colab-v7-*`); untuk tiap lokasi ``.onnx``
+    didahulukan bila ``prefer_onnx`` aktif.
     """
     base = Path(__file__).resolve().parent.parent
     suffixes = (".onnx", ".pt") if prefer_onnx else (".pt",)
     out: list[Path] = []
-    for generation in GENERATIONS:
-        run_dir = VARIANT_RUN_DIRS[name][generation]
-        for suffix in suffixes:
-            out.append(base / run_dir / "weights" / f"best{suffix}")
+    # 1. Generasi v8 lokal
+    v8_dir = VARIANT_RUN_DIRS[name]["v8"]
+    for suffix in suffixes:
+        out.append(base / v8_dir / "weights" / f"best{suffix}")
+    # 2. Artefak lokal repo (smartgate-artifacts-Y11N / Y8N)
     for suffix in suffixes:
         artifact = (
             ARTIFACT_ONNX_FALLBACKS[name] if suffix == ".onnx" else ARTIFACT_FALLBACKS[name]
         )
         if artifact not in out:
             out.append(artifact)
+    # 3. Fallback generasi v7 legacy (1 kelas)
+    v7_dir = VARIANT_RUN_DIRS[name]["v7"]
+    for suffix in suffixes:
+        out.append(base / v7_dir / "weights" / f"best{suffix}")
     return out
 
 
-def generation_of(path: Path | None) -> str | None:
-    """Nilai ``'v8'`` / ``'v7'`` dari path bobot, atau ``None`` bila tak dikenal."""
+def _generation_from_summary(summary_path: Path) -> tuple[str | None, int]:
+    """Baca generasi (``'v8'``/``'v7'``) dan ``nc`` dari ``evaluation_summary.json``."""
+    if not summary_path.is_file():
+        return None, 0
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, 0
+    cpu = summary.get("onnx_cpu_benchmark") or {}
+    nc = int(cpu.get("num_classes") or 0)
+    if not nc and isinstance(summary.get("test_per_class"), dict):
+        nc = len(summary["test_per_class"])
+    if nc >= config.MULTI_CLASS_MIN_NC:
+        return "v8", nc
+    model_fields = f"{summary.get('model', '')} {summary.get('onnx_model', '')}".lower()
+    if "colab-v8" in model_fields or "-v8-" in model_fields:
+        return "v8", nc or config.MULTI_CLASS_NC
+    if "colab-v7" in model_fields or "colab-v6" in model_fields:
+        return "v7", nc or 1
+    return None, nc
+
+
+def generation_of(path: Path | None, nc: int | None = None) -> str | None:
+    """Nilai ``'v8'`` / ``'v7'`` dari jumlah kelas aktual / path / metadata artefak."""
+    if nc is not None and nc >= config.MULTI_CLASS_MIN_NC:
+        return "v8"
     if path is None:
-        return None
+        return "v7" if nc == 1 else None
     text = str(path).lower()
     if "colab-v8" in text or "-v8-" in text:
         return "v8"
-    if "colab-v7" in text or "colab-v6" in text or "artifacts-y" in text:
+    if "colab-v7" in text or "colab-v6" in text:
+        return "v7"
+    if "artifacts-y" in text:
+        gen_sum, nc_sum = _generation_from_summary(path.parent / "evaluation_summary.json")
+        if gen_sum is not None:
+            return gen_sum
+        if nc_sum >= config.MULTI_CLASS_MIN_NC:
+            return "v8"
+        onnx_probe = path if path.suffix.lower() == ".onnx" else path.parent / "best.onnx"
+        if onnx_probe.is_file():
+            nc_onnx = _num_classes_from_onnx_file(onnx_probe)
+            if nc_onnx >= config.MULTI_CLASS_MIN_NC:
+                return "v8"
+        return "v7"
+    if nc == 1:
         return "v7"
     return None
 
 
 def available_variants() -> dict[str, dict[str, Any]]:
-    """Daftar varian + status bobot + metrik evaluasi, untuk halaman /training."""
-    import json
-
+    """Daftar varian + status bobot + metrik evaluasi (v8 & v7), untuk halaman /training."""
     base = Path(__file__).resolve().parent.parent
     prefer_onnx = _use_onnx()
     out: dict[str, dict[str, Any]] = {}
@@ -396,29 +438,73 @@ def available_variants() -> dict[str, dict[str, Any]]:
         candidates = _variant_candidates(name, prefer_onnx=prefer_onnx)
         active_file = next((p for p in candidates if p.is_file()), candidate)
         ready = active_file.is_file()
-        info: dict[str, Any] = {
-            "weights": str(active_file),
-            "runtime": _onnx_runtime_name() if active_file.suffix.lower() == ".onnx" else "pytorch",
-            "ready": ready,
-            "generation": generation_of(active_file),
-            "size_mb": round(active_file.stat().st_size / 1e6, 1) if ready else 0,
-        }
+
+        run_dir = (
+            active_file.parent.parent
+            if active_file.parent.name == "weights"
+            else active_file.parent
+        )
         summary_candidates = [
-            active_file.parent.parent / "evaluation_summary.json",
+            run_dir / "evaluation_summary.json",
             candidate.parent.parent / "evaluation_summary.json",
             artifact_candidate.parent / "evaluation_summary.json",
         ]
         summary_path = next((p for p in summary_candidates if p.is_file()), None)
+
+        onnx_file = (
+            active_file
+            if active_file.suffix.lower() == ".onnx"
+            else active_file.parent / "best.onnx"
+        )
+        pt_file = (
+            active_file
+            if active_file.suffix.lower() == ".pt"
+            else active_file.parent / "best.pt"
+        )
+        nc = 0
+        if summary_path is not None:
+            _, nc = _generation_from_summary(summary_path)
+        if not nc and onnx_file.is_file():
+            nc = _num_classes_from_onnx_file(onnx_file)
+        gen = generation_of(active_file, nc=nc or None)
+        if not nc and gen == "v8":
+            nc = config.MULTI_CLASS_NC
+        elif not nc and gen == "v7":
+            nc = 1
+
+        info: dict[str, Any] = {
+            "weights": str(active_file),
+            "runtime": _onnx_runtime_name() if active_file.suffix.lower() == ".onnx" else "pytorch",
+            "ready": ready,
+            "generation": gen,
+            "num_classes": nc,
+            "multi_class": nc >= config.MULTI_CLASS_MIN_NC,
+            "size_mb": round(active_file.stat().st_size / 1e6, 2) if ready else 0.0,
+            "onnx_ready": onnx_file.is_file(),
+            "onnx_size_mb": round(onnx_file.stat().st_size / 1e6, 2) if onnx_file.is_file() else 0.0,
+            "pt_ready": pt_file.is_file(),
+            "pt_size_mb": round(pt_file.stat().st_size / 1e6, 2) if pt_file.is_file() else 0.0,
+        }
         if summary_path is not None:
             try:
                 summary = json.loads(summary_path.read_text(encoding="utf-8"))
-                bench = summary.get("ocr_and_gate_benchmark", {})
+                bench = summary.get("ocr_and_gate_benchmark", {}) or {}
+                cpu = summary.get("onnx_cpu_benchmark", {}) or {}
+                gate_bench = summary.get("vehicle_first_gate_benchmark", {}) or {}
+                test_per_cls = summary.get("test_per_class", {}) or {}
+                plate_cls = test_per_cls.get("number-plate", {}) or {}
                 info["metrics"] = {
+                    "val_map50": summary.get("validation", {}).get("mAP50"),
                     "test_map50": summary.get("test", {}).get("mAP50"),
                     "test_map50_95": summary.get("test", {}).get("mAP50_95"),
+                    "plate_test_map50": plate_cls.get("mAP50"),
+                    "onnx_cpu_avg_ms": cpu.get("avg_ms") or cpu.get("avg_latency_ms"),
+                    "onnx_cpu_p95_ms": cpu.get("p95_ms") or cpu.get("p95_latency_ms"),
                     "valid_format_rate": bench.get("valid_format_rate"),
                     "latency_avg_ms": bench.get("avg_end_to_end_latency_ms"),
                     "latency_p95_ms": bench.get("p95_end_to_end_latency_ms"),
+                    "fast_exit_skipped": gate_bench.get("test_fast_exit_skipped"),
+                    "hard_negative_ocr_calls": gate_bench.get("hard_negative_ocr_calls"),
                 }
             except (OSError, ValueError):
                 pass
@@ -533,7 +619,7 @@ def model_info() -> dict[str, Any]:
     return {
         "weights": str(path) if path is not None else None,
         "runtime": getattr(model, "backend", "pytorch") if model is not None else None,
-        "generation": generation_of(path),
+        "generation": generation_of(path, nc=nc or None),
         "num_classes": nc,
         "multi_class": nc >= config.MULTI_CLASS_MIN_NC,
         "plate_class_id": config.PLATE_CLASS_ID,
@@ -558,7 +644,7 @@ def status() -> dict[str, Any]:
         "yolo": True,
         "runtime": runtime,
         "weights": str(path),
-        "generation": generation_of(path),
+        "generation": generation_of(path, nc=nc or None),
         "num_classes": nc,
         "multi_class": nc >= config.MULTI_CLASS_MIN_NC,
     }
