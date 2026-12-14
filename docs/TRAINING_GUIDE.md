@@ -114,6 +114,25 @@ Flag `--multiclass` menambahkan **profil kelas** ke stratum
 menulis YAML fold dengan `nc: 6`. Tanpa flag tersebut, perilaku k-fold v7
 (1 kelas `number-plate`) tetap identik dengan sebelumnya.
 
+### Protokol Training Colab GPU T4 v8 (Hardened)
+
+Kedua notebook training lokal (`plat-nomor/a_YOLOv11n.ipynb` dan `plat-nomor/a_YOLOv8n.ipynb`,
+tetap lokal di `.gitignore`) menerapkan protokol training terstandar untuk GPU T4:
+
+1. **Persistensi Dataset Ter-Audit (`smartgate-dataset-v8-audited.zip`):**
+   - Sel 1 memprioritaskan mount Google Drive langsung (`/content/drive/MyDrive/SmartGateSystem/smartgate-dataset-v8-audited.zip`, dikontrol `USE_AUDITED_ZIP_IF_AVAILABLE = True`) sebelum `smartgate-dataset-merged.zip`, dengan fallback `gdown` berperingatan tegas bila File ID masih default lama.
+   - Saat notebook pertama (mis. `YOLOv11n`) menyelesaikan *Teacher Audit* `yolo11l.pt`, hasilnya (`categorized/`, `test/`, `data_v8_multiclass.yaml`, `data.yaml`, `teacher_audit_report.json`) otomatis dikemas ke `smartgate-dataset-v8-audited.zip` dan disalin ke Google Drive.
+   - Notebook kedua (`YOLOv8n`) otomatis memuat `smartgate-dataset-v8-audited.zip` dengan `RUN_TEACHER_AUDIT = False`, sehingga kedua model dilatih pada **dataset, label 6 kelas, dan 5-Fold split yang 100% identik**.
+2. **Checkpoint Berkala ke Drive & Opsi Resume (`RESUME_TRAINING`):**
+   - Callback `on_fit_epoch_end` menyalin `last.pt`, `best.pt`, dan `results.csv` ke `/content/drive/MyDrive/SmartGateSystem/checkpoints/<EXPERIMENT_NAME>/` setiap `CHECKPOINT_EVERY_N_EPOCHS = 10` epoch (dan pada epoch terakhir) secara non-blocking.
+   - Bila sesi Colab terputus, cukup set `RESUME_TRAINING = True` untuk melanjutkan training langsung dari `last.pt` di Drive (`resume=True`).
+3. **Evaluasi *Unseen* `hard_negative_fast_exit_rate` (Anti-Data Leakage):**
+   - Evaluasi *fast-exit* hard-negative hanya memakai citra **unseen** dari `test/hard_negatives/` (jika ada) dan/atau citra `non_kendaraan/{manusia,pohon_dinding}` yang hanya berada di `fold_{FOLD_INDEX}_val.txt` (tidak pernah masuk `fold_{FOLD_INDEX}_train.txt`), dicatat sebagai `unseen_hard_negative_source`, `unseen_hard_negative_count`, `unseen_fast_exit_count`, dan `hard_negative_fast_exit_rate` (0 panggilan OCR) di `evaluation_summary.json`.
+4. **ONNX vs PyTorch Parity Check (`nc=6`):**
+   - Tepat setelah ekspor `best.onnx` (`imgsz=640`, `simplify=True`, `dynamic=False`, `opset=18`), notebook memverifikasi `assert nc_onnx == 6` (`(1, 10, anchors)`) dan menjalankan decoder identik dengan `app/detect_yolo.py` (letterbox, `conf >= 0.35`, argmax `0..5`, NMS `iou=0.45`) pada minimal 5 gambar nyata `test/images/`, membandingkan jumlah deteksi `vehicles` & `plates` terhadap `best.pt`, lalu mencatatnya ke `onnx_parity_check`.
+5. **Bukti Visual Overlay (`visual_samples/`):**
+   - Menyimpan 8–10 gambar bukti visual ke `visual_samples/` (6–8 citra `test/` dengan kotak kendaraan cyan `#00e5ff` + kotak plat hijau `#22e06a` + hasil baca NRKB Perpol 7/2021, serta 2 citra *unseen hard-negative* bertanda `FAST-EXIT (0 OCR)`) dan mengemasnya ke dalam `smartgate-artifacts-Y11N.zip` / `smartgate-artifacts-Y8N.zip` di Google Drive.
+
 ### Mengonversi dan menggabungkan data
 
 Konversi COCO ke YOLO:

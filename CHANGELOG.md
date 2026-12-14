@@ -3,6 +3,25 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-14 (v8 Dataset Clean Rebuild & Colab Hardening)] — Clean Rebuild Perpol 7/2021, Teacher Audit GPU T4, ONNX Parity & Anti-Leakage
+
+### Added
+- **`tools/rebuild_clean_dataset.py`**: Pipeline *clean rebuild* dataset v8 dari sumber bersih dengan *pre-flight check* sumber mentah (ZIP lokal & kredensial API), guard path dilindungi (`data/`, `dataset_extra/ocr_reference/`, `SOURCES.md`, `runs/`, `.venv/`), pembersihan folder lama ke Recycle Bin via `send2trash`, filter kualitas OpenCV, deduplikasi `SHA-256` + *near-duplicate* `dHash` 64-bit, kategorisasi fisik v8 memakai `app/pipeline.py::plate_inside_vehicle()` + aturan Perpol No. 7 Tahun 2021 (*close-up plate guard* `_is_closeup_plate()` & seleksi confidence ketat), hold-out `test/` 10% stratified anti-leakage, auto-labeling 6 kelas, dan 5-Fold Stratified Group CV.
+- **`tools/audit_teacher_gpu.py`**: Skrip *Teacher Audit* berbasis `yolo11l.pt` dengan auto-detect CUDA (`device=0` di Colab GPU T4, fallback CPU) untuk memisahkan `kendaraan/mobil/`, `kendaraan/motor/`, `plat_nomor/`, dan **`kendaraan/campuran/`** (scene jalan ramai multi-kendaraan $\ge 2$ kelas) serta memperbarui label 6 kelas dan manifest `train.txt`/`val.txt`/`test.txt`.
+- **Hardening Pipeline Training Colab v8 (`a_YOLOv11n.ipynb` & `a_YOLOv8n.ipynb`, lokal di `.gitignore`)**:
+  - Persistensi dataset ter-audit `smartgate-dataset-v8-audited.zip` ke Google Drive (`USE_AUDITED_ZIP_IF_AVAILABLE = True`) agar `YOLOv11n` dan `YOLOv8n` dilatih pada dataset & 5-Fold split yang 100% identik, dengan pengaman peringatan tegas pada fallback `gdown`.
+  - Checkpoint berkala ke Google Drive (`CHECKPOINT_EVERY_N_EPOCHS = 10`) dan opsi `RESUME_TRAINING` dari `last.pt`.
+  - Evaluasi *unseen* `hard_negative_fast_exit_rate` anti-*data leakage* (hanya dari `test/hard_negatives/` dan/atau `fold_{FOLD_INDEX}_val.txt`).
+  - **ONNX vs PyTorch Parity Check (`nc=6`)** memakai decoder identik `app/detect_yolo.py` pada 5 gambar nyata `test/images/`, tersimpan ke `evaluation_summary.json::onnx_parity_check`.
+  - Penerapan `_is_closeup_plate()` saat audit label hold-out `test/` serta penyimpanan 8–10 bukti visual overlay *Vehicle-First* (`visual_samples/sample_vis_*.jpg`) ke dalam arsip artefak ZIP.
+- **Unit Test Regresi (`tests/test_pipeline.py`)**: Penambahan pengujian *pre-flight check*, protected path guard, filter kualitas, deduplikasi `SHA-256` + `dHash`, guard Perpol 7/2021, `audit_teacher_gpu`, dan dukungan `prepare_kfold --multiclass` pada `kendaraan/campuran/` (total **443 pemeriksaan lulus**).
+
+### Fixed
+- **`tools/eval_dataset.py`**: `read_labels()` kini menyaring khusus `class_id == 0` (`number-plate`) agar evaluasi lokalisasi plat tetap akurat pada label 6-kelas v8.
+- **`.gitignore`**: Menambahkan `docs/api/`, `yolo11l.pt`, dan `yolov8l.pt` agar kredensial API lokal dan bobot teacher besar tidak pernah ikut ter-commit.
+
+---
+
 ## [2026-12-11 (v8 Vehicle-First)] — Multi-Class 6 Kelas, Containment Gate, Otorisasi `/bookings`, & Tooling Dataset
 
 ### Added

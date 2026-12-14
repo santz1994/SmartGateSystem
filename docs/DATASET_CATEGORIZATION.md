@@ -372,6 +372,10 @@ multi-kendaraan ($\ge 2$ kelas kendaraan dengan `conf >= 0.35`) ke
 menulis ulang `train.txt` / `val.txt` / `test.txt` sebelum `prepare_kfold.py --multiclass`
 berjalan (yang otomatis memindai `categorized/**/images` termasuk `kendaraan/campuran/`).
 
+**Pengaman Audit Hold-Out `test/` & Anti-Leakage Hard-Negative:**
+- Saat teacher `yolo11l.pt` mengaudit label hold-out `plat-nomor/test/labels/`, guard `_is_closeup_plate()` tetap diterapkan: foto close-up plat (lebar plat $\ge 45\%$ atau luas $\ge 12\%$ frame) hanya mempertahankan baris `0 number-plate` tanpa menambahkan kotak kendaraan palsu selebar frame.
+- Pengukuran `hard_negative_fast_exit_rate` pada evaluasi notebook hanya dijalankan pada citra **unseen** (`test/hard_negatives/` jika tersedia dan/atau citra `non_kendaraan/{manusia,pohon_dinding}` yang hanya berada di `fold_{FOLD_INDEX}_val.txt` dan tidak pernah terlihat di `fold_{FOLD_INDEX}_train.txt`), sehingga bebas *data leakage*.
+
 ### Clean Rebuild dari sumber bersih
 
 ```powershell
