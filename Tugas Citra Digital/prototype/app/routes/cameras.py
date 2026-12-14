@@ -29,6 +29,7 @@ def camera_page() -> str:
 
 
 @bp.get("/cameras/settings")
+@bp.get("/camera-settings")
 @auth.login_required
 @auth.admin_required
 def camera_settings_page() -> str:
@@ -104,6 +105,7 @@ def api_update_cameras_global() -> Any:
 
 
 @bp.post("/api/cameras/<int:device_id>/config")
+@bp.route("/api/cameras/<int:device_id>", methods=["PUT", "POST"])
 @auth.login_required
 @auth.admin_required
 def api_update_camera_config(device_id: int) -> Any:
@@ -134,6 +136,10 @@ def api_update_camera_config(device_id: int) -> Any:
         return jsonify({"error": f"Sumber kamera tidak valid: {source_type}"}), 400
 
     is_active = 1 if bool(payload.get("is_active", existing["is_active"])) else 0
+    if "object_detection_enabled" in payload:
+        object_detection_enabled = 1 if bool(payload["object_detection_enabled"]) else 0
+    else:
+        object_detection_enabled = 1 if bool(existing.get("object_detection_enabled", cctv_role != "gate")) else 0
     try:
         priority = max(1, min(3, int(payload.get("priority", existing["priority"]))))
     except (TypeError, ValueError):
@@ -173,6 +179,7 @@ def api_update_camera_config(device_id: int) -> Any:
         roi_json=json.dumps(list(roi_tuple)),
         priority=priority,
         assist_source_code=assist_code,
+        object_detection_enabled=object_detection_enabled,
         is_active=is_active,
         status="DISABLED" if not is_active else existing.get("status", "OFFLINE"),
     )
@@ -186,6 +193,7 @@ def api_update_camera_config(device_id: int) -> Any:
             "code": existing.get("code"),
             "source_type": source_type,
             "direction": direction,
+            "object_detection_enabled": bool(object_detection_enabled),
             "is_active": bool(is_active),
             "rtsp_url": rtsp_url,
         },

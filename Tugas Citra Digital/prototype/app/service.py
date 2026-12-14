@@ -53,6 +53,10 @@ class FrameResult:
     gate_reason: str = ""
     model_nc: int = 0
     detector_backend: str = ""
+    frame_width: int = 0
+    frame_height: int = 0
+    object_detect: bool = True
+    ocr_calls: int = 0
     diagnostic_paths: list[str] = field(default_factory=list)
     detections: list[pipeline.Detection] = field(default_factory=list)
     stages: dict[str, Any] = field(default_factory=dict)
@@ -98,6 +102,10 @@ class EvaluationResult:
     lane_id: str | None = None
     primary_device_id: int | None = None
     assist_used: bool = False
+    is_registered: bool = False
+    modal_confidence_threshold: float = 0.77
+    plate_crop_url: str | None = None
+    object_detect: bool = True
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -120,6 +128,10 @@ class EvaluationResult:
             "matched_vehicle": self.matched_vehicle,
             "matched_booking": self.matched_booking,
             "matched_vehicle_booking": self.matched_vehicle_booking,
+            "is_registered": self.is_registered,
+            "modal_confidence_threshold": self.modal_confidence_threshold,
+            "plate_crop_url": self.plate_crop_url,
+            "object_detect": self.object_detect,
             "snapshot_url": self.snapshot_url,
             "log_id": self.log_id,
             "log_deduped": self.log_deduped,
@@ -145,6 +157,10 @@ class EvaluationResult:
                     "camera_code": f.camera_code,
                     "is_assist": f.is_assist,
                     "image_path": f.image_path,
+                    "frame_width": f.frame_width,
+                    "frame_height": f.frame_height,
+                    "object_detect": f.object_detect,
+                    "ocr_calls": f.ocr_calls,
                     "plate_text": f.plate_text,
                     "plate_raw_text": f.plate_raw_text,
                     "plate_confidence": f.plate_confidence,
@@ -181,6 +197,8 @@ class EvaluationResult:
                 for f in self.frames
             ],
         }
+
+    to_dict = as_dict
 
 
 # --- Utilitas citra -----------------------------------------------------------
@@ -436,8 +454,8 @@ def _prune_snapshots() -> None:
 
 # --- Pemrosesan satu frame ----------------------------------------------------
 
-MAX_OCR_CALLS_FAST = 2
-MAX_OCR_CALLS_FULL = 6
+MAX_OCR_CALLS_FAST = 1
+MAX_OCR_CALLS_FULL = 2
 
 
 def _process_frame(
@@ -453,7 +471,11 @@ def _process_frame(
     device_id: int | None = None,
     camera_code: str | None = None,
     is_assist: bool = False,
+    object_detect: bool = True,
 ) -> FrameResult:
+    from . import detect_yolo
+
+    frame_h, frame_w = int(image.shape[0]), int(image.shape[1])
     # PERF-3: Lewati bilateralFilter + CLAHE frame penuh pada jalur normal;
     # tahap penuh hanya dihitung bila SGS_SAVE_PIPELINE_STAGES=1 diaktifkan.
     stages = pipeline.preprocess(
@@ -462,41 +484,33 @@ def _process_frame(
     gray = stages["gray"]
     sharpness = pipeline.laplacian_variance(gray)
 
-    # --- Vehicle-First Multi-Class (v8) -------------------------------------
+    # --- Vehicle-First Multi-Class (v8) vs Mode Plat-Only (Kamera Gerbang) ---
     # Single-Pass: detektor mengembalikan kendaraan + plat + person sekaligus.
-    # Model v7 Legacy (nc == 1) hanya menghasilkan plat -> gate otomatis dilewat.
-    scene = pipeline.detect_scene(image, roi=roi)
+    # Saat object_detect=False, hanya kelas 0 (number-plate) yang diproses dan
+    # Vehicle-First Containment Gate dilewati agar plat close-up langsung ke OCR.
+    scene = pipeline.detect_scene(
+        image, roi=roi, fast=fast, object_detect=object_detect
+    )
 
     # Multi-kendaraan: buang plat di luar zona gerbang / terlalu kecil, lalu buang
     # blob yang menelan kandidat lain — semua secara geometris, SEBELUM OCR.
-    # Sisanya cukup 3 kandidat teratas: OCR itu mahal (~0,5 s per bacaan).
     plates: list[pipeline.Detection] = []
     if plate_enabled:
         plates = pipeline.filter_gate_zone(scene.plates, image.shape)
         plates = pipeline.drop_swallowed(plates)
-        # Kualitas kandidat (bingkai + struktur plat) didahulukan, kedekatan
-        # gerbang pemecah seri — blob teks/video besar tidak boleh mengambil
-        # slot OCR dari plat asli.
-        plates = sorted(plates, key=lambda d: pipeline.candidate_score(d, image.shape), reverse=True)[: (1 if fast else 3)]
-        if not plates:
+        plates = sorted(
+            plates, key=lambda d: pipeline.candidate_score(d, image.shape), reverse=True
+        )[: (1 if fast else 2)]
+        # Saat YOLO aktif di mode cepat, jangan jatuh ke fallback kontur/teks
+        # frame penuh yang lambat dan sering membuat kotak lebih besar dari objek.
+        if not plates and not (fast and detect_yolo.available()):
             rescue = pipeline.frame_text_candidate(image, roi=roi)
             if rescue is not None:
                 plates.append(rescue)
 
-    # Vehicle-First Containment Gate: kandidat plat hanya diteruskan ke OCR bila
-    # berada di dalam kotak kendaraan. Tanpa kendaraan -> FAST-EXIT 0 panggilan OCR.
-    gate = (
-        pipeline.apply_containment_gate(
-            pipeline.SceneDetections(
-                plates=plates,
-                vehicles=scene.vehicles,
-                persons=scene.persons,
-                model_nc=scene.model_nc,
-                backend=scene.backend,
-            )
-        )
-        if plate_enabled
-        else pipeline.GateResult(
+    # Vehicle-First Containment Gate: aktif hanya bila object_detect=True dan nc>=6.
+    if not plate_enabled:
+        gate = pipeline.GateResult(
             passed=True,
             fast_exit=False,
             reason="Pembacaan plat nonaktif — Vehicle-First Containment Gate tidak dijalankan",
@@ -507,11 +521,30 @@ def _process_frame(
             multi_class=scene.multi_class,
             model_nc=scene.model_nc,
         )
-    )
+    elif not object_detect:
+        gate = pipeline.GateResult(
+            passed=True,
+            fast_exit=False,
+            reason="Mode Plat-Only aktif — deteksi objek nonaktif, fokus Plat + OCR",
+            plates=plates,
+            vehicles=[],
+            persons=[],
+            vehicle_classes=[],
+            multi_class=False,
+            model_nc=scene.model_nc,
+        )
+    else:
+        gate = pipeline.apply_containment_gate(
+            pipeline.SceneDetections(
+                plates=plates,
+                vehicles=scene.vehicles,
+                persons=scene.persons,
+                model_nc=scene.model_nc,
+                backend=scene.backend,
+            )
+        )
 
     stickers = pipeline.detect_stickers(image) if sticker_enabled and not fast else []
-    # Blok warna jenuh di latar (video/layar) bukan stiker: buang yang gagal
-    # terdekode agar kotak deteksi tidak "sibuk" menempel pada distraktor.
     stickers = [s for s in stickers if sticker.decode_sticker(s)[0]]
 
     result = FrameResult(
@@ -530,6 +563,9 @@ def _process_frame(
         gate_reason=gate.reason,
         model_nc=gate.model_nc,
         detector_backend=scene.backend,
+        frame_width=frame_w,
+        frame_height=frame_h,
+        object_detect=object_detect,
     )
 
     # FAST-EXIT: berhenti SEBELUM PaddleOCR. 0 panggilan OCR dijamin karena
@@ -547,8 +583,8 @@ def _process_frame(
         plates = gate.plates
 
     if plate_enabled and plates:
-        # Evaluasi semua kandidat terbatas dengan anggaran keras OCR per frame
-        # (PERF-2: maks 2 panggilan di mode cepat, 6 di mode penuh).
+        # Anggaran keras OCR per frame: maks 1 panggilan di mode cepat (crop ketat
+        # YOLO), dan maks 2 panggilan di mode penuh pada kandidat terbaik saja.
         readings: list[tuple[pipeline.Detection, str, float, str]] = []
         stop = False
         ocr_calls = 0
@@ -563,16 +599,18 @@ def _process_frame(
             raw = det.meta.get("raw_crop")
             primary = raw if getattr(raw, "size", 0) else det.crop
             vehicle_class = det.meta.get("vehicle_class")
-            # Utamakan crop utama (primary dari YOLO/detektor) terlebih dahulu!
-            # Sebelumnya grow_to_text_line ditaruh di urutan ke-1 sehingga membuang
-            # 1 panggilan OCR penuh pada potongan bumper yang melebar sebelum membaca primary.
-            views: list[tuple[Any, bool]] = [
-                (primary, True),
-                (pipeline.grow_to_text_line(image, det.bbox), False),
-            ]
-            for view in (det.meta.get("full_crop"), det.crop):
-                if getattr(view, "size", 0) and view is not primary:
-                    views.append((view, False))
+            # Mode cepat (fast=True): HANYA pakai crop ketat dari kotak YOLO
+            # (padding 8% X, 10% Y) — tidak memanggil grow_to_text_line maupun
+            # wide crop agar OCR tidak melenceng membaca teks bumper/bodi.
+            views: list[tuple[Any, bool]] = [(primary, True)]
+            if not fast:
+                full_view = det.meta.get("full_crop")
+                if getattr(full_view, "size", 0) and full_view is not primary:
+                    views.append((full_view, False))
+                elif getattr(det.crop, "size", 0) and det.crop is not primary:
+                    views.append((det.crop, False))
+                elif det.meta.get("backend") != "yolo":
+                    views.append((pipeline.grow_to_text_line(image, det.bbox), False))
             for view_idx, (view, use_robust) in enumerate(views):
                 if stop or ocr_calls >= max_ocr_calls:
                     break
@@ -586,32 +624,7 @@ def _process_frame(
                 if strong(reading):
                     stop = True
                     break
-                # PERF-2: Kandidat sampah (teks kosong & conf < 0.20 pada view
-                # pertama) tidak perlu menghabiskan sisa view cadangan.
                 if view_idx == 0 and not reading[0] and reading[1] < 0.20 and len(plates) > 1:
-                    break
-            if stop or index > 1 or ocr_calls >= max_ocr_calls:
-                return
-            if any(
-                ocr._looks_like_plate(r[1]) and ocr.number_fits_class(r[1], vehicle_class)
-                for r in readings
-                if r[0] is det
-            ):
-                return
-            x1, y1, x2, y2 = (int(v) for v in det.bbox)
-            pad_x, pad_y = int((x2 - x1) * 0.25), max(int((y2 - y1) * 0.6), 20)
-            wide = image[
-                max(y1 - pad_y, 0) : min(y2 + pad_y, image.shape[0]),
-                max(x1 - pad_x, 0) : min(x2 + pad_x, image.shape[1]),
-            ]
-            for band in ocr.band_crops(wide, count=2):
-                if ocr_calls >= max_ocr_calls:
-                    break
-                ocr_calls += 1
-                reading = ocr.read_plate(band, fast=fast)
-                readings.append((det, *reading))
-                if strong(reading):
-                    stop = True
                     break
 
         for index, det in enumerate(plates):
@@ -619,10 +632,7 @@ def _process_frame(
                 break
             eval_candidate(index, det)
 
-        # PERF-3: Lazy rescue candidate — frame_text_candidate hanya dihitung
-        # bila detektor utama belum menghasilkan satupun bacaan berformat NRKB.
-        # Pada model multi-class, kandidat penyelamat pun wajib berada di dalam
-        # kotak kendaraan (Vehicle-First Containment Gate yang sama).
+        # Lazy rescue candidate hanya untuk mode penuh (fast=False) saat slot OCR tersisa.
         if (
             not fast
             and ocr_calls < max_ocr_calls
@@ -638,6 +648,8 @@ def _process_frame(
             ):
                 plates.append(rescue)
                 eval_candidate(len(plates) - 1, rescue)
+
+        result.ocr_calls = ocr_calls
 
         # Kandidat penyelamat tidak membawa golongan dari deteksi — turunkan
         # dari nomor hasil baca, agar tiebreak pool tidak kalah dari kandidat
@@ -730,12 +742,14 @@ def evaluate(
     roi: tuple[float, float, float, float] | None = None,
     assist_frames: Iterable[tuple[str, Any, str | None]] | None = None,
     persist_only_if_plate: bool = False,
+    object_detect: bool | None = None,
 ) -> EvaluationResult:
     """Proses semua citra satu sesi dan hasilkan keputusan.
 
     ``images`` berisi tuple ``(label, np.ndarray BGR, cctv_role)``.
-    Mendukung isolasi jalur (``lane_id``), ROI spesifik per kamera, serta
-    *Controlled Cross-Lane Assist* pasif saat sesi primer gagal/ragu.
+    Mendukung isolasi jalur (``lane_id``), ROI spesifik per kamera,
+    mode Plat-Only (``object_detect=False``), serta *Controlled Cross-Lane
+    Assist* pasif saat sesi primer gagal/ragu.
     """
     session_id = session_id or uuid.uuid4().hex[:12]
     norm_direction = "OUT" if str(direction or "IN").strip().upper() == "OUT" else "IN"
@@ -761,6 +775,13 @@ def evaluate(
         except sqlite3.Error:
             resolved_device = None
 
+    if object_detect is not None:
+        effective_object_detect = bool(object_detect)
+    elif resolved_device is not None:
+        effective_object_detect = bool(resolved_device.get("object_detection_enabled", True))
+    else:
+        effective_object_detect = True
+
     with _INFERENCE_SLOTS:
         frames = [
             _process_frame(
@@ -775,12 +796,16 @@ def evaluate(
                 device_id=device_id,
                 camera_code=camera_code,
                 is_assist=False,
+                object_detect=effective_object_detect,
             )
             for label, image, role in images
         ]
     if not frames:
         raise ValueError("Tidak ada citra untuk diproses")
     _mark_best_frames(frames)
+
+    registered_only = bool(thresholds.get("registered_only_auto_open", 1.0) >= 0.5)
+    modal_conf_thresh = float(thresholds.get("modal_confidence_threshold", 0.77))
 
     def _score_and_match(
         frame_list: list[FrameResult],
@@ -821,6 +846,7 @@ def evaluate(
             match=m,
             vehicle_booking=vbk,
             thresholds=thresholds,
+            registered_only=registered_only,
         )
         return sc, p_text, p_conf, s_code, s_conf, m, bk, vbk, dec, rsn
 
@@ -927,6 +953,7 @@ def evaluate(
 
     # --- Simpan snapshot + log ---
     snapshot_url = None
+    plate_crop_url = None
     log_id = None
     log_deduped = False
     min_log_score = float(thresholds.get("min_log_score", config.MIN_LOG_SCORE))
@@ -940,7 +967,9 @@ def evaluate(
             frame.image_path = _save(annotated, f"{session_id}/{frame.label}.jpg")
             if frame.is_best_frame and snapshot_url is None and not frame.is_assist:
                 snapshot_url = frame.image_path
-            _save_stages(frame, session_id)
+            saved_stages = _save_stages(frame, session_id)
+            if frame.is_best_frame and plate_crop_url is None and "plate_crop" in saved_stages:
+                plate_crop_url = saved_stages["plate_crop"]
             db.insert_detection_event(
                 session_id=session_id,
                 source=source,
@@ -1040,16 +1069,21 @@ def evaluate(
         lane_id=norm_lane,
         primary_device_id=device_id,
         assist_used=assist_used,
+        is_registered=match is not None,
+        modal_confidence_threshold=modal_conf_thresh,
+        plate_crop_url=plate_crop_url,
+        object_detect=effective_object_detect,
     )
 
 
-def _save_stages(frame: FrameResult, session_id: str) -> None:
+def _save_stages(frame: FrameResult, session_id: str) -> dict[str, str]:
     """Simpan tahap pipeline — untuk efisiensi I/O (PERF-4), pada mode default
     hanya ``is_best_frame`` yang menyimpan crop bukti, kecuali
     ``SGS_SAVE_PIPELINE_STAGES=1`` diaktifkan untuk laporan akademik penuh.
     """
+    saved: dict[str, str] = {}
     if not config.SAVE_PIPELINE_STAGES and not frame.is_best_frame:
-        return
+        return saved
     names = (
         ("original", "clahe", "denoise", "gray", "plate_raw", "plate_crop", "plate_enhanced", "sticker_crop")
         if config.SAVE_PIPELINE_STAGES
@@ -1059,7 +1093,8 @@ def _save_stages(frame: FrameResult, session_id: str) -> None:
         image = frame.stages.get(name)
         if image is None or getattr(image, "size", 0) == 0:
             continue
-        _save(image, f"{session_id}/stages/{frame.label}_{name}.png")
+        saved[name] = _save(image, f"{session_id}/stages/{frame.label}_{name}.png")
+    return saved
 
 
 def _save_failed_diagnostics(frame: FrameResult, session_id: str) -> None:
@@ -1138,6 +1173,180 @@ def guard_action(
     if not ok:
         return False, "Log tidak ditemukan atau sudah final"
     return True, DECISION_LABEL[fusion.MANUAL_OVERRIDE]
+
+
+def confirm_gate_modal(
+    *,
+    action: str,
+    username: str,
+    log_id: int | None = None,
+    session_id: str | None = None,
+    plate_text: str | None = None,
+    plate_confidence: float = 0.0,
+    fused_score: float = 0.0,
+    direction: str = "IN",
+    device_id: int | None = None,
+    note: str = "",
+    metadata: dict[str, Any] | None = None,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Proses keputusan modal konfirmasi satpam di ``/camera`` secara atomik.
+
+    Mendukung 3 aksi:
+    - ``confirm_registered``: wajib verifikasi ulang plat aktif di ``master_vehicles``
+      (fail-safe) -> ``AUTO_OPEN``.
+    - ``bypass``: buka gerbang manual -> ``MANUAL_OVERRIDE`` (wajib catatan).
+    - ``reject``: tolak akses -> ``REJECTED``.
+    """
+    act = str(action or "").strip().lower()
+    if act not in ("confirm_registered", "bypass", "reject"):
+        return False, "Aksi konfirmasi tidak dikenal.", {}
+
+    clean_meta, meta_err = validate_log_metadata(metadata)
+    if meta_err:
+        return False, meta_err, {}
+
+    norm_dir = "OUT" if str(direction or "IN").strip().upper() == "OUT" else "IN"
+    norm_lane = "LANE_OUT" if norm_dir == "OUT" else "LANE_IN"
+    if device_id is not None:
+        dev_row = db.get_device(device_id)
+        if dev_row is not None:
+            dev_dict = db.serialize_device(dev_row, mask_credentials=True)
+            norm_lane = str(dev_dict.get("lane_id") or norm_lane)
+
+    norm_plate = ocr.normalize_plate(plate_text or "") if plate_text else None
+    match = db.find_vehicle(norm_plate, None) if norm_plate else None
+    vbooking = db.active_vehicle_booking(norm_plate) if norm_plate else None
+    score = max(float(fused_score or 0.0), float(plate_confidence or 0.0))
+    sid = (session_id or "").strip() or uuid.uuid4().hex[:12]
+
+    if act == "confirm_registered":
+        if match is None:
+            return (
+                False,
+                "Kendaraan tidak terdaftar aktif di master_vehicles — konfirmasi terdaftar ditolak (fail-safe).",
+                {},
+            )
+        if log_id is not None:
+            existing = db.get_gate_log(int(log_id))
+            if existing is not None:
+                with db.session() as conn:
+                    conn.execute(
+                        "UPDATE gate_logs SET decision = ?, matched_vehicle_id = ?, "
+                        "reason = ?, override_by = ?, override_note = ?, "
+                        "override_at = datetime('now', 'localtime') WHERE id = ?",
+                        (
+                            fusion.AUTO_OPEN,
+                            int(match["id"]),
+                            f"Konfirmasi buka gerbang kendaraan terdaftar ({match['owner_name']}) oleh {username}",
+                            username,
+                            note.strip() or "Konfirmasi kendaraan terdaftar via modal kamera",
+                            int(log_id),
+                        ),
+                    )
+                return (
+                    True,
+                    "Gerbang dibuka — kendaraan terdaftar dikonfirmasi.",
+                    {
+                        "log_id": int(log_id),
+                        "decision": fusion.AUTO_OPEN,
+                        "decision_label": DECISION_LABEL[fusion.AUTO_OPEN],
+                        "plate_text": norm_plate or existing["plate_text"],
+                        "audit_action": "GATE_CONFIRM_REGISTERED",
+                    },
+                )
+        visit_meta = _infer_visit_metadata(match, vbooking, explicit=clean_meta)
+        new_id = db.insert_gate_log(
+            session_id=sid,
+            decision=fusion.AUTO_OPEN,
+            plate_text=norm_plate,
+            sticker_code=None,
+            fused_score=round(min(1.0, max(0.0, score)), 4),
+            matched_vehicle_id=int(match["id"]),
+            matched_booking_id=None,
+            snapshot_url=None,
+            reason=f"Konfirmasi buka gerbang kendaraan terdaftar ({match['owner_name']}) oleh {username}",
+            override_by=username,
+            override_note=note.strip() or "Konfirmasi kendaraan terdaftar via modal kamera",
+            direction=norm_dir,
+            primary_device_id=device_id,
+            lane_id=norm_lane,
+            assist_used=0,
+            **visit_meta,
+        )
+        return (
+            True,
+            "Gerbang dibuka — kendaraan terdaftar dikonfirmasi.",
+            {
+                "log_id": new_id,
+                "decision": fusion.AUTO_OPEN,
+                "decision_label": DECISION_LABEL[fusion.AUTO_OPEN],
+                "plate_text": norm_plate,
+                "audit_action": "GATE_CONFIRM_REGISTERED",
+            },
+        )
+
+    # bypass / reject
+    final_note = note.strip() or (
+        "Bypass manual via modal kamera" if act == "bypass" else "Akses ditolak via modal kamera"
+    )
+    if log_id is not None:
+        ok, msg = guard_action(
+            int(log_id),
+            act,
+            username,
+            final_note,
+            metadata=clean_meta or None,
+        )
+        if not ok:
+            return False, msg, {}
+        dec = fusion.MANUAL_OVERRIDE if act == "bypass" else fusion.REJECTED
+        return (
+            True,
+            msg,
+            {
+                "log_id": int(log_id),
+                "decision": dec,
+                "decision_label": DECISION_LABEL[dec],
+                "plate_text": norm_plate,
+                "audit_action": "MANUAL_OVERRIDE" if act == "bypass" else "REJECTED",
+            },
+        )
+
+    dec = fusion.MANUAL_OVERRIDE if act == "bypass" else fusion.REJECTED
+    visit_meta = _infer_visit_metadata(match, vbooking, explicit=clean_meta)
+    new_id = db.insert_gate_log(
+        session_id=sid,
+        decision=dec,
+        plate_text=norm_plate,
+        sticker_code=None,
+        fused_score=round(min(1.0, max(0.0, score)), 4),
+        matched_vehicle_id=int(match["id"]) if match is not None else None,
+        matched_booking_id=None,
+        snapshot_url=None,
+        reason=(
+            f"Bypass manual oleh {username}: {final_note}"
+            if act == "bypass"
+            else f"Ditolak oleh {username}: {final_note}"
+        ),
+        override_by=username,
+        override_note=final_note,
+        direction=norm_dir,
+        primary_device_id=device_id,
+        lane_id=norm_lane,
+        assist_used=0,
+        **visit_meta,
+    )
+    return (
+        True,
+        DECISION_LABEL[dec],
+        {
+            "log_id": new_id,
+            "decision": dec,
+            "decision_label": DECISION_LABEL[dec],
+            "plate_text": norm_plate,
+            "audit_action": "MANUAL_OVERRIDE" if act == "bypass" else "REJECTED",
+        },
+    )
 
 
 def pending_logs(limit: int = 20) -> list[dict[str, Any]]:

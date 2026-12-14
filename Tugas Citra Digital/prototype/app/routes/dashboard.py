@@ -104,6 +104,16 @@ def api_evaluate() -> Any:
     if direction not in db.DIRECTIONS:
         direction = "IN"
 
+    raw_obj_det = request.args.get("object_detect")
+    if raw_obj_det is None:
+        raw_obj_det = request.form.get("object_detect")
+    if raw_obj_det is not None and str(raw_obj_det).strip() != "":
+        object_detect = str(raw_obj_det).strip().lower() not in {"0", "false", "off"}
+    elif resolved_dev is not None:
+        object_detect = bool(resolved_dev.get("object_detection_enabled", cctv_role != "gate"))
+    else:
+        object_detect = cctv_role != "gate"
+
     fast = enabled("fast", "0")
     result = service.evaluate(
         images,
@@ -117,6 +127,7 @@ def api_evaluate() -> Any:
         device_id=device_id,
         camera_code=camera_code,
         lane_id=resolved_dev.get("lane_id") if resolved_dev is not None else None,
+        object_detect=object_detect,
     )
     return jsonify({**result.as_dict(), "direction": direction})
 

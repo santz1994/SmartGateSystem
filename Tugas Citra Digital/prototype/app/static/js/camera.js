@@ -1,7 +1,7 @@
-/* Halaman Live Multi-Kamera 4CH (/camera): WebRTC + RTSP & round-robin auto-scan. */
+/* Halaman Live Multi-Kamera 4CH (/camera): WebRTC + RTSP, overlay 1:1, mode Plat-Only & modal konfirmasi satpam. */
 
 (() => {
-  const { $, esc, csrfToken, renderResult, populateVideoSelects } = window.SGS;
+  const { $, esc, csrfToken, postJSON, showToast, renderResult, populateVideoSelects } = window.SGS;
 
   const camGrid = $('#cam-grid');
   if (!camGrid) return;
@@ -12,10 +12,30 @@
   const slots = new Map();
   let plateEnabled = true;
   let stickerEnabled = true;
+  let globalObjectOverride = null; // null = ikuti default per slot, true/false = paksa semua slot
   let globalBusy = false;
   let autoTimer = null;
   let rrIndex = 0;
   let lastScanMs = 0;
+
+  // --- Modal Konfirmasi Pembukaan Gerbang (>= 77%) ---
+  const modal = $('#gate-confirm-modal');
+  const gmBadge = $('#gm-badge');
+  const gmMetaLine = $('#gm-meta-line');
+  const gmTitle = $('#gm-title');
+  const gmDetails = $('#gm-details');
+  const gmBookingBox = $('#gm-booking-box');
+  const gmUnregFields = $('#gm-unreg-fields');
+  const gmDriverInput = $('#gm-driver-name');
+  const gmNoteInput = $('#gm-note');
+  const gmError = $('#gm-error');
+  const gmActionsReg = $('#gm-actions-reg');
+  const gmActionsUnreg = $('#gm-actions-unreg');
+  const MODAL_COOLDOWN_MS = 25000;
+  const modalCooldowns = new Map(); // key: "DIR:PLATE" -> timestamp ms
+  let modalOpen = false;
+  let modalCtx = null;
+  let modalSubmitting = false;
 
   function parseRoiAttr(raw) {
     try {
@@ -26,8 +46,38 @@
   }
 
   function updateToggle(button, enabled, label) {
+    if (!button) return;
     button.setAttribute('aria-pressed', String(enabled));
     button.textContent = `${label}: ${enabled ? 'Aktif' : 'Nonaktif'}`;
+  }
+
+  function updateSlotObjectBtn(slot) {
+    if (!slot.objToggleBtn) return;
+    slot.objToggleBtn.setAttribute('aria-pressed', String(slot.objectDetect));
+    slot.objToggleBtn.textContent = slot.objectDetect ? 'Objek + Plat' : 'Plat + OCR Saja';
+  }
+
+  function computeContainRect(boxW, boxH, mediaW, mediaH) {
+    if (!boxW || !boxH || !mediaW || !mediaH) {
+      return { offsetX: 0, offsetY: 0, renderW: boxW, renderH: boxH };
+    }
+    const mediaAspect = mediaW / mediaH;
+    const boxAspect = boxW / boxH;
+    let renderW = boxW;
+    let renderH = boxH;
+    if (mediaAspect > boxAspect) {
+      renderW = boxW;
+      renderH = boxW / mediaAspect;
+    } else {
+      renderH = boxH;
+      renderW = boxH * mediaAspect;
+    }
+    return {
+      offsetX: (boxW - renderW) / 2,
+      offsetY: (boxH - renderH) / 2,
+      renderW,
+      renderH,
+    };
   }
 
   function drawSlotDetections(slot, data) {
@@ -40,21 +90,33 @@
     const ctx = slot.overlay.getContext('2d');
     ctx.clearRect(0, 0, slot.overlay.width, slot.overlay.height);
 
+    const primaryFrame = (data?.frames || []).find((f) => f.is_best_frame) || (data?.frames || [])[0] || null;
+    const srcW = Number(primaryFrame?.frame_width) || natW;
+    const srcH = Number(primaryFrame?.frame_height) || natH;
+    const { offsetX, offsetY, renderW, renderH } = computeContainRect(
+      slot.overlay.width,
+      slot.overlay.height,
+      natW || srcW,
+      natH || srcH
+    );
+
     const [rx1, ry1, rx2, ry2] = slot.roi;
     ctx.strokeStyle = 'rgba(0, 229, 255, 0.65)';
     ctx.setLineDash([10, 8]);
     ctx.lineWidth = 2;
     ctx.strokeRect(
-      rx1 * slot.overlay.width,
-      ry1 * slot.overlay.height,
-      (rx2 - rx1) * slot.overlay.width,
-      (ry2 - ry1) * slot.overlay.height
+      offsetX + rx1 * renderW,
+      offsetY + ry1 * renderH,
+      (rx2 - rx1) * renderW,
+      (ry2 - ry1) * renderH
     );
     ctx.setLineDash([]);
 
-    if (!data || !natW || !natH) return;
-    const sx = slot.overlay.width / natW;
-    const sy = slot.overlay.height / natH;
+    if (!data || !srcW || !srcH) return;
+    const sx = renderW / srcW;
+    const sy = renderH / srcH;
+    const drawObjects = Boolean(slot.objectDetect && data.object_detect !== false);
+
     // Vehicle-First: kendaraan cyan, plat hijau di dalamnya, person redup/diagnostik.
     const colors = {
       vehicle: '#00e5ff',
@@ -62,16 +124,22 @@
       sticker: '#ffb020',
       person: 'rgba(255,255,255,0.35)',
     };
-    // Gambar dari yang terbesar ke terkecil: kendaraan -> plat -> person.
     const order = { vehicle: 0, plate: 1, sticker: 2, person: 3 };
     const boxes = [];
     for (const frame of data.frames || []) {
-      for (const det of frame.detections || []) boxes.push(det);
+      for (const det of frame.detections || []) {
+        if (!drawObjects && (det.kind === 'vehicle' || det.kind === 'person')) continue;
+        boxes.push(det);
+      }
     }
     boxes.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
 
     for (const det of boxes) {
       const [x1, y1, x2, y2] = det.bbox;
+      const dx = offsetX + x1 * sx;
+      const dy = offsetY + y1 * sy;
+      const dw = (x2 - x1) * sx;
+      const dh = (y2 - y1) * sy;
       const color = colors[det.kind] || '#ffffff';
       const isVehicle = det.kind === 'vehicle';
       const isPerson = det.kind === 'person';
@@ -80,21 +148,19 @@
       const rejected = Boolean(det.rejected);
 
       if (isPerson) {
-        // Person tanpa kendaraan: tipis & redup — informasi diagnostik saja,
-        // tidak pernah memicu OCR (Vehicle-First Containment Gate).
         ctx.strokeStyle = colors.person;
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 4]);
-        ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
+        ctx.strokeRect(dx, dy, dw, dh);
         ctx.setLineDash([]);
       } else if (secondary || rejected) {
         ctx.strokeStyle = 'rgba(255,255,255,0.30)';
         ctx.lineWidth = 1;
-        ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
+        ctx.strokeRect(dx, dy, dw, dh);
       } else {
         ctx.strokeStyle = color;
-        ctx.lineWidth = isVehicle ? 3 : 3;
-        ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
+        ctx.lineWidth = 3;
+        ctx.strokeRect(dx, dy, dw, dh);
       }
 
       if (secondary || rejected) continue;
@@ -103,22 +169,203 @@
       ctx.font = isPerson ? '11px sans-serif' : '14px sans-serif';
       const tagW = ctx.measureText(tag).width + 8;
       const tagH = isPerson ? 14 : 18;
+      const labelY = Math.max(offsetY + tagH, dy);
       ctx.fillStyle = isPerson ? 'rgba(60,60,60,0.75)' : color;
-      ctx.fillRect(x1 * sx, y1 * sy - tagH, tagW, tagH);
+      ctx.fillRect(dx, labelY - tagH, tagW, tagH);
       ctx.fillStyle = isPerson ? '#ddd' : '#000';
-      ctx.fillText(tag, x1 * sx + 4, y1 * sy - (isPerson ? 3 : 4));
+      ctx.fillText(tag, dx + 4, labelY - (isPerson ? 3 : 4));
     }
 
     if (data.plate_text) {
       ctx.font = 'bold 18px sans-serif';
       ctx.fillStyle = '#22e06a';
-      ctx.fillText(`${data.plate_text} (${data.plate_confidence.toFixed(2)})`, 10, slot.overlay.height - 12);
-    } else if (data.gate && data.gate.fast_exit) {
+      ctx.fillText(`${data.plate_text} (${(data.plate_confidence * 100).toFixed(0)}%)`, offsetX + 10, offsetY + renderH - 12);
+    } else if (drawObjects && data.gate && data.gate.fast_exit) {
       ctx.font = 'bold 15px sans-serif';
       ctx.fillStyle = '#ffb020';
-      ctx.fillText('Gate: 0 panggilan OCR', 10, slot.overlay.height - 12);
+      ctx.fillText('Gate: 0 panggilan OCR', offsetX + 10, offsetY + renderH - 12);
     }
   }
+
+  function modalCooldownKey(direction, plateText) {
+    return `${String(direction || 'IN').toUpperCase()}:${String(plateText || '').replace(/\s+/g, '').toUpperCase()}`;
+  }
+
+  function isModalCoolingDown(direction, plateText) {
+    const key = modalCooldownKey(direction, plateText);
+    const last = modalCooldowns.get(key);
+    return Boolean(last && (Date.now() - last) < MODAL_COOLDOWN_MS);
+  }
+
+  function markModalCooldown(direction, plateText) {
+    if (!plateText) return;
+    modalCooldowns.set(modalCooldownKey(direction, plateText), Date.now());
+  }
+
+  function closeGateModal(applyCooldown = true) {
+    if (applyCooldown && modalCtx) {
+      markModalCooldown(modalCtx.direction, modalCtx.plateText);
+    }
+    modalOpen = false;
+    modalCtx = null;
+    modalSubmitting = false;
+    if (modal && modal.open) modal.close();
+    if ($('#cam-auto')?.checked && !globalBusy) scheduleRoundRobin(false);
+  }
+
+  function openGateModal(slot, data) {
+    if (!modal || modalOpen) return;
+    const threshold = Number(data.modal_confidence_threshold ?? 0.77);
+    const plate = (data.plate_text || '').trim();
+    const conf = Number(data.plate_confidence || 0);
+    if (!plate || conf < threshold) return;
+    const direction = data.direction || slot.direction || 'IN';
+    if (isModalCoolingDown(direction, plate)) return;
+
+    if (autoTimer) {
+      clearTimeout(autoTimer);
+      autoTimer = null;
+    }
+
+    const isReg = Boolean(data.is_registered);
+    const mv = data.matched_vehicle || null;
+    const vb = data.matched_vehicle_booking || null;
+
+    modalOpen = true;
+    modalSubmitting = false;
+    modalCtx = {
+      slot,
+      data,
+      isRegistered: isReg,
+      direction,
+      plateText: plate,
+      plateConfidence: conf,
+      fusedScore: Number(data.fused_score || conf),
+      logId: data.log_id || null,
+      sessionId: data.session_id || '',
+      deviceId: slot.deviceId,
+    };
+
+    if (gmBadge) {
+      gmBadge.textContent = isReg ? 'KENDARAAN TERDAFTAR' : 'KENDARAAN TIDAK TERDAFTAR';
+      gmBadge.className = `badge ${isReg ? 'GREEN' : 'AMBER'}`;
+    }
+    if (gmMetaLine) {
+      gmMetaLine.textContent = `${direction} · ${slot.code} · ${(conf * 100).toFixed(1)}%`;
+    }
+    if (gmTitle) gmTitle.textContent = plate;
+
+    if (gmDetails) {
+      const rows = [
+        ['Skor Keyakinan', `${(conf * 100).toFixed(1)}% (ambang modal ${(threshold * 100).toFixed(0)}%)`],
+        ['Arah / Kamera', `${direction} — ${slot.name} (${slot.code})`],
+      ];
+      if (isReg && mv) {
+        rows.push(['Pemilik', mv.owner_name || '—']);
+        rows.push(['Jenis / Tipe', `${mv.vehicle_type || '—'} (${mv.owner_type || '—'})`]);
+      } else {
+        rows.push(['Status Master', 'Tidak terdaftar di master_vehicles']);
+      }
+      gmDetails.innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+    }
+
+    if (gmBookingBox) {
+      if (!isReg && vb) {
+        gmBookingBox.innerHTML = `<strong>Referensi Jadwal HRGA Aktif:</strong> ${esc(vb.driver_or_guest_name || '—')} — ${esc(vb.company_or_vendor || '—')} (${esc(vb.visit_purpose_or_host || '—')})${vb.bc_doc_number ? ` · BC: <code>${esc(vb.bc_doc_number)}</code>` : ''}`;
+        gmBookingBox.classList.remove('is-hidden');
+      } else {
+        gmBookingBox.textContent = '';
+        gmBookingBox.classList.add('is-hidden');
+      }
+    }
+
+    if (gmDriverInput) gmDriverInput.value = (!isReg && vb?.driver_or_guest_name) ? vb.driver_or_guest_name : '';
+    if (gmNoteInput) gmNoteInput.value = (!isReg && vb) ? 'Tamu dengan jadwal HRGA aktif' : '';
+    if (gmError) {
+      gmError.textContent = '';
+      gmError.classList.add('is-hidden');
+    }
+
+    gmUnregFields?.classList.toggle('is-hidden', isReg);
+    gmActionsReg?.classList.toggle('is-hidden', !isReg);
+    gmActionsUnreg?.classList.toggle('is-hidden', isReg);
+
+    if (typeof modal.showModal === 'function') {
+      modal.showModal();
+    } else {
+      modal.setAttribute('open', 'open');
+    }
+    if (isReg) {
+      $('#gm-confirm-reg')?.focus();
+    }
+  }
+
+  async function submitGateModal(action) {
+    if (!modalCtx || modalSubmitting) return;
+    const note = (gmNoteInput?.value || '').trim();
+    const driverName = (gmDriverInput?.value || '').trim();
+    if (action === 'bypass' && !note) {
+      if (gmError) {
+        gmError.textContent = 'Catatan wajib diisi untuk Buka Manual (Bypass).';
+        gmError.classList.remove('is-hidden');
+      }
+      gmNoteInput?.focus();
+      return;
+    }
+    modalSubmitting = true;
+    if (gmError) gmError.classList.add('is-hidden');
+    try {
+      const payload = {
+        action,
+        log_id: modalCtx.logId,
+        session_id: modalCtx.sessionId,
+        plate_text: modalCtx.plateText,
+        plate_confidence: modalCtx.plateConfidence,
+        fused_score: modalCtx.fusedScore,
+        direction: modalCtx.direction,
+        device_id: modalCtx.deviceId,
+        note,
+      };
+      if (driverName) payload.driver_or_guest_name = driverName;
+      const { ok, data } = await postJSON('/api/gate/confirm', payload);
+      if (!ok) {
+        if (gmError) {
+          gmError.textContent = data.error || 'Gagal menyimpan keputusan gerbang.';
+          gmError.classList.remove('is-hidden');
+        }
+        modalSubmitting = false;
+        return;
+      }
+      const msg = `${data.message || 'Keputusan tersimpan'}${data.log_id ? ` (Log #${data.log_id})` : ''}`;
+      showToast(msg, action === 'reject' ? 'warn' : 'ok');
+      if (modalCtx.slot?.statusEl) {
+        modalCtx.slot.statusEl.textContent = `${modalCtx.plateText} — ${data.decision_label || action} · Log #${data.log_id || '-'}`;
+      }
+      closeGateModal(true);
+    } catch (err) {
+      if (gmError) {
+        gmError.textContent = `Gagal menghubungi server: ${err.message}`;
+        gmError.classList.remove('is-hidden');
+      }
+      modalSubmitting = false;
+    }
+  }
+
+  $('#gm-confirm-reg')?.addEventListener('click', () => submitGateModal('confirm_registered'));
+  $('#gm-cancel-reg')?.addEventListener('click', () => closeGateModal(true));
+  $('#gm-bypass-btn')?.addEventListener('click', () => submitGateModal('bypass'));
+  $('#gm-reject-btn')?.addEventListener('click', () => submitGateModal('reject'));
+  $('#gm-cancel-unreg')?.addEventListener('click', () => closeGateModal(true));
+  modal?.addEventListener('cancel', (ev) => {
+    ev.preventDefault();
+    closeGateModal(true);
+  });
+  modal?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && modalCtx?.isRegistered && !modalSubmitting) {
+      ev.preventDefault();
+      submitGateModal('confirm_registered');
+    }
+  });
 
   function snapSlotBlob(slot) {
     if (slot.source === 'rtsp') {
@@ -142,7 +389,7 @@
   }
 
   async function scanSlot(slot, persist) {
-    if (!slot.active) return;
+    if (!slot.active || modalOpen) return;
     if (globalBusy) {
       if (persist) slot.statusEl.textContent = 'Antrean scan sedang berjalan — tunggu sebentar.';
       return;
@@ -169,6 +416,7 @@
         plate: plateEnabled ? '1' : '0',
         sticker: persist && stickerEnabled ? '1' : '0',
         fast: persist ? '0' : '1',
+        object_detect: slot.objectDetect ? '1' : '0',
         direction: slot.direction,
         device_id: String(slot.deviceId),
         camera_code: slot.code,
@@ -184,23 +432,26 @@
       resultBox.innerHTML = renderResult(data);
       drawSlotDetections(slot, data);
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
+      const detectModeTag = slot.objectDetect ? 'Objek + Plat' : 'Plat-Only';
       const modeTag = persist
-        ? ' (3 frame, simpan log)'
-        : (autoSave ? (data.log_id ? ` (auto-simpan Log #${data.log_id})` : ' (auto-simpan aktif)') : ' (preview cepat)');
+        ? ` (3 frame, simpan log, ${detectModeTag})`
+        : (autoSave ? (data.log_id ? ` (auto-simpan Log #${data.log_id}, ${detectModeTag})` : ` (auto-simpan aktif, ${detectModeTag})`) : ` (preview cepat, ${detectModeTag})`);
       resultBox.insertAdjacentHTML(
         'afterbegin',
         `<p class="muted small">Sumber: <code>${esc(slot.code)}</code> (${esc(slot.direction)} / ${esc(slot.role)}) · Waktu baca: ${elapsed} dtk${modeTag}</p>`
       );
       const logNote = data.log_id ? ` · Log #${data.log_id} tersimpan` : (data.log_deduped ? ' · Duplikat ditahan' : '');
-      slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${data.plate_confidence.toFixed(2)}) — ${data.decision_label}${logNote} · ${elapsed} dtk`;
+      slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${(data.plate_confidence * 100).toFixed(0)}%) — ${data.decision_label}${logNote} · ${elapsed} dtk`;
       if (globalStatus) globalStatus.textContent = `Terakhir: ${slot.code} → ${data.plate_text || '—'}${logNote} (${elapsed} dtk)`;
+
+      openGateModal(slot, data);
     } catch (err) {
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       slot.statusEl.textContent = `Gagal: ${err.message} (${elapsed} dtk)`;
     } finally {
       globalBusy = false;
       lastScanMs = performance.now() - startedAt;
-      if ($('#cam-auto')?.checked) scheduleRoundRobin();
+      if ($('#cam-auto')?.checked && !modalOpen) scheduleRoundRobin();
     }
   }
 
@@ -256,11 +507,13 @@
   }
 
   function scheduleRoundRobin(immediate = false) {
+    if (modalOpen) return;
     if (autoTimer) clearTimeout(autoTimer);
     const interval = Number($('#cam-interval')?.value) || 1500;
     const ms = immediate ? 0 : Math.max(300, interval - (lastScanMs || 0));
     autoTimer = setTimeout(() => {
       autoTimer = null;
+      if (modalOpen) return;
       const list = readySlots();
       if (!list.length) {
         if ($('#cam-auto')?.checked) scheduleRoundRobin(false);
@@ -273,14 +526,20 @@
   }
 
   slotEls.forEach((el) => {
+    const defaultObj = el.dataset.objectDetect !== undefined
+      ? el.dataset.objectDetect === '1'
+      : (el.dataset.role || 'approach') !== 'gate';
     const slot = {
       el,
       deviceId: Number(el.dataset.deviceId),
       code: el.dataset.cameraCode || '',
+      name: el.querySelector('h2')?.textContent?.trim() || el.dataset.cameraCode || '',
       direction: el.dataset.direction || 'IN',
       role: el.dataset.role || 'approach',
       source: el.dataset.source || 'webcam',
       active: el.dataset.active === '1',
+      defaultObjectDetect: defaultObj,
+      objectDetect: defaultObj,
       roi: parseRoiAttr(el.dataset.roi),
       savedWebcamId: el.dataset.webcamId || '',
       video: el.querySelector('.slot-video'),
@@ -290,12 +549,21 @@
       deviceSelect: el.querySelector('.slot-device'),
       statusEl: el.querySelector('.slot-status'),
       statusBadge: el.querySelector('.slot-status-badge'),
+      objToggleBtn: el.querySelector('.slot-object-toggle'),
       stream: null,
     };
     slots.set(slot.code, slot);
+    updateSlotObjectBtn(slot);
     el.querySelector('.slot-start')?.addEventListener('click', () => startSlot(slot));
     el.querySelector('.slot-stop')?.addEventListener('click', () => stopSlot(slot));
     el.querySelector('.slot-scan')?.addEventListener('click', () => scanSlot(slot, true));
+    slot.objToggleBtn?.addEventListener('click', () => {
+      slot.objectDetect = !slot.objectDetect;
+      updateSlotObjectBtn(slot);
+      slot.statusEl.textContent = slot.objectDetect
+        ? 'Mode slot: Deteksi Objek + Plat (Vehicle-First Gate).'
+        : 'Mode slot: Plat + OCR Saja (cepat untuk gerbang).';
+    });
   });
 
   fillAllSlotWebcams();
@@ -315,6 +583,27 @@
     plateEnabled = !plateEnabled;
     updateToggle(ev.currentTarget, plateEnabled, 'Plat');
   });
+  $('#cam-object-toggle')?.addEventListener('click', (ev) => {
+    const btn = ev.currentTarget;
+    if (globalObjectOverride === null) {
+      globalObjectOverride = false;
+    } else if (globalObjectOverride === false) {
+      globalObjectOverride = true;
+    } else {
+      globalObjectOverride = null;
+    }
+    for (const slot of slots.values()) {
+      slot.objectDetect = globalObjectOverride === null ? slot.defaultObjectDetect : globalObjectOverride;
+      updateSlotObjectBtn(slot);
+    }
+    if (globalObjectOverride === null) {
+      btn.setAttribute('aria-pressed', 'false');
+      btn.textContent = 'Deteksi Objek: Default Slot';
+    } else {
+      btn.setAttribute('aria-pressed', String(globalObjectOverride));
+      btn.textContent = `Deteksi Objek: ${globalObjectOverride ? 'Semua Aktif' : 'Semua Plat-Only'}`;
+    }
+  });
   $('#cam-sticker-toggle')?.addEventListener('click', (ev) => {
     stickerEnabled = !stickerEnabled;
     updateToggle(ev.currentTarget, stickerEnabled, 'Stiker');
@@ -322,7 +611,7 @@
   $('#cam-auto')?.addEventListener('change', (ev) => {
     if (ev.target.checked) {
       if (globalStatus) globalStatus.textContent = 'Auto scan round-robin aktif (4 slot).';
-      scheduleRoundRobin(true);
+      if (!modalOpen) scheduleRoundRobin(true);
     } else if (autoTimer) {
       clearTimeout(autoTimer);
       autoTimer = null;

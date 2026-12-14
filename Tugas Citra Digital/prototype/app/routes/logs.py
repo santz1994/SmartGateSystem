@@ -302,3 +302,75 @@ def api_guard_action(log_id: int) -> Any:
             {"note": str(payload.get("note") or ""), "metadata": metadata},
         )
     return jsonify({"ok": ok, "message": message}), (200 if ok else 400)
+
+
+@bp.post("/api/gate/confirm")
+@auth.login_required
+@auth.roles_required("admin", "satpam")
+def api_gate_confirm() -> Any:
+    """Konfirmasi pembukaan gerbang dari modal otomatis /camera (terdaftar / bypass / reject)."""
+    payload = request.get_json(silent=True) or {}
+    meta_keys = (
+        "visit_category",
+        "driver_or_guest_name",
+        "company_or_vendor",
+        "visit_purpose_or_host",
+        "bc_doc_type",
+        "bc_doc_number",
+        "seal_number",
+    )
+    metadata = {k: payload[k] for k in meta_keys if k in payload and payload[k] is not None}
+    raw_log_id = payload.get("log_id")
+    log_id: int | None = None
+    if raw_log_id not in (None, ""):
+        try:
+            log_id = int(raw_log_id)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "log_id tidak valid."}), 400
+    raw_dev_id = payload.get("device_id")
+    device_id: int | None = None
+    if raw_dev_id not in (None, ""):
+        try:
+            device_id = int(raw_dev_id)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "device_id tidak valid."}), 400
+
+    ok, message, info = service.confirm_gate_modal(
+        action=str(payload.get("action") or ""),
+        username=auth.current_user() or "",
+        log_id=log_id,
+        session_id=str(payload.get("session_id") or "") or None,
+        plate_text=str(payload.get("plate_text") or "") or None,
+        plate_confidence=float(payload.get("plate_confidence") or 0.0),
+        fused_score=float(payload.get("fused_score") or 0.0),
+        direction=str(payload.get("direction") or "IN"),
+        device_id=device_id,
+        note=str(payload.get("note") or ""),
+        metadata=metadata or None,
+    )
+    if not ok:
+        return jsonify({"ok": False, "error": message}), 400
+
+    record_audit(
+        str(info.get("audit_action") or "GATE_CONFIRM"),
+        "gate_log",
+        info.get("log_id") or "",
+        {
+            "action": payload.get("action"),
+            "plate_text": info.get("plate_text"),
+            "decision": info.get("decision"),
+            "direction": payload.get("direction", "IN"),
+            "note": str(payload.get("note") or ""),
+            "metadata": metadata,
+        },
+    )
+    return jsonify(
+        {
+            "ok": True,
+            "message": message,
+            "log_id": info.get("log_id"),
+            "decision": info.get("decision"),
+            "decision_label": info.get("decision_label"),
+            "plate_text": info.get("plate_text"),
+        }
+    )

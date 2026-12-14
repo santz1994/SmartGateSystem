@@ -157,6 +157,7 @@
       const payload = {
         name: card.querySelector('.cs-name')?.value || '',
         is_active: Boolean(card.querySelector('.cs-active')?.checked),
+        object_detection_enabled: Boolean(card.querySelector('.cs-object-detect')?.checked),
         source_type: sourceSel?.value || 'webcam',
         direction: dirSel?.value || 'IN',
         lane_id: laneSel?.value || 'LANE_IN',

@@ -46,7 +46,7 @@ DEFAULT_CONF = config.YOLO_CONF_THRESHOLD
 DEFAULT_IOU = config.YOLO_IOU_THRESHOLD
 MIN_PLAUSIBILITY = 0.10
 OCR_PADDING_X = 0.08
-OCR_PADDING_Y = 0.12
+OCR_PADDING_Y = 0.10
 MAX_BOX_AREA_RATIO = 0.15
 ASPECT_RANGES = {
     # Box YOLO bersifat axis-aligned; perspektif dapat menurunkan rasio
@@ -854,12 +854,16 @@ def detect_objects(
     max_candidates: int = 4,
     conf: float | None = None,
     iou: float | None = None,
+    *,
+    object_detect: bool = True,
 ) -> Any:
     """Deteksi satu scene: kendaraan, plat, dan person sekaligus (Single-Pass).
 
     Mengembalikan :class:`app.pipeline.SceneDetections` berisi ``vehicles``,
     ``plates``, ``persons`` lengkap dengan ``bbox``, ``class_name``, dan
     ``confidence``. Model v7 Legacy (``nc == 1``) hanya menghasilkan ``plates``.
+    Bila ``object_detect=False`` (mode Plat-Only kamera depan gerbang), hanya
+    kelas ``0: number-plate`` yang diproses dan ``vehicles``/``persons`` dikosongkan.
     """
     from .pipeline import SceneDetections
 
@@ -881,8 +885,16 @@ def detect_objects(
 
     return SceneDetections(
         plates=_plate_detections(image, raw_boxes, max_candidates),
-        vehicles=_class_detections(raw_boxes, config.VEHICLE_CLASS_IDS, "vehicle"),
-        persons=_class_detections(raw_boxes, (config.PERSON_CLASS_ID,), "person"),
+        vehicles=(
+            _class_detections(raw_boxes, config.VEHICLE_CLASS_IDS, "vehicle")
+            if object_detect
+            else []
+        ),
+        persons=(
+            _class_detections(raw_boxes, (config.PERSON_CLASS_ID,), "person")
+            if object_detect
+            else []
+        ),
         model_nc=model_num_classes(model),
         backend=getattr(model, "backend", "pytorch"),
     )

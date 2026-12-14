@@ -107,19 +107,40 @@ Pada pengujian mode produksi (`python run.py --prod`) di lingkungan Windows 11 d
 | Perlindungan `deglare()` untuk TNKB dasar putih (`median < 175`, `gray >= 251`, `glare_ratio <= 0,25`), pelestarian huruf seri `Q`, pemisahan golongan `bus` (`7000–7999`) vs `truck` (`8000–8999`), serta *fail-safe* `db.settings()` | Menutup seluruh temuan audit minor (`M-1`, `L-1`, `L-2`, `L-3`, `L-4`) agar tepi karakter TNKB putih tetap tajam dan kegagalan SQLite tidak pernah memicu `AUTO_OPEN` |
 | Batas inferensi konkuren (semaphore `SGS_MAX_CONCURRENT_INFER=1`) | CPU tidak lumpuh oleh banyak scan paralel |
 | Rotasi snapshot otomatis (maksimum 200 sesi) | Penyimpanan tidak membengkak tanpa batas |
-| Pemangkasan jumlah percobaan OCR + anggaran keras (`MAX_OCR_CALLS_FAST=2`, `FULL=6`) + *early stop* | Scan 3 frame turun dari **> 10 menit menjadi ±5 detik** |
+| Pemangkasan jumlah percobaan OCR + anggaran keras (`MAX_OCR_CALLS_FAST=1`, `FULL=2`) + *tight crop* YOLO (padding 8% X, 10% Y) + *early stop* | Scan cepat 1 frame turun hingga **±161–175 ms** (deteksi + OCR), mencegah pembacaan teks bumper di luar papan plat |
+| Akselerasi runtime ONNX lokal (`onnxruntime` `ORT_ENABLE_ALL`) + mode kamera depan gerbang **Plat-Only** (`object_detect=0`) | Deteksi ONNX CPU lokal turun dari **154,3 ms (P95 322,5 ms)** (`opencv-dnn-onnx`) menjadi **94,8 ms (P95 103,6 ms)** (**38,6% lebih cepat**); mode *gate* Plat-Only lebih cepat dari mode *approach* (**161,2 ms** vs **175,1 ms** avg) |
 | Cache hasil baca per frame identik (TTL 30 detik, SHA-1 *zero-copy*) | Auto scan tidak mengulang pekerjaan yang sama |
 | Batas thread inferensi (`SGS_CPU_THREADS` = setengah core logis) + `OMP_WAIT_POLICY=PASSIVE` | CPU saat scan turun dari ~90% menjadi **±53%** — CPU tidak lagi jenuh oleh pool thread yang saling berebut |
 | Jalur cepat OCR: recognizer `PP-OCRv6_medium_rec` tanpa deteksi teks | Satu pembacaan OCR turun dari ±2,9 detik menjadi **±0,45 detik** |
 
-*Catatan: seluruh perbaikan logika, keamanan, efisiensi, *Vehicle-First Containment Gate*, dan kompatibilitas runtime
-dijaga oleh test suite otomatis (**458/458 pemeriksaan lulus**, termasuk uji
+*Catatan: seluruh perbaikan logika, keamanan, efisiensi, *Vehicle-First Containment Gate*, mode Plat-Only kamera gerbang, kebijakan kendaraan terdaftar + modal konfirmasi ≥ 77%, dan kompatibilitas runtime
+dijaga oleh test suite otomatis (**491/491 pemeriksaan lulus**, termasuk uji
 deteksi 6 kelas & OCR pada dataset nyata `plat-nomor/test` dengan bobot default `YOLOv11n` v8 ONNX serta kompatibilitas mundur v7 `nc=1`). Detail audit lengkap
 tersedia di [`AUDIT_FULL_CODE_ML.md`](AUDIT_FULL_CODE_ML.md).*
 
 ---
 
-## D. Rekomendasi untuk Deployment di PT Quty Karunia
+## D. Paket Gambar & Grafik Evaluasi Siap Cetak (300 DPI)
+
+Seluruh grafik akademis dan visualisasi pengolahan citra nyata tersimpan di [`images/laporan_kp/`](images/laporan_kp/) dengan katalog caption siap salin pada [`DAFTAR_GAMBAR_KP.md`](images/laporan_kp/DAFTAR_GAMBAR_KP.md) (dihasilkan secara reprodusibel oleh `Tugas Citra Digital/prototype/tools/generate_kp_figures.py`):
+
+- **Gambar 4.1 — Perbandingan Head-to-Head YOLOv11n v8 vs YOLOv8n v8:**
+  ![Perbandingan YOLOv11n v8 vs YOLOv8n v8](images/laporan_kp/01_perbandingan_yolov11n_vs_yolov8n_v8.png)
+- **Gambar 4.2 — Kurva Pelatihan 70 Epoch YOLOv11n v8:**
+  ![Kurva Pelatihan YOLOv11n v8](images/laporan_kp/02_kurva_training_yolov11n_v8.png)
+- **Gambar 4.3 — Evaluasi mAP@50 & mAP@50-95 Per Kelas (6 Kelas):**
+  ![mAP50 Per Kelas YOLOv11n v8](images/laporan_kp/03_map50_per_kelas_yolov11n_v8.png)
+- **Gambar 4.4 & 4.5 — Confusion Matrix Resmi v8:** [`04_confusion_matrix_yolov11n_v8.png`](images/laporan_kp/04_confusion_matrix_yolov11n_v8.png) · [`05_confusion_matrix_yolov8n_v8.png`](images/laporan_kp/05_confusion_matrix_yolov8n_v8.png)
+- **Gambar 4.6 — Benchmark Latensi CPU Lokal (`opencv-dnn-onnx` vs `onnxruntime` & Approach vs Gate Plat-Only):**
+  ![Benchmark Latensi CPU Lokal](images/laporan_kp/06_benchmark_latensi_cpu_lokal.png)
+- **Gambar 4.7 — Tahapan Pengolahan Citra Nyata TNKB (Mobil & Sepeda Motor):**
+  ![Tahapan Pengolahan Citra TNKB](images/laporan_kp/07_pipeline_pengolahan_citra_tnkb.png)
+- **Gambar 4.8 — Perbandingan Skenario Nyata Vehicle-First Gate vs Fast-Exit vs Mode Plat-Only:**
+  ![Uji Vehicle-First dan Gate Mode](images/laporan_kp/08_uji_vehicle_first_dan_gate_mode.png)
+
+---
+
+## E. Rekomendasi untuk Deployment di PT Quty Karunia
 
 1. **Gunakan PC/laptop khusus minimal 16 GB RAM** — beban utama bukan deteksi,
    melainkan OCR di CPU. Perangkat uji (12 GB) sudah berada di batas.

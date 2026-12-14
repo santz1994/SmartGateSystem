@@ -36,9 +36,10 @@ CREATE TABLE IF NOT EXISTS gate_devices (
     roi_json           TEXT NOT NULL DEFAULT '[0.05,0.35,0.95,1.0]',
     priority           INTEGER NOT NULL DEFAULT 2,
     assist_source_code TEXT,
-    status             TEXT NOT NULL DEFAULT 'OFFLINE',
-    last_seen_at       TEXT,
-    is_active          INTEGER NOT NULL DEFAULT 1
+    status                   TEXT NOT NULL DEFAULT 'OFFLINE',
+    last_seen_at             TEXT,
+    object_detection_enabled INTEGER NOT NULL DEFAULT 1,
+    is_active                INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS master_vehicles (
@@ -197,6 +198,7 @@ SEED_DEVICES = [
         2,
         None,
         1,
+        1,
     ),
     (
         "cam_in_gate",
@@ -211,6 +213,7 @@ SEED_DEVICES = [
         "[0.05,0.35,0.95,1.0]",
         1,
         None,
+        0,
         1,
     ),
     (
@@ -227,6 +230,7 @@ SEED_DEVICES = [
         2,
         None,
         1,
+        1,
     ),
     (
         "cam_out_gate",
@@ -241,6 +245,7 @@ SEED_DEVICES = [
         "[0.05,0.35,0.95,1.0]",
         1,
         None,
+        0,
         1,
     ),
 ]
@@ -298,6 +303,7 @@ _GATE_DEVICE_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("assist_source_code", "TEXT"),
     ("status", "TEXT NOT NULL DEFAULT 'OFFLINE'"),
     ("last_seen_at", "TEXT"),
+    ("object_detection_enabled", "INTEGER"),
 )
 
 _DETECTION_EVENT_MIGRATIONS: tuple[tuple[str, str], ...] = (
@@ -358,6 +364,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for col_name, col_def in _GATE_DEVICE_MIGRATIONS:
         if col_name not in dev_cols:
             conn.execute(f"ALTER TABLE gate_devices ADD COLUMN {col_name} {col_def}")
+    conn.execute(
+        "UPDATE gate_devices "
+        "SET object_detection_enabled = CASE WHEN cctv_role = 'gate' THEN 0 ELSE 1 END "
+        "WHERE object_detection_enabled IS NULL"
+    )
 
     conn.execute(
         "UPDATE gate_devices SET code = 'cam_in_approach', lane_id = 'LANE_IN', priority = 2 "
@@ -445,8 +456,9 @@ def init_db(force: bool = False) -> None:
                 conn.execute(
                     "INSERT INTO gate_devices "
                     "(code, name, lane_id, direction, cctv_role, source_type, rtsp_url, "
-                    "sub_rtsp_url, webcam_device_id, roi_json, priority, assist_source_code, is_active) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "sub_rtsp_url, webcam_device_id, roi_json, priority, assist_source_code, "
+                    "object_detection_enabled, is_active) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     dev,
                 )
 

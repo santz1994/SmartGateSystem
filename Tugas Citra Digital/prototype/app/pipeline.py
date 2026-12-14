@@ -218,10 +218,29 @@ def plate_inside_vehicle(
     *,
     overlap_min: float | None = None,
     center_margin: float | None = None,
+    max_area_ratio: float = 0.40,
 ) -> bool:
-    """Plat valid bila `overlap >= 0.65` ATAU pusatnya berada di dalam kendaraan."""
+    """Plat valid bila proporsional di dalam kendaraan (``overlap >= 0.65`` ATAU pusat di dalam).
+
+    Guard geometris tegas: kotak plat tidak boleh lebih lebar/tinggi dari
+    kotak kendaraan induknya dan luas plat wajib ``<= 40%`` luas kendaraan.
+    """
     overlap_min = config.CONTAINMENT_OVERLAP_MIN if overlap_min is None else float(overlap_min)
+    px1, py1, px2, py2 = plate_bbox
+    pw, ph = max(px2 - px1, 0), max(py2 - py1, 0)
+    plate_area = float(pw * ph)
+    if plate_area <= 0:
+        return False
     for vehicle_bbox in vehicle_bboxes:
+        vx1, vy1, vx2, vy2 = vehicle_bbox
+        vw, vh = max(vx2 - vx1, 0), max(vy2 - vy1, 0)
+        vehicle_area = float(vw * vh)
+        if vehicle_area <= 0:
+            continue
+        if pw > vw or ph > vh:
+            continue
+        if plate_area > max_area_ratio * vehicle_area:
+            continue
         if containment_ratio(plate_bbox, vehicle_bbox) >= overlap_min:
             return True
         if center_inside(plate_bbox, vehicle_bbox, center_margin):
@@ -936,6 +955,9 @@ def detect_scene(
     roi: tuple[float, float, float, float] | None = None,
     conf: float | None = None,
     iou: float | None = None,
+    *,
+    fast: bool = False,
+    object_detect: bool = True,
 ) -> SceneDetections:
     """Deteksi satu scene: kendaraan, plat, dan person (Single-Pass ONNX).
 
@@ -943,9 +965,10 @@ def detect_scene(
     (env ``SGS_YOLO_WEIGHTS`` atau bobot ONNX/PT bawaan), pakai itu; kalau tidak,
     jalur klasik OpenCV di bawah. Pemanggil tidak perlu tahu bedanya.
 
-    Detektor klasik tetap dipakai sebagai *fallback* kandidat plat bila YOLO
-    kosong (rekaman monitor / moiré), tetapi tidak pernah mensintesis kotak
-    kendaraan — jadi ``model_nc`` tetap menentukan apakah containment gate aktif.
+    Saat ``fast=True`` dan YOLO tersedia, fallback klasik tidak dijalankan agar
+    latensi rendah dan kotak kontur besar non-objek tidak bocor ke OCR.
+    Saat ``object_detect=False`` (mode Plat-Only kamera depan gerbang), hanya
+    kelas ``number-plate`` yang dipertahankan (``vehicles=[]``, ``persons=[]``).
     """
     from . import detect_yolo
     # Crop ROI dulu, baru gamma+CLAHE — pemrosesan citra berat hanya pada kotak
@@ -959,17 +982,26 @@ def detect_scene(
     detector_image = detection_preprocess(roi_image)
 
     if detect_yolo.available():
-        scene = detect_yolo.detect_objects(detector_image, max_candidates, conf=conf, iou=iou)
-        # Rekaman monitor dapat membuat pola plat berbeda jauh dari data
-        # training YOLO (moire, pantulan, dan refresh layar). Dalam kondisi
-        # itu YOLO bisa kosong meskipun papan plat terlihat jelas. Jalankan
-        # detektor klasik hanya sebagai fallback kosong; jalur klasik tetap
-        # memiliki gate tekstur, geometri, dan struktur glyph.
-        plates = scene.plates or detect_plates_classic(detector_image, max_candidates)
+        if object_detect:
+            scene = detect_yolo.detect_objects(detector_image, max_candidates, conf=conf, iou=iou)
+        else:
+            try:
+                scene = detect_yolo.detect_objects(
+                    detector_image, max_candidates, conf=conf, iou=iou, object_detect=False
+                )
+            except TypeError:
+                scene = detect_yolo.detect_objects(detector_image, max_candidates, conf=conf, iou=iou)
+        # Mode cepat dengan YOLO aktif: jangan fallback ke kontur klasik yang
+        # lambat dan sering membuat kotak lebih besar dari papan plat.
+        plates = (
+            list(scene.plates)
+            if fast
+            else (scene.plates or detect_plates_classic(detector_image, max_candidates))
+        )
         return SceneDetections(
             plates=translate_detections(plates, offset),
-            vehicles=translate_detections(list(scene.vehicles), offset),
-            persons=translate_detections(list(scene.persons), offset),
+            vehicles=translate_detections(list(scene.vehicles), offset) if object_detect else [],
+            persons=translate_detections(list(scene.persons), offset) if object_detect else [],
             model_nc=scene.model_nc,
             backend=scene.backend,
         )

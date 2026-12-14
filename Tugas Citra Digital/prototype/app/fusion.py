@@ -194,6 +194,7 @@ def decide(
     match: Any | None,
     thresholds: dict[str, float],
     vehicle_booking: Any | None = None,
+    registered_only: bool = False,
 ) -> tuple[str, str]:
     """Tentukan kode keputusan + alasan. -> (decision, reason).
 
@@ -201,12 +202,11 @@ def decide(
     * ambang per sumber (plat/stiker) menentukan apakah identitas boleh dipercaya;
     * ambang fusi menentukan apakah bukti gabungan cukup untuk buka otomatis.
 
-    Otorisasi datang dari **salah satu** sumber berikut:
-
-    * ``match`` — baris ``master_vehicles`` yang cocok, ATAU
-    * ``vehicle_booking`` — Jadwal / Izin (``vehicle_bookings``) yang **masih
-      aktif** (HRGA). Plat yang hanya terdaftar di Jadwal / Izin tetap sah
-      mendapat ``AUTO_OPEN`` asalkan keyakinan memadai.
+    Otorisasi datang dari ``match`` (``master_vehicles``), atau dari
+    ``vehicle_booking`` aktif bila ``registered_only=False``. Saat
+    ``registered_only=True`` dan ``match is None``, sistem **tidak pernah**
+    mengembalikan ``AUTO_OPEN`` — jadwal tamu tetap membutuhkan verifikasi
+    satpam.
 
     Fail-safe: pemanggil wajib memastikan ``match`` **dan** ``vehicle_booking``
     bernilai None bila DB tidak tersedia, sehingga sistem tidak pernah membuka
@@ -220,18 +220,24 @@ def decide(
     plate_ok = bool(plate_text) and plate_confidence >= plate_threshold
     sticker_ok = bool(sticker_code) and sticker_confidence >= sticker_threshold
     booking_active = vehicle_booking is not None
-    authorized = match is not None or booking_active
+    authorized = (match is not None) if registered_only else (match is not None or booking_active)
 
     if not authorized:
         if plate_confidence < floor and sticker_confidence < floor:
             return OCR_FAILED, "Plat & stiker gagal dibaca (di bawah ambang minimum)"
         if plate_text and not plate_ok:
+            extra = f" — {booking_active_reason(vehicle_booking, plate_text)}" if booking_active else ""
             return LOW_CONFIDENCE, (
-                f"Plat {plate_text} terbaca {plate_confidence:.2f} < ambang {plate_threshold:.2f}"
+                f"Plat {plate_text} terbaca {plate_confidence:.2f} < ambang {plate_threshold:.2f}{extra}"
             )
         if sticker_code and not sticker_ok:
             return LOW_CONFIDENCE, (
                 f"Stiker {sticker_code} terbaca {sticker_confidence:.2f} < ambang {sticker_threshold:.2f}"
+            )
+        if booking_active and registered_only:
+            return LOW_CONFIDENCE, (
+                f"{booking_active_reason(vehicle_booking, plate_text)} — "
+                "belum terdaftar di master kendaraan, perlu verifikasi satpam"
             )
         if plate_text:
             return NO_MATCH, f"Plat {plate_text} tidak terdaftar di database"

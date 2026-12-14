@@ -445,6 +445,67 @@ input[type=date], input[type=datetime-local], input[type=number] {
   justify-content: flex-end;
 }
 
+.gate-modal {
+  max-width: min(500px, calc(100vw - 32px));
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.gate-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.gate-modal-plate {
+  margin: 0 0 12px;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 28px;
+  letter-spacing: .06em;
+  color: var(--text);
+}
+.gate-modal-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.gate-modal-kv dt {
+  color: var(--muted);
+}
+.gate-modal-kv dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+.gate-modal-booking {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warn);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.gate-modal-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+button.warn {
+  background: #b58900;
+  border-color: #d4a017;
+  color: #0b0f14;
+  font-weight: 600;
+}
+
 .sgs-lightbox {
   max-width: min(92vw, 960px);
   padding: 12px;

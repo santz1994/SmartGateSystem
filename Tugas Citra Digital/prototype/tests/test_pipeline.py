@@ -559,7 +559,7 @@ def test_cpu_ram_optimizations() -> None:
     np = pipeline._np()
     check("SGS_ENABLE_SECONDARY_OCR default nonaktif (PERF-1)", _config.ENABLE_SECONDARY_OCR is False)
     check("SGS_SAVE_PIPELINE_STAGES default nonaktif (PERF-4)", _config.SAVE_PIPELINE_STAGES is False)
-    check("anggaran OCR per frame terdefinisi (PERF-2)", service.MAX_OCR_CALLS_FAST == 2 and service.MAX_OCR_CALLS_FULL == 6)
+    check("anggaran OCR per frame terdefinisi (PERF-2)", service.MAX_OCR_CALLS_FAST == 1 and service.MAX_OCR_CALLS_FULL == 2)
 
     dummy = np.zeros((32, 64, 3), dtype=np.uint8)
     pre_sharp = 123.45
@@ -2188,6 +2188,8 @@ def test_bookings_only_vehicle_auto_open() -> None:
         _db._settings_cache.clear()
         try:
             _db.init_db(force=True)
+            # Matikan registered_only_auto_open untuk menguji jalur opt-in booking-only AUTO_OPEN.
+            _db.set_setting("registered_only_auto_open", 0.0)
 
             def fake_process(label, image, cctv_role, session_id, **kwargs):
                 frame = _service.FrameResult(
@@ -2977,6 +2979,234 @@ def test_fetch_weights_v8() -> None:
               (run_dir / "visual_samples" / "sample_vis_test_01.jpg").is_file())
 
 
+def test_stage1_to_4_optimizations_and_modal() -> None:
+    print("Tahap 1–4: guard geometris <=40%, Plat-Only gate, registered_only, modal >=77%, & audit /vehicles /bookings /logs")
+    import tempfile
+    from datetime import date
+    from pathlib import Path as _Path
+
+    from app import config as _config
+    from app import db as _db
+    from app import detect_yolo as _dy
+    from app import service as _service
+    from app import web as _web
+    from app.routes import vehicles as _veh_routes
+
+    # 1) Guard geometris plate_inside_vehicle: plat tidak boleh lebih besar dari kendaraan & area <= 40%
+    veh_box = (100, 100, 300, 300)  # 200x200 = 40.000 px^2
+    check(
+        "plat proporsional (80x25 = 5% area) di dalam kendaraan -> True",
+        pipeline.plate_inside_vehicle((160, 240, 240, 265), [veh_box]),
+    )
+    check(
+        "plat lebih lebar dari kendaraan (220 > 200) -> False",
+        not pipeline.plate_inside_vehicle((90, 240, 310, 265), [veh_box]),
+    )
+    check(
+        "plat lebih tinggi dari kendaraan (210 > 200) -> False",
+        not pipeline.plate_inside_vehicle((150, 95, 250, 305), [veh_box]),
+    )
+    check(
+        "plat area > 40% luas kendaraan (150x120 = 45%) -> False",
+        not pipeline.plate_inside_vehicle((125, 140, 275, 260), [veh_box]),
+    )
+
+    # 2) _validate_booking menolak durasi 0 detik (valid_from == valid_until)
+    err_zero = _veh_routes._validate_booking(
+        {
+            "plate_number": "B 1234 XYZ",
+            "visit_category": "GUEST",
+            "valid_from": "2026-12-14 08:00:00",
+            "valid_until": "2026-12-14 08:00:00",
+        }
+    )
+    check("durasi booking 0 detik ditolak _validate_booking", err_zero is not None, f"(dapat {err_zero!r})")
+
+    # 3) fusion.decide dengan registered_only=True tidak pernah AUTO_OPEN tanpa match master
+    dec_reg, rsn_reg = fusion.decide(
+        plate_text="L4321ABC",
+        plate_confidence=0.96,
+        sticker_code=None,
+        sticker_confidence=0.0,
+        fused_score=0.96,
+        match=None,
+        vehicle_booking={"valid_from": "2020-01-01", "valid_until": "2099-01-01", "driver_or_guest_name": "Tamu"},
+        thresholds={"low_confidence_floor": 0.60, "fused_confidence_threshold": 0.90, "plat_confidence_threshold": 0.85},
+        registered_only=True,
+    )
+    check("decide(registered_only=True, tanpa master) != AUTO_OPEN", dec_reg != fusion.AUTO_OPEN, f"(dapat {dec_reg}: {rsn_reg})")
+
+    # 4) Uji DB, mode Plat-Only kamera gate, /api/gate/confirm, find_vehicle valid_until=today, & RBAC satpam /bookings
+    orig_db = _config.DB_PATH
+    orig_snap = _config.SNAPSHOT_DIR
+    orig_det_obj = _dy.detect_objects
+    orig_read_robust = ocr.read_plate_robust
+    orig_read_plate = ocr.read_plate
+    with tempfile.TemporaryDirectory() as tmp:
+        _config.DB_PATH = _Path(tmp) / "stage14.db"
+        _config.SNAPSHOT_DIR = _Path(tmp) / "snaps"
+        _db._settings_cache.clear()
+        _service._recent_log_plates.clear()
+        try:
+            _db.init_db(force=True)
+            devs = {d["code"]: _db.serialize_device(d) for d in _db.list_devices()}
+            check("cam_in_gate default object_detection_enabled == False", devs["cam_in_gate"]["object_detection_enabled"] is False)
+            check("cam_in_approach default object_detection_enabled == True", devs["cam_in_approach"]["object_detection_enabled"] is True)
+
+            today_str = date.today().isoformat()
+            _db.insert_vehicle(
+                plate_number="D 7788 KLM",
+                sticker_code=None,
+                owner_name="Uji Hari Ini",
+                owner_type="karyawan",
+                vehicle_type="car",
+                requires_booking=0,
+                valid_until=today_str,
+                is_active=1,
+            )
+            found_today = _db.find_vehicle("D7788KLM", None)
+            check("find_vehicle(valid_until == hari ini) tetap ditemukan", found_today is not None)
+
+            img = simulate.render_plate("B 1234 XYZ", height=120, aspect=3.5)
+            h, w = img.shape[:2]
+            ocr_counter = {"n": 0}
+
+            def mock_det_objects(image, max_candidates=4, conf=None, iou=None, *, object_detect=True):
+                ih, iw = image.shape[:2]
+                quad = [[10.0, 10.0], [float(iw - 10), 10.0], [float(iw - 10), float(ih - 10)], [10.0, float(ih - 10)]]
+                pdet = pipeline.Detection(
+                    kind="plate",
+                    quad=quad,
+                    confidence=0.92,
+                    crop=image,
+                    meta={"raw_crop": image, "full_crop": image, "class_name": "number-plate", "backend": "yolo"},
+                )
+                return pipeline.SceneDetections(
+                    plates=[pdet],
+                    vehicles=[],
+                    persons=[],
+                    model_nc=6,
+                    backend="onnxruntime",
+                )
+
+            def mock_ocr_robust(*args, **kwargs):
+                ocr_counter["n"] += 1
+                return ("B1234XYZ", 0.91, "mock")
+
+            _dy.detect_objects = mock_det_objects
+            ocr.read_plate_robust = mock_ocr_robust
+            ocr.read_plate = mock_ocr_robust
+
+            res_gate = _service.evaluate(
+                [("cam_in_gate_1", img, "gate")],
+                source="cctv",
+                persist=False,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_gate",
+                object_detect=False,
+            )
+            d_gate = res_gate.to_dict()
+            check("object_detect=False: gate.active == False & fast_exit == False", d_gate["gate"]["active"] is False and d_gate["gate"]["fast_exit"] is False)
+            check("object_detect=False: plat close-up lolos ke OCR", d_gate["plate_text"] == "B1234XYZ")
+            check("fast=True: ocr_calls <= 1", d_gate["frames"][0]["ocr_calls"] <= 1 and ocr_counter["n"] == 1)
+            check("frame_width & frame_height ada di frames[0]", d_gate["frames"][0]["frame_width"] == w and d_gate["frames"][0]["frame_height"] == h)
+            check("is_registered == True untuk B1234XYZ", d_gate["is_registered"] is True)
+            check("modal_confidence_threshold == 0.77", abs(d_gate["modal_confidence_threshold"] - 0.77) < 1e-6)
+
+            app = _web.create_app()
+            app.config["TESTING"] = True
+
+            def _login(client, u, p):
+                client.post("/login", data={"username": u, "password": p}, follow_redirects=True)
+                with client.session_transaction() as sess:
+                    return sess.get("csrf", "")
+
+            admin_c = app.test_client()
+            admin_csrf = _login(admin_c, "admin", _db.SEED_PASSWORDS["admin"])
+            satpam_c = app.test_client()
+            satpam_csrf = _login(satpam_c, "satpam1", _db.SEED_PASSWORDS["satpam1"])
+
+            for path in ("/vehicles", "/bookings", "/logs", "/camera", "/camera-settings", "/cameras/settings"):
+                r = admin_c.get(path)
+                check(f"admin GET {path} -> 200", r.status_code == 200, f"(dapat {r.status_code})")
+
+            r_sat_bk = satpam_c.get("/bookings")
+            sat_bk_html = r_sat_bk.data.decode("utf-8")
+            check("satpam GET /bookings -> 200 (read-only)", r_sat_bk.status_code == 200)
+            check("satpam /bookings tidak menampilkan form /bookings/save", "/bookings/save" not in sat_bk_html)
+            r_sat_save = satpam_c.post("/bookings/save", data={"csrf": satpam_csrf, "plate_number": "B 1234 XYZ"})
+            check("satpam POST /bookings/save ditolak 403", r_sat_save.status_code == 403)
+
+            gate_id = devs["cam_in_gate"]["id"]
+            r_put = admin_c.put(
+                f"/api/cameras/{gate_id}",
+                json={"object_detection_enabled": True},
+                headers={"X-CSRF-Token": admin_csrf},
+            )
+            check(
+                "PUT /api/cameras/<id> -> 200 & object_detection_enabled=True",
+                r_put.status_code == 200 and r_put.get_json()["camera"]["object_detection_enabled"] is True,
+                f"(status={r_put.status_code}, body={r_put.data[:200]!r})",
+            )
+
+            r_ok_reg = satpam_c.post(
+                "/api/gate/confirm",
+                json={"action": "confirm_registered", "plate_text": "B 1234 XYZ", "plate_confidence": 0.92, "fused_score": 0.92, "direction": "IN"},
+                headers={"X-CSRF-Token": satpam_csrf},
+            )
+            j_reg = r_ok_reg.get_json()
+            check("confirm_registered plat terdaftar -> 200 AUTO_OPEN + log_id", r_ok_reg.status_code == 200 and j_reg["decision"] == "AUTO_OPEN" and bool(j_reg["log_id"]))
+
+            r_bad_reg = satpam_c.post(
+                "/api/gate/confirm",
+                json={"action": "confirm_registered", "plate_text": "Z 9999 ZZZ", "plate_confidence": 0.92, "fused_score": 0.92, "direction": "IN"},
+                headers={"X-CSRF-Token": satpam_csrf},
+            )
+            check("confirm_registered plat TIDAK terdaftar ditolak fail-safe 400", r_bad_reg.status_code == 400)
+
+            r_byp = satpam_c.post(
+                "/api/gate/confirm",
+                json={"action": "bypass", "plate_text": "F 8821 AB", "plate_confidence": 0.85, "fused_score": 0.85, "direction": "IN", "note": "Tamu pengiriman", "driver_or_guest_name": "Pak Agus"},
+                headers={"X-CSRF-Token": satpam_csrf},
+            )
+            check("modal bypass -> 200 MANUAL_OVERRIDE", r_byp.status_code == 200 and r_byp.get_json()["decision"] == "MANUAL_OVERRIDE")
+
+            r_rej = satpam_c.post(
+                "/api/gate/confirm",
+                json={"action": "reject", "plate_text": "F 9911 CD", "plate_confidence": 0.84, "fused_score": 0.84, "direction": "IN", "note": "Tidak berkepentingan"},
+                headers={"X-CSRF-Token": satpam_csrf},
+            )
+            check("modal reject -> 200 REJECTED", r_rej.status_code == 200 and r_rej.get_json()["decision"] == "REJECTED")
+
+            r_logs = admin_c.get("/logs")
+            logs_html = r_logs.data.decode("utf-8")
+            check("log modal tampil di /logs (B1234XYZ, F8821AB, F9911CD)", "B1234XYZ" in logs_html and "F8821AB" in logs_html and "F9911CD" in logs_html)
+            r_audit_page = admin_c.get("/audit-logs")
+            check("GET /audit-logs -> 200", r_audit_page.status_code == 200)
+            r_audit = admin_c.get("/api/audit-logs")
+            audit_actions = [row["action"] for row in r_audit.get_json().get("audit_logs", [])]
+            check(
+                "GATE_CONFIRM_REGISTERED, MANUAL_OVERRIDE, REJECTED tercatat di /api/audit-logs",
+                r_audit.status_code == 200
+                and "GATE_CONFIRM_REGISTERED" in audit_actions
+                and "MANUAL_OVERRIDE" in audit_actions
+                and "REJECTED" in audit_actions,
+                f"(dapat {audit_actions})",
+            )
+            r_csv = admin_c.get("/api/logs/export.csv")
+            csv_txt = r_csv.data.decode("utf-8")
+            check("log modal aman diekspor di /api/logs/export.csv", r_csv.status_code == 200 and "F8821AB" in csv_txt and "F9911CD" in csv_txt)
+        finally:
+            _dy.detect_objects = orig_det_obj
+            ocr.read_plate_robust = orig_read_robust
+            ocr.read_plate = orig_read_plate
+            _config.DB_PATH = orig_db
+            _config.SNAPSHOT_DIR = orig_snap
+            _db._settings_cache.clear()
+            _service._recent_log_plates.clear()
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -3018,6 +3248,7 @@ def main() -> int:
         test_dataset_organizer,
         test_clean_rebuild_dataset,
         test_fetch_weights_v8,
+        test_stage1_to_4_optimizations_and_modal,
     ]
     for test in tests:
         test()

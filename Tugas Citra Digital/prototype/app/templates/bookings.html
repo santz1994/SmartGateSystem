@@ -3,7 +3,8 @@
 {% block title %}Jadwal &amp; Izin Kendaraan — Smart Gate{% endblock %}
 
 {% block content %}
-<section class="grid">
+<section class="{% if can_edit %}grid{% endif %}">
+  {% if can_edit %}
   <div class="card">
     <h2>{{ 'Ubah Jadwal / Izin Kendaraan' if form_data.get('id') else 'Tambah Jadwal / Izin Kendaraan (HRGA)' }}</h2>
     <p class="muted small">Saat kendaraan dengan plat ini dipindai di gerbang dalam rentang waktu aktif, metadata kategori, tujuan, dan dokumen BC otomatis terisi ke log.</p>
@@ -59,6 +60,7 @@
       </div>
     </form>
   </div>
+  {% endif %}
 
   <div class="card">
     <h2>Daftar Jadwal &amp; Izin ({{ rows|length }})</h2>
@@ -82,7 +84,7 @@
     <div class="table-scroll">
     <table class="data">
       <thead>
-        <tr><th>#</th><th>Plat</th><th>Kategori</th><th>Pengemudi / Vendor</th><th>Tujuan / PIC</th><th>Dokumen BC</th><th>Berlaku</th><th>Status</th><th>Aksi</th></tr>
+        <tr><th>#</th><th>Plat</th><th>Kategori</th><th>Pengemudi / Vendor</th><th>Tujuan / PIC</th><th>Dokumen BC</th><th>Berlaku</th><th>Status</th>{% if can_edit %}<th>Aksi</th>{% endif %}</tr>
       </thead>
       <tbody>
         {% for row in rows %}
@@ -95,6 +97,7 @@
           <td class="small">{{ row.bc_doc_type if row.bc_doc_type != 'NONE' else '—' }}{% if row.bc_doc_number %} <code>{{ row.bc_doc_number }}</code>{% endif %}</td>
           <td class="muted small">{{ row.valid_from }}<br>s.d. {{ row.valid_until }}</td>
           <td><span class="badge {{ 'GREEN' if row.status == 'ACTIVE' else ('AMBER' if row.status == 'USED' else ('MUTED' if row.status == 'EXPIRED' else 'RED')) }}">{{ row.status }}</span></td>
+          {% if can_edit %}
           <td>
             <a class="btn small" href="{{ url_for('vehicles.bookings_page', edit=row.id, status=status_filter or None, q=q or None) }}">Ubah</a>
             {% if row.status == 'ACTIVE' %}
@@ -105,9 +108,10 @@
             </form>
             {% endif %}
           </td>
+          {% endif %}
         </tr>
         {% else %}
-        <tr><td colspan="9" class="muted">Belum ada jadwal kendaraan.</td></tr>
+        <tr><td colspan="{{ 9 if can_edit else 8 }}" class="muted">Belum ada jadwal kendaraan.</td></tr>
         {% endfor %}
       </tbody>
     </table>

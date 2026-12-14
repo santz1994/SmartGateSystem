@@ -29,7 +29,7 @@
       {% if role in ('admin', 'satpam', 'hrga') %}
         <a href="{{ url_for('vehicles.vehicles_page') }}" {% if ep == 'vehicles_page' %}aria-current="page"{% endif %}>Kendaraan</a>
       {% endif %}
-      {% if role in ('admin', 'hrga') %}
+      {% if role in ('admin', 'hrga', 'satpam') %}
         <a href="{{ url_for('vehicles.bookings_page') }}" {% if ep == 'bookings_page' %}aria-current="page"{% endif %}>Jadwal / Izin</a>
       {% endif %}
       <a href="{{ url_for('logs.logs_page') }}" {% if ep in ('logs_page', 'log_detail') %}aria-current="page"{% endif %}>{{ 'Log Bea Cukai' if role == 'beacukai' else 'Log Kendaraan' }}</a>

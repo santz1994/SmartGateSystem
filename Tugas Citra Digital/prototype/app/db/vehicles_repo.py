@@ -38,7 +38,7 @@ def find_vehicle(plate_text: str | None, sticker_code: str | None) -> sqlite3.Ro
         return None
     sql = (
         "SELECT * FROM master_vehicles WHERE is_active = 1 "
-        "AND (valid_until IS NULL OR valid_until >= datetime('now', 'localtime')) "
+        "AND (valid_until IS NULL OR valid_until >= date('now', 'localtime')) "
         f"AND ({' OR '.join(clauses)}) LIMIT 1"
     )
     with session() as conn:

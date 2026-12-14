@@ -104,6 +104,12 @@
       </label>
     </div>
 
+    <label class="check mt-sm">
+      <input type="checkbox" class="cs-object-detect" {% if cam.object_detection_enabled %}checked{% endif %}>
+      Aktifkan Deteksi Objek / Vehicle-First Gate
+    </label>
+    <p class="muted small">Nonaktifkan untuk kamera depan gerbang agar lebih cepat dan fokus Plat + OCR saja.</p>
+
     <label>Kamera Pendukung Cross-Lane Assist (opsional, pasif)
       <select class="cs-assist">
         <option value="">Tidak ada (isolasi jalur penuh)</option>

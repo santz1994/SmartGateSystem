@@ -114,6 +114,10 @@ def serialize_device(row: sqlite3.Row | dict[str, Any], *, mask_credentials: boo
     d["lane_id"] = d.get("lane_id") or ("LANE_OUT" if d["direction"] == "OUT" else "LANE_IN")
     d["source_type"] = d.get("source_type") or "webcam"
     d["is_active"] = bool(d.get("is_active", 1))
+    raw_obj_det = d.get("object_detection_enabled")
+    d["object_detection_enabled"] = (
+        bool(raw_obj_det) if raw_obj_det is not None else (d.get("cctv_role") != "gate")
+    )
     d["priority"] = int(d.get("priority") or (1 if d.get("cctv_role") == "gate" else 2))
     d["roi"] = list(parse_roi(d.get("roi_json")))
     d["roi_json"] = json.dumps(d["roi"])
@@ -161,6 +165,7 @@ def update_device(device_id: int, **fields: Any) -> bool:
         "assist_source_code",
         "status",
         "last_seen_at",
+        "object_detection_enabled",
         "is_active",
     }
     clean = {k: v for k, v in fields.items() if k in allowed}

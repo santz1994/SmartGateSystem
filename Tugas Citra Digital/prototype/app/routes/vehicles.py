@@ -41,7 +41,7 @@ def _validate_booking(fields: dict[str, Any]) -> str | None:
         return err
     if not fields.get("valid_from") or not fields.get("valid_until"):
         return "Waktu mulai dan berakhir wajib diisi."
-    if fields["valid_from"] > fields["valid_until"]:
+    if fields["valid_from"] >= fields["valid_until"]:
         return "Waktu berakhir harus lebih besar dari waktu mulai."
     return None
 
@@ -80,6 +80,7 @@ def _bookings_page(
         visit_categories=db.VISIT_CATEGORIES,
         bc_doc_types=db.BC_DOC_TYPES,
         booking_statuses=db.BOOKING_STATUSES,
+        can_edit=auth.current_role() in ("admin", "hrga"),
         backend=ocr.active_backend(),
     )
 
@@ -107,11 +108,12 @@ def _vehicles_page(
 
 @bp.get("/bookings")
 @auth.login_required
-@auth.roles_required("admin", "hrga")
+@auth.roles_required("admin", "hrga", "satpam")
 def bookings_page() -> str:
     status_filter = (request.args.get("status") or "").strip().upper() or None
     q = (request.args.get("q") or "").strip()
-    edit_id = request.args.get("edit", type=int)
+    can_edit = auth.current_role() in ("admin", "hrga")
+    edit_id = request.args.get("edit", type=int) if can_edit else None
     form_data: dict[str, Any] = {}
     if edit_id:
         row = db.get_vehicle_booking(edit_id)
