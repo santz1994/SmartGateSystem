@@ -1,6 +1,16 @@
-train: train/images
-val: valid/images
-test: test/images
+# Smart Gate — Dataset v7 LEGACY (1 kelas: number-plate)
+#
+# *** SKEMA LAMA — JANGAN DIPAKAI UNTUK TRAINING BARU ***
+# Label di `categorized/` kini memuat 6 kelas v8 (lihat data_v8_multiclass.yaml).
+# File ini dipertahankan hanya sebagai referensi skema v7 / untuk melatih ulang
+# bobot legacy bila label dikonversi kembali ke 1 kelas.
+#
+# train/val/test diarahkan ke manifest `categorized/` agar TIDAK menunjuk folder
+# kosong (`train/images` & `valid/images` dikosongkan oleh tools/organize_all_datasets.py).
+path: .
+train: categorized/train.txt
+val: categorized/val.txt
+test: categorized/test.txt
 
 nc: 1
 names: ['number-plate']

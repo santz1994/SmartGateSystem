@@ -297,53 +297,96 @@ def stratified_group_kfold_indices(
     return folds
 
 
-def scan_dataset_pool(
+def iter_image_label_pairs(
     data_root: Path,
     splits: tuple[str, ...] = ("train", "valid", "test"),
-    hamming_threshold: int = 4,
-    multiclass: bool = False,
-) -> list[SampleMeta]:
-    """Pindai seluruh gambar & label di ``data_root`` tanpa menggandakan file.
+    *,
+    include_categorized: bool = True,
+) -> list[tuple[Path, Path, str]]:
+    """Kumpulkan pasangan ``(gambar, label, split)`` dari seluruh layout dataset.
 
-    ``multiclass=True`` menambahkan **profil kelas 6-kelas v8 + background**
-    ke dalam stratum stratifikasi (lihat :func:`classify_class_profile`).
+    Mendukung dua layout sekaligus (tanpa merusak alur lama):
+
+    1. **Klasik**: ``<split>/images`` + ``<split>/labels``
+    2. **Terkategorisasi** (hasil ``tools/organize_all_datasets.py``):
+       ``categorized/**/images`` + ``categorized/**/labels``
+
+    Folder ``test/`` selalu dilaporkan terpisah sebagai *hold-out* dan tidak
+    pernah dicampur ke pool train/val bila ``include_test`` False.
     """
-    import cv2
+    pairs: list[tuple[Path, Path, str]] = []
+    seen: set[Path] = set()
 
-    raw_items: list[tuple[str, str, str, str, str, int, str, int, str]] = []
-    seen_rel: set[str] = set()
+    if include_categorized:
+        cat_root = data_root / "categorized"
+        if cat_root.is_dir():
+            for img in sorted(cat_root.rglob("*")):
+                if not img.is_file() or img.suffix.lower() not in IMG_EXTS:
+                    continue
+                if img.parent.name != "images":
+                    continue
+                lbl = img.parent.parent / "labels" / f"{img.stem}.txt"
+                resolved = img.resolve()
+                if resolved in seen:
+                    continue
+                seen.add(resolved)
+                pairs.append((img, lbl, "categorized"))
 
     for split in splits:
         img_dir = data_root / split / "images"
         lbl_dir = data_root / split / "labels"
         if not img_dir.is_dir():
             continue
-        for img_path in sorted(img_dir.iterdir()):
-            if not img_path.is_file() or img_path.suffix.lower() not in IMG_EXTS:
+        for img in sorted(img_dir.iterdir()):
+            if not img.is_file() or img.suffix.lower() not in IMG_EXTS:
                 continue
-            rel_path = img_path.relative_to(data_root).as_posix()
-            if rel_path in seen_rel:
+            resolved = img.resolve()
+            if resolved in seen:
                 continue
-            seen_rel.add(rel_path)
+            seen.add(resolved)
+            pairs.append((img, lbl_dir / f"{img.stem}.txt", split))
+    return pairs
 
-            lbl_path = lbl_dir / f"{img_path.stem}.txt"
-            lines = (
-                lbl_path.read_text(encoding="utf-8", errors="replace").splitlines()
-                if lbl_path.is_file()
-                else []
-            )
-            domain = infer_domain(img_path.stem)
-            scale_b, aspect_b, box_count = classify_boxes(lines)
-            class_profile = classify_class_profile(lines) if multiclass else ""
-            stratum = build_stratum(domain, scale_b, aspect_b, class_profile)
 
-            raw_bytes = img_path.read_bytes()
-            sha = hashlib.sha256(raw_bytes).hexdigest()
-            img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
-            dhash = compute_dhash(img)
-            raw_items.append(
-                (rel_path, domain, scale_b, aspect_b, stratum, dhash, sha, box_count, class_profile)
-            )
+def scan_dataset_pool(
+    data_root: Path,
+    splits: tuple[str, ...] = ("train", "valid", "test"),
+    hamming_threshold: int = 4,
+    multiclass: bool = False,
+    include_categorized: bool = True,
+) -> list[SampleMeta]:
+    """Pindai seluruh gambar & label di ``data_root`` tanpa menggandakan file.
+
+    ``multiclass=True`` menambahkan **profil kelas 6-kelas v8 + background**
+    ke dalam stratum stratifikasi (lihat :func:`classify_class_profile`).
+    ``include_categorized=True`` (default) ikut memasukkan seluruh isi
+    ``plat-nomor/categorized/**`` ke pool.
+    """
+    import cv2
+
+    raw_items: list[tuple[str, str, str, str, str, int, str, int, str]] = []
+
+    for img_path, lbl_path, _split in iter_image_label_pairs(
+        data_root, splits=splits, include_categorized=include_categorized
+    ):
+        rel_path = img_path.relative_to(data_root).as_posix()
+        lines = (
+            lbl_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if lbl_path.is_file()
+            else []
+        )
+        domain = infer_domain(img_path.stem)
+        scale_b, aspect_b, box_count = classify_boxes(lines)
+        class_profile = classify_class_profile(lines) if multiclass else ""
+        stratum = build_stratum(domain, scale_b, aspect_b, class_profile)
+
+        raw_bytes = img_path.read_bytes()
+        sha = hashlib.sha256(raw_bytes).hexdigest()
+        img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
+        dhash = compute_dhash(img)
+        raw_items.append(
+            (rel_path, domain, scale_b, aspect_b, stratum, dhash, sha, box_count, class_profile)
+        )
 
     dhashes = [item[5] for item in raw_items]
     sha256s = [item[6] for item in raw_items]

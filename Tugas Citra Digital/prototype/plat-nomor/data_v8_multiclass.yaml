@@ -1,6 +1,6 @@
 # Smart Gate — Dataset v8 Multi-Class (Vehicle-First)
 # Skema 6 kelas. Urutan WAJIB persis dengan config.MULTI_CLASS_NAMES di
-# app/config.py dan tools/autolabel_multiclass.py.
+# app/config.py, tools/rebuild_clean_dataset.py, dan tools/autolabel_multiclass.py.
 #
 #   0: number-plate  — papan plat nomor (satu-satunya kelas yang lolos ke OCR)
 #   1: car           — mobil
@@ -9,15 +9,30 @@
 #   4: truck         — truk / kendaraan barang
 #   5: person        — manusia (termasuk hard-negative "manusia membawa plat")
 #
+# ---------------------------------------------------------------------------------
+# SUMBER PATH (PENTING):
+#   train / val / test  -> file MANIFEST .txt berisi daftar path absolut gambar,
+#                          dihasilkan oleh `tools/rebuild_clean_dataset.py --apply`.
+#   Pool training berada di `plat-nomor/categorized/` (7 folder kategori fisik),
+#   sedangkan `plat-nomor/test/` adalah 10% hold-out test terpisah (anti-leakage).
+#
+#   Untuk membangun ulang dari sumber bersih:
+#     .venv\Scripts\python.exe "Tugas Citra Digital\prototype\tools\rebuild_clean_dataset.py" --apply
+# ---------------------------------------------------------------------------------
+#
 # Catatan training (anti-degradasi):
 #   * fliplr=0.0 WAJIB (urutan huruf plat tidak boleh terbalik)
 #   * cos_lr=True, close_mosaic=15, epochs=70
-#   * hard-negative distractors/ ikut dilatih sebagai background negatif
-#     (trees_walls -> label kosong) agar Vehicle-First Containment Gate kuat.
+#   * hard-negative non_kendaraan/{manusia,pohon_dinding} ikut dilatih sebagai
+#     negatif agar Vehicle-First Containment Gate kuat.
+#
+# HOLD-OUT TEST: `test.txt` berisi foto `plat-nomor/test/` yang TIDAK PERNAH
+# dicampur ke pool train/val (data leakage) agar benchmark v7 vs v8 adil.
 
-train: train/images
-val: valid/images
-test: test/images
+path: .
+train: categorized/train.txt
+val: categorized/val.txt
+test: categorized/test.txt
 
 nc: 6
 names: ['number-plate', 'car', 'motorcycle', 'bus', 'truck', 'person']

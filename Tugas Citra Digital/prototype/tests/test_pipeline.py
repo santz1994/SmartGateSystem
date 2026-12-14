@@ -720,13 +720,13 @@ def test_real_plat_nomor_dataset() -> None:
 
     rep = eval_dataset.evaluate(
         "test",
-        limit=10,
+        limit=20,
         threshold=0.5,
         quiet=True,
         dataset_dir=dataset_dir,
         with_ocr=True,
     )
-    check("dataset plat-nomor/test berisi citra uji", rep["images"] == 10, f"(dapat {rep['images']})")
+    check("dataset plat-nomor/test berisi citra uji", rep["images"] == 20, f"(dapat {rep['images']})")
     check(
         "recall deteksi plat pada sampel plat-nomor/test >= 0.80",
         rep["recall"] >= 0.80,
@@ -739,7 +739,7 @@ def test_real_plat_nomor_dataset() -> None:
     )
     check(
         "OCR menghasilkan format NRKB valid pada citra nyata plat-nomor/test",
-        rep["ocr_valid"] >= 5,
+        rep["ocr_valid"] >= 10,
         f"(valid={rep['ocr_valid']}/{rep['ocr_tested']}, contoh={rep['sample_reads'][:3]})",
     )
 
@@ -2376,6 +2376,368 @@ def test_autolabel_multiclass_mapping() -> None:
         check("trees_walls: seluruh citra dihitung background", bg_stats.empty_labels == 1 and bg_stats.images == 1)
 
 
+def test_dataset_organizer() -> None:
+    print("organizer dataset rekursif: klasifikasi folder & filter kualitas (Tahap 1-2)")
+    import tempfile
+    from pathlib import Path as _Path
+
+    import numpy as np
+
+    from tools import organize_all_datasets as _org
+
+    rng = np.random.default_rng(7)
+
+    # ---------- 1. Filter kualitas: kriteria gambar TIDAK SESUAI ----------
+    blank = np.zeros((120, 160, 3), dtype=np.uint8)
+    reason = _org.is_unsuitable(_org.assess_quality(blank))
+    check("citra polos 1 warna ditolak", reason is not None, f"(dapat {reason!r})")
+
+    tiny = rng.integers(0, 255, (20, 50, 3), dtype=np.uint8)
+    reason = _org.is_unsuitable(_org.assess_quality(tiny))
+    check("resolusi < 80x40 ditolak", reason is not None and "kecil" in reason, f"(dapat {reason!r})")
+
+    # gradien sangat halus -> Laplacian variance ~0 (buram/polos)
+    ramp = np.tile(np.linspace(0, 200, 320, dtype=np.uint8), (240, 1))
+    gradient = np.stack([ramp, ramp, ramp], axis=-1)
+    reason = _org.is_unsuitable(_org.assess_quality(gradient))
+    check("buram/polos (Laplacian < 10) ditolak", reason is not None, f"(dapat {reason!r})")
+
+    dark = np.full((240, 320, 3), 3, dtype=np.uint8)
+    dark[::7, ::11] = 60
+    reason = _org.is_unsuitable(_org.assess_quality(dark))
+    check("ekstrem gelap ditolak", reason is not None and "gelap" in reason, f"(dapat {reason!r})")
+
+    photo = rng.integers(0, 255, (240, 320, 3), dtype=np.uint8)
+    check("foto nyata (tajam, banyak warna) layak pakai", _org.is_unsuitable(_org.assess_quality(photo)) is None)
+
+    # Foto grayscale NYATA (sedikit warna tapi bertekstur) tidak boleh dianggap diagram
+    gray_photo = rng.integers(0, 255, (240, 320), dtype=np.uint8)
+    gray_photo = np.stack([gray_photo] * 3, axis=-1)
+    gray_diag = _org.assess_quality(gray_photo)
+    check("foto grayscale nyata TIDAK dianggap diagram",
+          not _org.is_likely_diagram(gray_photo) and _org.is_unsuitable(gray_diag) is None,
+          f"(warna={gray_diag['unique_colors']} datar={gray_diag['flat_fraction']:.0%})")
+
+    # Diagram/render: bidang warna polos besar
+    diagram = np.full((240, 320, 3), 240, dtype=np.uint8)
+    diagram[60:180, 40:280] = (30, 30, 200)
+    check("diagram/bidang polos terdeteksi & ditolak",
+          _org.is_likely_diagram(diagram) and _org.is_unsuitable(_org.assess_quality(diagram)) is not None)
+
+    check("is_likely_diagram mengenali citra polos", _org.is_likely_diagram(blank) is True)
+    check("is_likely_diagram tidak salah menuduh foto", _org.is_likely_diagram(photo) is False)
+
+    # ---------- 2. Klasifikasi kategori -> folder tujuan fisik ----------
+    det_car = {"vehicles": [{"class_id": 1, "class_name": "car", "bbox": (10, 10, 500, 400)}],
+               "persons": [], "size": (640, 480)}
+    det_motor = {"vehicles": [{"class_id": 2, "class_name": "motorcycle", "bbox": (10, 10, 400, 400)}],
+                 "persons": [], "size": (640, 480)}
+    det_bus = {"vehicles": [{"class_id": 3, "class_name": "bus", "bbox": (5, 5, 630, 470)}],
+               "persons": [], "size": (640, 480)}
+    det_truck = {"vehicles": [{"class_id": 4, "class_name": "truck", "bbox": (5, 5, 630, 470)}],
+                 "persons": [], "size": (640, 480)}
+    det_person = {"vehicles": [], "persons": [{"class_id": 5, "class_name": "person", "bbox": (10, 10, 300, 400)}],
+                  "size": (640, 480)}
+    det_none = {"vehicles": [], "persons": [], "size": (640, 480)}
+    plate = [(0.3, 0.5, 0.6, 0.7)]
+
+    cat, dest = _org.classify_photo(plate, {0}, det_car, has_label_file=True)
+    check("plat di dalam mobil -> kendaraan/mobil", cat == "plate_inside_vehicle" and dest == "kendaraan/mobil",
+          f"(dapat {cat}/{dest})")
+    cat, dest = _org.classify_photo(plate, {0}, det_motor, has_label_file=True)
+    check("plat di dalam motor -> kendaraan/motor", dest == "kendaraan/motor", f"(dapat {dest})")
+    cat, dest = _org.classify_photo(plate, {0}, det_bus, has_label_file=True)
+    check("plat di dalam bus -> kendaraan/bus", dest == "kendaraan/bus", f"(dapat {dest})")
+    cat, dest = _org.classify_photo(plate, {0}, det_truck, has_label_file=True)
+    check("plat di dalam truk -> kendaraan/truk", dest == "kendaraan/truk", f"(dapat {dest})")
+
+    cat, dest = _org.classify_photo([(0.9, 0.05, 0.99, 0.12)], {0}, det_car, has_label_file=True)
+    check("plat di luar kotak kendaraan -> plate_outside", cat == "plate_outside", f"(dapat {cat})")
+
+    cat, dest = _org.classify_photo(plate, {0}, det_person, has_label_file=True)
+    check("manusia bawa plat (tanpa kendaraan) -> non_kendaraan/manusia",
+          cat == "person" and dest == "non_kendaraan/manusia", f"(dapat {cat}/{dest})")
+    cat, dest = _org.classify_photo([], set(), det_person, has_label_file=True)
+    check("manusia saja -> non_kendaraan/manusia", dest == "non_kendaraan/manusia", f"(dapat {dest})")
+
+    cat, dest = _org.classify_photo([], set(), det_none, has_label_file=True)
+    check("tanpa objek -> non_kendaraan/pohon_dinding",
+          cat == "background" and dest == "non_kendaraan/pohon_dinding", f"(dapat {cat}/{dest})")
+
+    cat, dest = _org.classify_photo(plate, {0}, det_none, has_label_file=True)
+    check("close-up plat tanpa bodi kendaraan -> plat_nomor",
+          cat == "plate_closeup" and dest == "plat_nomor", f"(dapat {cat}/{dest})")
+
+    cat, dest = _org.classify_photo([], set(), det_car, has_label_file=True)
+    check("kendaraan tanpa label plat -> tetap ke folder kendaraan",
+          cat == "vehicle_only" and dest == "kendaraan/mobil", f"(dapat {cat}/{dest})")
+
+    # ---------- 3. Kendaraan dominan & label hard-negative person ----------
+    mixed = {"vehicles": [
+        {"class_id": 1, "class_name": "car", "bbox": (0, 0, 640, 480)},
+        {"class_id": 2, "class_name": "motorcycle", "bbox": (200, 260, 340, 420)},
+    ], "persons": [], "size": (640, 480)}
+    dom = _org.dominant_vehicle_class([(0.34, 0.56, 0.50, 0.72)], mixed["vehicles"], (640, 480))
+    check("kendaraan dominan = yang membungkus plat", dom == 2, f"(dapat {dom})")
+
+    dom_no_plate = _org.dominant_vehicle_class([], mixed["vehicles"], (640, 480))
+    check("tanpa plat -> kendaraan berbbox terbesar", dom_no_plate == 1, f"(dapat {dom_no_plate})")
+
+    person_lines = _org.person_only_labels(det_person)
+    check("hard-negative person hanya memuat kelas 5",
+          person_lines and all(line.startswith("5 ") for line in person_lines),
+          f"(dapat {person_lines})")
+
+    # ---------- 4. Pemindaian rekursif + pengecualian folder runtime ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _Path(tmp)
+        data_root = root / "plat-nomor"
+        for rel in ("train/images", "test/images", "categorized/kendaraan/mobil/images",
+                    "data/samples", "runs/detect/exp", "dataset_extra/plates",
+                    "dataset_extra/ocr_reference/plate_text_dataset/dataset", "dataset_merged/train/images"):
+            (root / rel).mkdir(parents=True, exist_ok=True)
+            (root / rel / "img.jpg").write_bytes(b"x")
+        entries = _org.iter_dataset_images(data_root, [root / "datasets", root / "dataset_extra", root / "dataset_merged"])
+        rels = sorted(str(p.relative_to(root)).replace("\\", "/") for p, _ in entries)
+        check("folder data/ (runtime) dikecualikan", not any(r.startswith("plat-nomor/data/") for r in rels), f"(dapat {rels})")
+        check("folder runs/ dikecualikan", not any("/runs/" in r for r in rels), f"(dapat {rels})")
+        check("ocr_reference/ dikecualikan (ground-truth OCR utuh)",
+              not any("ocr_reference" in r for r in rels), f"(dapat {rels})")
+        check("dataset_extra/plates ikut dipindai", any("dataset_extra/plates" in r for r in rels), f"(dapat {rels})")
+        check("dataset_merged/ ikut dipindai (diserap lalu dibersihkan)",
+              any("dataset_merged" in r for r in rels), f"(dapat {rels})")
+
+    # ---------- 5. Manifest: holdout test TIDAK bocor ke pool train/val ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _Path(tmp)
+        cat_root = root / "categorized"
+        (cat_root / "kendaraan/mobil/images").mkdir(parents=True)
+        (cat_root / "plat_nomor/images").mkdir(parents=True)
+
+        def rec(name, dest, digest, decision):
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+            return _org.ImageRecord(
+                path=path, source_root="plat-nomor", rel_key=name,
+                label_path=None, has_label_file=True, category="plate_inside_vehicle",
+                destination=dest, sha256=digest, decision=decision,
+            )
+
+        records = [
+            rec("a.jpg", "kendaraan/mobil", "h1", "keep"),
+            rec("b.jpg", "kendaraan/mobil", "h2", "keep"),
+            rec("c.jpg", "plat_nomor", "h3", "keep"),
+            rec("holdout1.jpg", "kendaraan/mobil", "h4", "holdout"),
+            rec("holdout2.jpg", "kendaraan/motor", "h5", "holdout"),
+        ]
+        counts = _org.write_manifests(cat_root, records, root, val_ratio=0.34)
+        train_txt = (cat_root / "train.txt").read_text(encoding="utf-8").split()
+        val_txt = (cat_root / "val.txt").read_text(encoding="utf-8").split()
+        test_txt = (cat_root / "test.txt").read_text(encoding="utf-8").split()
+        check("manifest menghitung train/val/test", counts["test"] == 2, f"(dapat {counts})")
+        check("holdout test tercatat terpisah di test.txt", len(test_txt) == 2, f"(dapat {test_txt})")
+        check("holdout TIDAK bocor ke train.txt", not any("holdout" in line for line in train_txt), f"(dapat {train_txt})")
+        check("holdout TIDAK bocor ke val.txt", not any("holdout" in line for line in val_txt), f"(dapat {val_txt})")
+        check("train + val = seluruh pool training",
+              len(train_txt) + len(val_txt) == 3, f"(dapat {len(train_txt)}+{len(val_txt)})")
+        check("train & val tidak tumpang tindih", not (set(train_txt) & set(val_txt)))
+
+    # ---------- 6. Label yatim terdeteksi ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _Path(tmp)
+        data_root = root / "plat-nomor"
+        (data_root / "train/images").mkdir(parents=True)
+        (data_root / "train/labels").mkdir(parents=True)
+        (data_root / "train/labels/orphan.txt").write_text("0 0.5 0.5 0.2 0.1", encoding="utf-8")
+        (data_root / "train/labels/paired.txt").write_text("0 0.5 0.5 0.2 0.1", encoding="utf-8")
+        (data_root / "train/images/paired.jpg").write_bytes(b"x")
+        orphans = _org.find_orphan_labels(data_root, [])
+        check("label yatim terdeteksi, label berpasangan dibiarkan",
+              len(orphans) == 1 and orphans[0].name == "orphan.txt", f"(dapat {[p.name for p in orphans]})")
+
+
+def test_clean_rebuild_dataset() -> None:
+    print("clean_rebuild_dataset (pre-flight, protected guard, quality, dedup, categorization, holdout)")
+    import tempfile
+    import zipfile
+    import cv2
+    import numpy as np
+    from pathlib import Path as _Path
+    from tools import rebuild_clean_dataset as _rcd
+
+    # ---------- 1. Pre-flight check ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _Path(tmp)
+        proto = repo / "Tugas Citra Digital" / "prototype"
+        (proto / "plat-nomor" / "train" / "images").mkdir(parents=True)
+        (proto / "dataset_extra" / "downloads").mkdir(parents=True)
+        (proto / "dataset_extra" / "SOURCES.md").write_text("# sources\n", encoding="utf-8")
+
+        # Tanpa ZIP, tanpa API key, tanpa --from-existing-backup -> BELUM SIAP
+        inv_empty = _rcd.preflight_check(
+            proto, repo, env={}, from_existing_backup=False, check_home_kaggle=False
+        )
+        check("pre-flight gagal bila sumber mentah kosong", not inv_empty.ready)
+        check("pre-flight memberi daftar saran sumber", len(inv_empty.missing_hints) >= 2)
+
+        # Arsip OCR-only / artefak bobot harus diabaikan
+        ocr_zip = proto / "dataset_extra" / "downloads" / "alpr-indonesia-dataset.zip"
+        with zipfile.ZipFile(ocr_zip, "w") as zf:
+            zf.writestr("dataset/0/0_0.png", b"fake")
+        inv_ocr = _rcd.preflight_check(
+            proto, repo, env={}, from_existing_backup=False, check_home_kaggle=False
+        )
+        check("pre-flight mengabaikan ZIP OCR-only", not inv_ocr.ready and len(inv_ocr.local_detection_zips) == 0)
+
+        # Dengan ZIP deteksi mentah -> SIAP
+        det_zip = proto / "smartgate-dataset-merged.zip"
+        with zipfile.ZipFile(det_zip, "w") as zf:
+            zf.writestr("train/images/a.jpg", b"fake")
+            zf.writestr("train/labels/a.txt", "0 0.5 0.5 0.2 0.1\n")
+        inv_zip = _rcd.preflight_check(
+            proto, repo, env={}, from_existing_backup=False, check_home_kaggle=False
+        )
+        check("pre-flight siap bila ZIP deteksi lokal tersedia",
+              inv_zip.ready and len(inv_zip.local_detection_zips) == 1)
+        det_zip.unlink()
+
+        # Dengan ROBOFLOW_API_KEY di env -> SIAP
+        inv_env = _rcd.preflight_check(
+            proto, repo, env={"ROBOFLOW_API_KEY": "rf_test_123"},
+            from_existing_backup=False, check_home_kaggle=False,
+        )
+        check("pre-flight siap bila ROBOFLOW_API_KEY tersedia", inv_env.ready and inv_env.roboflow_api_key)
+
+        # Dengan docs/api/roboflow.json -> SIAP
+        (repo / "docs" / "api").mkdir(parents=True)
+        (repo / "docs" / "api" / "roboflow.json").write_text('{"key": "rf_json_key"}', encoding="utf-8")
+        inv_rf_json = _rcd.preflight_check(
+            proto, repo, env={}, from_existing_backup=False, check_home_kaggle=False
+        )
+        check("pre-flight mendeteksi docs/api/roboflow.json", inv_rf_json.ready and inv_rf_json.roboflow_api_key)
+        (repo / "docs" / "api" / "roboflow.json").unlink()
+
+        # Dengan --from-existing-backup + foto existing -> SIAP
+        (proto / "plat-nomor" / "train" / "images" / "existing.jpg").write_bytes(b"img")
+        inv_bk = _rcd.preflight_check(
+            proto, repo, env={}, from_existing_backup=True, check_home_kaggle=False
+        )
+        check("pre-flight siap dengan --from-existing-backup",
+              inv_bk.ready and inv_bk.existing_training_images == 1)
+
+    # ---------- 2. Protected path guard ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        proto = _Path(tmp) / "prototype"
+        for rel in (
+            "data/smartgate.db",
+            "data/samples/SOURCES.md",
+            "dataset_extra/ocr_reference/label.csv",
+            "dataset_extra/SOURCES.md",
+            "runs/exp/best.pt",
+            ".venv/Scripts/python.exe",
+            "__pycache__/x.pyc",
+        ):
+            p = proto / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x", encoding="utf-8")
+            check(f"path dilindungi: {rel}", _rcd.is_protected_path(p, proto))
+            blocked = False
+            try:
+                _rcd.safe_trash(p, prototype_root=proto)
+            except PermissionError:
+                blocked = True
+            check(f"safe_trash menolak hapus {rel}", blocked and p.exists())
+
+        for rel in ("plat-nomor/train", "dataset_merged", "datasets/detection/yolo_format"):
+            p = proto / rel
+            check(f"path training lama boleh dibersihkan: {rel}", not _rcd.is_protected_path(p, proto))
+
+    # ---------- 3. Filter kualitas ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _Path(tmp)
+        zero = root / "zero.jpg"
+        zero.write_bytes(b"")
+        _, r_zero = _rcd.check_sample_quality(zero, None)
+        check("tolak file 0 byte", r_zero is not None and "0 byte" in r_zero)
+
+        tiny_img = np.random.default_rng(0).integers(30, 220, (30, 60, 3), dtype=np.uint8)
+        tiny_p = root / "tiny.jpg"
+        cv2.imwrite(str(tiny_p), tiny_img)
+        _, r_tiny = _rcd.check_sample_quality(tiny_p, tiny_img)
+        check("tolak resolusi kecil (<80x40)", r_tiny is not None and "kecil" in r_tiny)
+
+        flat_img = np.full((240, 320, 3), 120, dtype=np.uint8)
+        flat_p = root / "flat.jpg"
+        cv2.imwrite(str(flat_p), flat_img)
+        _, r_flat = _rcd.check_sample_quality(flat_p, flat_img)
+        check("tolak gambar buram/polos (Laplacian < 10)", r_flat is not None and "buram" in r_flat)
+
+        good_img = np.random.default_rng(7).integers(20, 235, (240, 320, 3), dtype=np.uint8)
+        good_p = root / "good.jpg"
+        cv2.imwrite(str(good_p), good_img)
+        _, r_good = _rcd.check_sample_quality(good_p, good_img)
+        check("foto nyata bertekstur lolos filter kualitas", r_good is None, f"(dapat {r_good})")
+
+    # ---------- 4. Deduplikasi SHA-256 + near-duplicate dHash ----------
+    s1 = _rcd.StagedSample(
+        image_path=_Path("a.jpg"), label_path=None, source_name="z",
+        has_label_file=True, plate_boxes=[(0.4, 0.4, 0.6, 0.5)],
+        sha256="sha_same", dhash=0x123456789ABCDEF0, width=640, height=480,
+    )
+    s2 = _rcd.StagedSample(
+        image_path=_Path("b.jpg"), label_path=None, source_name="z",
+        has_label_file=False, plate_boxes=[],
+        sha256="sha_same", dhash=0x123456789ABCDEF0, width=640, height=480,
+    )
+    s3 = _rcd.StagedSample(
+        image_path=_Path("c.jpg"), label_path=None, source_name="z",
+        has_label_file=True, plate_boxes=[(0.4, 0.4, 0.6, 0.5)],
+        sha256="sha_near", dhash=0x123456789ABCDEF3, width=320, height=240,  # Hamming dist = 2
+    )
+    s4 = _rcd.StagedSample(
+        image_path=_Path("d.jpg"), label_path=None, source_name="z",
+        has_label_file=True, plate_boxes=[(0.4, 0.4, 0.6, 0.5)],
+        sha256="sha_unique", dhash=0xFEDCBA9876543210, width=640, height=480,
+    )
+    dedup = _rcd.deduplicate_samples([s1, s2, s3, s4], hamming_threshold=4)
+    check("duplikat SHA-256 dibuang (pertahankan berlabel)", s1.decision == "keep" and s2.decision == "reject")
+    check("near-duplicate dHash dibuang (pertahankan resolusi lebih tinggi)", s3.decision == "reject" and dedup["dhash_near_duplicates"] == 1)
+    check("gambar unik dipertahankan", s4.decision == "keep")
+
+    # ---------- 5. Kategorisasi fisik v8 via app.pipeline.plate_inside_vehicle ----------
+    plate_in = [(0.35, 0.55, 0.55, 0.65)]
+    det_car = {"vehicles": [{"class_id": 1, "bbox": [200, 200, 700, 700]}], "persons": [], "size": (1000, 1000)}
+    cat, dest = _rcd.classify_with_runtime_gate(plate_in, {0}, det_car, has_label_file=True)
+    check("mobil membungkus plat -> kendaraan/mobil", cat == "plate_inside_vehicle" and dest == "kendaraan/mobil")
+
+    det_out = {"vehicles": [{"class_id": 4, "bbox": [0, 0, 150, 150]}], "persons": [], "size": (1000, 1000)}
+    cat_out, _ = _rcd.classify_with_runtime_gate(plate_in, {0}, det_out, has_label_file=True)
+    check("plat di luar kendaraan -> plate_outside", cat_out == "plate_outside")
+
+    det_person = {"vehicles": [], "persons": [{"class_id": 5, "bbox": [100, 100, 400, 800]}], "size": (1000, 1000)}
+    cat_per, dest_per = _rcd.classify_with_runtime_gate(plate_in, {0}, det_person, has_label_file=True)
+    check("manusia bawa plat tanpa kendaraan -> non_kendaraan/manusia",
+          cat_per == "person" and dest_per == "non_kendaraan/manusia")
+
+    det_empty = {"vehicles": [], "persons": [], "size": (1000, 1000)}
+    cat_bg, dest_bg = _rcd.classify_with_runtime_gate([], set(), det_empty, has_label_file=True)
+    check("tanpa objek -> non_kendaraan/pohon_dinding",
+          cat_bg == "background" and dest_bg == "non_kendaraan/pohon_dinding")
+
+    # ---------- 6. Hold-out test 10% stratified & anti-leakage ----------
+    pool = []
+    for i in range(20):
+        pool.append(_rcd.StagedSample(
+            image_path=_Path(f"m_{i}.jpg"), label_path=None, source_name="z",
+            sha256=f"sha_m_{i}", dhash=(i + 1) * 0x0101010101010101,
+            destination="kendaraan/mobil", decision="keep",
+        ))
+    split_res = _rcd.assign_stratified_holdout_test(pool, test_ratio=0.10, seed=42)
+    check("hold-out test mengambil ~10% stratified", split_res["test_holdout"] == 2 and split_res["train_pool"] == 18,
+          f"(dapat {split_res})")
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -2414,6 +2776,8 @@ def main() -> int:
         test_fast_exit_zero_ocr_calls,
         test_bookings_only_vehicle_auto_open,
         test_autolabel_multiclass_mapping,
+        test_dataset_organizer,
+        test_clean_rebuild_dataset,
     ]
     for test in tests:
         test()

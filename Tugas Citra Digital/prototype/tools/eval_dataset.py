@@ -27,8 +27,10 @@ DEFAULT_DATASET = ROOT / "plat-nomor"
 IMG_EXT = (".jpg", ".jpeg", ".png", ".bmp")
 
 
-def read_labels(label_path: pathlib.Path, width: int, height: int) -> list[list[float]]:
-    """YOLO xywh ternormalisasi -> kotak piksel [x1, y1, x2, y2]."""
+def read_labels(
+    label_path: pathlib.Path, width: int, height: int, *, plate_class_id: int = 0
+) -> list[list[float]]:
+    """YOLO xywh ternormalisasi -> kotak piksel [x1, y1, x2, y2] untuk kelas plat (0)."""
     boxes: list[list[float]] = []
     if not label_path.exists():
         return boxes
@@ -36,7 +38,9 @@ def read_labels(label_path: pathlib.Path, width: int, height: int) -> list[list[
         parts = line.split()
         if len(parts) < 5:
             continue
-        _, cx, cy, bw, bh = (float(v) for v in parts[:5])
+        cls_id, cx, cy, bw, bh = (float(v) for v in parts[:5])
+        if int(cls_id) != plate_class_id:
+            continue
         x1 = (cx - bw / 2) * width
         y1 = (cy - bh / 2) * height
         x2 = (cx + bw / 2) * width

@@ -9,24 +9,62 @@ Referensi: [TRAINING_GUIDE.md](TRAINING_GUIDE.md) · [TECHNICAL.md](TECHNICAL.md
 
 ---
 
-## 1. Inventaris Lokasi Data (Foto Nyata)
+## 1. Inventaris Lokasi Data (Hasil Clean Rebuild v8 — Foto Nyata)
 
-Seluruh folder berikut dipindai oleh `tools/categorize_dataset.py` dan pemeriksa
-kebersihan data. Jumlah di bawah adalah **hasil pemindaian nyata**:
+Seluruh dataset training telah dibangun ulang dari nol oleh
+[`tools/rebuild_clean_dataset.py`](<../Tugas Citra Digital/prototype/tools/rebuild_clean_dataset.py>)
+menggunakan sumber mentah bersih (`smartgate-dataset-merged.zip`, `dataset_extra/plates`,
+dan `dataset_extra/no_plates`). Folder training lama (`plat-nomor/{train,valid,test,distractors}`
+dan `dataset_merged/`) dikirim aman ke Recycle Bin via `send2trash`, sementara seluruh data
+runtime (`data/`), ground-truth OCR (`dataset_extra/ocr_reference/`), dan atribusi
+(`SOURCES.md`) **dikecualikan penuh dan tetap utuh**.
+
+### Struktur Kategori Fisik v8 (`plat-nomor/categorized/` + `plat-nomor/test/`)
+
+| Lokasi | Pool Train/Val | Hold-Out `test/` | Peran | Di-commit? |
+| :--- | ---: | ---: | :--- | :--- |
+| `plat-nomor/categorized/kendaraan/mobil` | 1.045 | 116 | Positif utama (`car` membungkus plat) | Tidak (dataset) |
+| `plat-nomor/categorized/kendaraan/motor` | 622 | 69 | Positif utama (`motorcycle` membungkus plat) | Tidak (dataset) |
+| `plat-nomor/categorized/kendaraan/truk` | 258 | 28 | Positif utama (`truck` membungkus plat) | Tidak (dataset) |
+| `plat-nomor/categorized/kendaraan/bus` | 75 | 8 | Positif utama (`bus` membungkus plat) | Tidak (dataset) |
+| `plat-nomor/categorized/plat_nomor` | 913 | 101 | Close-up plat nomor nyata tanpa bodi kendaraan | Tidak (dataset) |
+| `plat-nomor/categorized/non_kendaraan/manusia` | 43 | 5 | Hard-negative manusia (hanya `5 person`, 0 label plat) | Tidak (dataset) |
+| `plat-nomor/categorized/non_kendaraan/pohon_dinding` | 10 | 1 | Hard-negative background (`.txt` kosong murni) | Tidak (dataset) |
+| **Total dataset deteksi bersih v8** | **2.966** | **328** | **Total 3.294 foto nyata (0 duplikat, 0 leakage)** | Tidak (dataset) |
+
+### Data Pendukung & Runtime (Dilindungi Penuh — Tidak Pernah Disentuh)
 
 | Lokasi | Foto | Peran | Di-commit? |
 | :--- | ---: | :--- | :--- |
-| `plat-nomor/train/images` | 2.382 | Latih deteksi (positif) | Tidak (dataset) |
-| `plat-nomor/valid/images` | 80 | Validasi | Tidak (dataset) |
-| `plat-nomor/test/images` | 83 | Hold-out test | Tidak (dataset) |
-| `plat-nomor/distractors/plate_only/images` | 1.393 | Hard-negative: crop plat tanpa kendaraan | Tidak (dataset) |
-| `plat-nomor/distractors/person_with_plate/images` | 53 | Hard-negative: manusia bawa plat | Tidak (dataset) |
-| `plat-nomor/distractors/trees_walls/images` | 17 | Background negatif (pohon/dinding) | Tidak (dataset) |
-| `dataset_extra/plates` | 27 | Foto plat Indonesia (Wikimedia) | Tidak (berlisensi) |
-| `dataset_extra/no_plates` | 9 | Negatif tanpa plat (Wikimedia) | Tidak (berlisensi) |
-| `dataset_extra/ocr_reference/plate_text_dataset/dataset` | 1.767 | Ground-truth teks untuk OCR | Tidak |
-| `dataset_merged/train/images` | 8 | Hasil turunan `fetch_samples.py` | Tidak (build artefak) |
+| `dataset_extra/plates` | 26 | Foto plat Indonesia (Wikimedia Commons) | Tidak (berlisensi) |
+| `dataset_extra/no_plates` | 9 | Negatif tanpa plat (Wikimedia Commons) | Tidak (berlisensi) |
+| `dataset_extra/ocr_reference/plate_text_dataset/dataset` | 1.767 | Ground-truth teks untuk OCR (`label.csv` utuh) | Tidak |
 | `data/samples` | 12 | Foto nyata untuk uji manual | Tidak (berlisensi) |
+
+### Rincian Pembersihan & Filter Kualitas Clean Rebuild v8
+
+Dari **4.185 foto** sumber bersih yang diekstrak ke staging (`4.150` dari
+`smartgate-dataset-merged.zip`, `26` dari `dataset_extra/plates`, `9` dari
+`dataset_extra/no_plates`), sebanyak **891 foto** ditolak otomatis sebelum masuk
+struktur bersih:
+
+| Alasan Penolakan / Pembersihan | Jumlah | Keterangan |
+| :--- | ---: | :--- |
+| `near_duplicate_dhash` | 682 | *Near-duplicate* visual (`dHash` 64-bit, Hamming $\le 4$) lintas split |
+| `plate_outside` | 143 | Kendaraan terdeteksi tetapi plat berada di luar kotak kendaraan |
+| `diagram_non_foto` | 26 | Diagram / render datar non-foto |
+| `resolusi_terlalu_kecil` | 23 | Resolusi di bawah batas minimum ($w < 80$ atau $h < 40$) |
+| `duplikat_identik` | 17 | Duplikat byte-identik (`SHA-256`) |
+| **Total ditolak** | **891** | **Lolos bersih: 3.294 foto (2.966 train/val + 328 hold-out test)** |
+
+Folder usang yang dikirim ke Recycle Bin via `send2trash`: `plat-nomor/train`,
+`plat-nomor/valid`, `plat-nomor/test` (lama), `plat-nomor/distractors`, dan
+`dataset_merged`.
+
+### Manifest & 5-Fold Stratified Group CV
+
+- `plat-nomor/categorized/train.txt`: **2.670** citra · `val.txt`: **296** citra · `test.txt`: **328** citra (*hold-out* di `plat-nomor/test/images/`).
+- `plat-nomor/folds/`: **5-Fold Stratified Group CV** (`--multiclass`, `nc=6`, **2.966** citra, **2.963** grup visual unik; `plat-nomor/test/` steril terpisah).
 
 > Seluruh folder data bersifat **lokal saja** (`.gitignore`). Foto Wikimedia
 > Commons memiliki syarat lisensi masing-masing sehingga **tidak boleh**
@@ -298,17 +336,27 @@ Pasangan ini perlu ditinjau manual sebelum training ulang model OCR.
     --labels "...\distractors\trees_walls\labels" --hard-negative trees_walls
 ```
 
-### Statistik auto-label yang sudah diukur pada foto nyata
+### Statistik auto-label 6 kelas (Hasil Clean Rebuild v8 — 3.294 foto bersih)
 
 | Kelas | Jumlah label |
 | :--- | ---: |
-| `0 number-plate` (dipertahankan) | 5.154 |
-| `1 car` | 6.249 |
-| `2 motorcycle` | 3.423 |
-| `3 bus` | 462 |
-| `4 truck` | 1.462 |
-| `5 person` | 4.420 |
-| **Total auto-label** | **16.016** |
+| `0 number-plate` (dipertahankan dari anotasi asli) | 3.829 |
+| `1 car` | 5.768 |
+| `2 motorcycle` | 3.643 |
+| `3 bus` | 192 |
+| `4 truck` | 1.134 |
+| `5 person` | 4.603 |
+| **Total label 6 kelas** | **19.169** |
+
+### Clean Rebuild dari sumber bersih
+
+```powershell
+# Simulasi & pre-flight check (aman, tanpa menghapus/mengubah berkas)
+.venv\Scripts\python.exe "Tugas Citra Digital\prototype\tools\rebuild_clean_dataset.py" --dry-run
+
+# Eksekusi nyata: bersihkan folder lama -> Recycle Bin, bangun v8 + autolabel + 5-Fold CV
+.venv\Scripts\python.exe "Tugas Citra Digital\prototype\tools\rebuild_clean_dataset.py" --apply
+```
 
 ### Stratifikasi 6 kelas + background
 
