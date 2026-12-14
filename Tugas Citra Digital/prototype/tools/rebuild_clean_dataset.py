@@ -602,20 +602,95 @@ def check_sample_quality(image_path: Path, image_bgr: Any) -> tuple[dict[str, An
     return diag, reason
 
 
+# Ambang Close-Up Plate Guard: jika plat memakan porsi besar frame,
+# ini adalah foto close-up plat (`plat_nomor`), BUKAN bodi kendaraan/manusia.
+CLOSEUP_PLATE_AREA_MIN = 0.12
+CLOSEUP_PLATE_WIDTH_MIN = 0.45
+
+# Ambang confidence ketat per kelas COCO (Perpol 7/2021 anti-noise):
+# COCO sering salah melabeli MPV/SUV/minibus Indonesia sebagai bus/truck
+# pada confidence rendah, sehingga bus & truck wajib confidence tinggi.
+MIN_CONF_BUS_TRUCK = 0.55
+MIN_CONF_PERSON_ONLY = 0.40
+
+
+def is_closeup_plate(plate_boxes: Sequence[tuple[float, float, float, float]]) -> bool:
+    """Deteksi foto close-up plat nomor dari proporsi luas/lebar bbox plat."""
+    for x1, y1, x2, y2 in plate_boxes:
+        bw = max(x2 - x1, 0.0)
+        bh = max(y2 - y1, 0.0)
+        if bw >= CLOSEUP_PLATE_WIDTH_MIN or (bw * bh) >= CLOSEUP_PLATE_AREA_MIN:
+            return True
+    return False
+
+
+def dominant_vehicle_class_strict(
+    plate_boxes: Sequence[tuple[float, float, float, float]],
+    vehicles: Sequence[dict[str, Any]],
+    size: tuple[int, int],
+) -> int | None:
+    """Pilih kelas kendaraan dominan berbasis containment + confidence (Perpol 7/2021).
+
+    Menolak label ``bus`` (3) / ``truck`` (4) ber-confidence rendah (< 0.55) bila
+    ada kandidat ``car`` (1) atau jika confidence di bawah ambang ketat.
+    """
+    if not vehicles:
+        return None
+    width, height = size
+
+    # Saring bus/truck ber-confidence rendah agar MPV/SUV Indonesia tidak nyasar
+    filtered = [
+        v for v in vehicles
+        if not (int(v["class_id"]) in (3, 4) and float(v.get("conf", 1.0)) < MIN_CONF_BUS_TRUCK)
+    ]
+    pool = filtered if filtered else list(vehicles)
+
+    if width <= 0 or height <= 0 or not plate_boxes:
+        best = max(pool, key=lambda v: (float(v.get("conf", 0.0)), _org._area(v["bbox"])))
+        return int(best["class_id"])
+
+    best_id: int | None = None
+    best_key: tuple[int, float, float, float] | None = None
+    for vehicle in pool:
+        v_box = tuple(float(x) for x in vehicle["bbox"])
+        v_conf = float(vehicle.get("conf", 0.5))
+        max_cov = 0.0
+        for px1, py1, px2, py2 in plate_boxes:
+            plate_px = (px1 * width, py1 * height, px2 * width, py2 * height)
+            max_cov = max(max_cov, _org.containment_ratio(plate_px, v_box))
+        # Prioritas: (1) benar-benar membungkus plat, (2) confidence tertinggi,
+        # (3) cakupan plat, (4) kotak paling spesifik (terkecil)
+        wraps = 1 if max_cov >= _org.CONTAINMENT_OVERLAP_MIN else 0
+        key = (wraps, round(v_conf, 3), round(max_cov, 3), -_org._area(v_box))
+        if best_key is None or key > best_key:
+            best_key = key
+            best_id = int(vehicle["class_id"])
+    return best_id
+
+
 def classify_with_runtime_gate(
     plate_boxes: Sequence[tuple[float, float, float, float]],
     label_classes: set[int],
     detected: dict[str, Any],
     *,
     has_label_file: bool,
+    source_name: str = "",
 ) -> tuple[str, str]:
-    """Kategorisasi fisik v8 memakai ``app.pipeline.plate_inside_vehicle()``."""
+    """Kategorisasi fisik v8 memakai ``app.pipeline.plate_inside_vehicle()`` + aturan ketat."""
     plates = list(plate_boxes) if has_label_file else []
     vehicles = list(detected.get("vehicles", []))
     persons = list(detected.get("persons", []))
     width, height = detected.get("size", (0, 0))
 
+    # Guard 1: Foto dari dataset_extra/plates tanpa label .txt -> JANGAN pernah masuk pohon_dinding!
+    if not plates and "plates" in source_name.lower() and "no_plates" not in source_name.lower():
+        return _org.CATEGORY_PLATE_CLOSEUP, DEST_PLATE
+
     if plates:
+        # Guard 2: Close-up plat nomor yang mengisi frame -> langsung plat_nomor
+        if is_closeup_plate(plates):
+            return _org.CATEGORY_PLATE_CLOSEUP, DEST_PLATE
+
         if vehicles and width > 0 and height > 0:
             vehicle_bboxes = [
                 (int(round(v["bbox"][0])), int(round(v["bbox"][1])),
@@ -634,17 +709,21 @@ def classify_with_runtime_gate(
                     inside = True
                     break
             if inside:
-                dom = _org.dominant_vehicle_class(plates, vehicles, (width, height))
+                dom = dominant_vehicle_class_strict(plates, vehicles, (width, height))
                 return _org.CATEGORY_PLATE_IN_VEHICLE, _org.VEHICLE_DIR.get(dom, "kendaraan/mobil")
             return _org.CATEGORY_PLATE_OUTSIDE, DEST_PLATE
-        if persons and not vehicles:
+
+        # Guard 3: Orang ya orang saja! Hanya masuk manusia bila person yakin & tidak ada kendaraan
+        strong_persons = [p for p in persons if float(p.get("conf", 1.0)) >= MIN_CONF_PERSON_ONLY]
+        if strong_persons and not vehicles:
             return _org.CATEGORY_PERSON, DEST_PERSON
         return _org.CATEGORY_PLATE_CLOSEUP, DEST_PLATE
 
     if vehicles:
-        dom = _org.dominant_vehicle_class([], vehicles, (width, height))
+        dom = dominant_vehicle_class_strict([], vehicles, (width, height))
         return _org.CATEGORY_VEHICLE_ONLY, _org.VEHICLE_DIR.get(dom, "kendaraan/mobil")
-    if persons:
+    strong_persons = [p for p in persons if float(p.get("conf", 1.0)) >= MIN_CONF_PERSON_ONLY]
+    if strong_persons:
         return _org.CATEGORY_PERSON, DEST_PERSON
     return _org.CATEGORY_BACKGROUND, DEST_BACKGROUND
 
@@ -774,7 +853,8 @@ def analyze_and_filter(
             continue
 
         category, destination = classify_with_runtime_gate(
-            s.plate_boxes, s.label_classes, detected, has_label_file=s.has_label_file
+            s.plate_boxes, s.label_classes, detected,
+            has_label_file=s.has_label_file, source_name=s.source_name,
         )
         s.category = category
         s.destination = destination

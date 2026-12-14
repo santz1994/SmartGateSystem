@@ -43,6 +43,8 @@ smartgate-colab-2-results.zip
 
 # Bobot pretrained COCO yang ter-unduh otomatis oleh ultralytics — jangan di-commit
 yolo11n.pt
+yolo11l.pt
+yolov8l.pt
 
 # Kredensial API lokal — DILARANG di-commit
 docs/api/

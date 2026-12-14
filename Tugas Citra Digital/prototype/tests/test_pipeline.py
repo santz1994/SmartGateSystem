@@ -2725,6 +2725,26 @@ def test_clean_rebuild_dataset() -> None:
     check("tanpa objek -> non_kendaraan/pohon_dinding",
           cat_bg == "background" and dest_bg == "non_kendaraan/pohon_dinding")
 
+    # Guard anti-noise Perpol 7/2021: close-up plat, web_p_* plates, & bus/truk low-conf
+    closeup_plate = [(0.10, 0.25, 0.90, 0.70)]  # lebar 80%, luas 36%
+    det_fake_bus = {"vehicles": [{"class_id": 3, "conf": 0.34, "bbox": [10, 10, 990, 990]}], "persons": [], "size": (1000, 1000)}
+    _, dest_cu = _rcd.classify_with_runtime_gate(closeup_plate, {0}, det_fake_bus, has_label_file=True)
+    check("close-up plat -> plat_nomor (tidak salah jadi bus)", dest_cu == "plat_nomor")
+
+    _, dest_webp = _rcd.classify_with_runtime_gate([], set(), det_empty, has_label_file=False, source_name="dataset_extra/plates")
+    check("foto dataset_extra/plates tanpa .txt -> plat_nomor (bukan pohon_dinding)", dest_webp == "plat_nomor")
+
+    det_mpv = {
+        "vehicles": [
+            {"class_id": 4, "conf": 0.42, "bbox": [200, 200, 700, 700]},  # truck low-conf
+            {"class_id": 1, "conf": 0.78, "bbox": [195, 195, 705, 705]},  # car high-conf
+        ],
+        "persons": [],
+        "size": (1000, 1000),
+    }
+    _, dest_mpv = _rcd.classify_with_runtime_gate(plate_in, {0}, det_mpv, has_label_file=True)
+    check("MPV dengan truck low-conf & car high-conf -> kendaraan/mobil", dest_mpv == "kendaraan/mobil")
+
     # ---------- 6. Hold-out test 10% stratified & anti-leakage ----------
     pool = []
     for i in range(20):

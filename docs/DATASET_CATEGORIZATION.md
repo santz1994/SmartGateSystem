@@ -21,16 +21,21 @@ runtime (`data/`), ground-truth OCR (`dataset_extra/ocr_reference/`), dan atribu
 
 ### Struktur Kategori Fisik v8 (`plat-nomor/categorized/` + `plat-nomor/test/`)
 
+Seluruh folder kategori kecil (`bus`, `truk`, `non_kendaraan/manusia`, `non_kendaraan/pohon_dinding`)
+dan guard *close-up* plat telah melalui **audit visual 100% sesuai golongan kendaraan Perpol No. 7 Tahun 2021**
+(mobil penumpang/MPV/SUV/minibus → `mobil`, sepeda motor roda 2 & 3 → `motor`, mobil barang/truk/pickup niaga → `truk`,
+bus penumpang besar → `bus`, orang saja tanpa kendaraan → `manusia`, background murni tanpa plat/kendaraan → `pohon_dinding`).
+
 | Lokasi | Pool Train/Val | Hold-Out `test/` | Peran | Di-commit? |
 | :--- | ---: | ---: | :--- | :--- |
-| `plat-nomor/categorized/kendaraan/mobil` | 1.045 | 116 | Positif utama (`car` membungkus plat) | Tidak (dataset) |
-| `plat-nomor/categorized/kendaraan/motor` | 622 | 69 | Positif utama (`motorcycle` membungkus plat) | Tidak (dataset) |
-| `plat-nomor/categorized/kendaraan/truk` | 258 | 28 | Positif utama (`truck` membungkus plat) | Tidak (dataset) |
-| `plat-nomor/categorized/kendaraan/bus` | 75 | 8 | Positif utama (`bus` membungkus plat) | Tidak (dataset) |
-| `plat-nomor/categorized/plat_nomor` | 913 | 101 | Close-up plat nomor nyata tanpa bodi kendaraan | Tidak (dataset) |
-| `plat-nomor/categorized/non_kendaraan/manusia` | 43 | 5 | Hard-negative manusia (hanya `5 person`, 0 label plat) | Tidak (dataset) |
-| `plat-nomor/categorized/non_kendaraan/pohon_dinding` | 10 | 1 | Hard-negative background (`.txt` kosong murni) | Tidak (dataset) |
-| **Total dataset deteksi bersih v8** | **2.966** | **328** | **Total 3.294 foto nyata (0 duplikat, 0 leakage)** | Tidak (dataset) |
+| `plat-nomor/categorized/kendaraan/mobil` | 1.215 | 116 | Mobil penumpang (sedan, MPV, SUV, minibus/van — Perpol 7/2021) | Tidak (dataset) |
+| `plat-nomor/categorized/kendaraan/motor` | 642 | 69 | Sepeda motor roda 2 & roda 3 (termasuk pengendara) | Tidak (dataset) |
+| `plat-nomor/categorized/kendaraan/truk` | 76 | 28 | Mobil barang (truk box, bak, tangki, dump, pickup niaga — 100% terverifikasi visual) | Tidak (dataset) |
+| `plat-nomor/categorized/kendaraan/bus` | 10 | 8 | Bus penumpang besar (100% terverifikasi visual, bebas MPV/van) | Tidak (dataset) |
+| `plat-nomor/categorized/plat_nomor` | 990 | 101 | Close-up plat nomor nyata (termasuk hasil *close-up guard* & `web_p_*`) | Tidak (dataset) |
+| `plat-nomor/categorized/non_kendaraan/manusia` | 2 | 5 | Hard-negative manusia murni (orang saja / pegang plat, 0 motor/mobil) | Tidak (dataset) |
+| `plat-nomor/categorized/non_kendaraan/pohon_dinding` | 5 | 1 | Hard-negative background murni (`.txt` kosong, 0 plat/kendaraan) | Tidak (dataset) |
+| **Total dataset deteksi bersih v8** | **2.940** | **328** | **Total 3.268 foto nyata terverifikasi (0 duplikat, 0 leakage, bebas noise)** | Tidak (dataset) |
 
 ### Data Pendukung & Runtime (Dilindungi Penuh — Tidak Pernah Disentuh)
 
@@ -63,8 +68,8 @@ Folder usang yang dikirim ke Recycle Bin via `send2trash`: `plat-nomor/train`,
 
 ### Manifest & 5-Fold Stratified Group CV
 
-- `plat-nomor/categorized/train.txt`: **2.670** citra · `val.txt`: **296** citra · `test.txt`: **328** citra (*hold-out* di `plat-nomor/test/images/`).
-- `plat-nomor/folds/`: **5-Fold Stratified Group CV** (`--multiclass`, `nc=6`, **2.966** citra, **2.963** grup visual unik; `plat-nomor/test/` steril terpisah).
+- `plat-nomor/categorized/train.txt`: **2.646** citra · `val.txt`: **294** citra · `test.txt`: **328** citra (*hold-out* di `plat-nomor/test/images/`).
+- `plat-nomor/folds/`: **5-Fold Stratified Group CV** (`--multiclass`, `nc=6`, **2.940** citra, **2.937** grup visual unik; `plat-nomor/test/` steril terpisah).
 
 > Seluruh folder data bersifat **lokal saja** (`.gitignore`). Foto Wikimedia
 > Commons memiliki syarat lisensi masing-masing sehingga **tidak boleh**
