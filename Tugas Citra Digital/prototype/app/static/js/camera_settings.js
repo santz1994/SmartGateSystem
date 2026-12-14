@@ -40,6 +40,67 @@
   }
   populateSettingsWebcams();
 
+  function buildCardPayload(card) {
+    return {
+      name: card.querySelector('.cs-name')?.value || '',
+      is_active: Boolean(card.querySelector('.cs-active')?.checked),
+      object_detection_enabled: Boolean(card.querySelector('.cs-object-detect')?.checked),
+      source_type: card.querySelector('.cs-source')?.value || 'webcam',
+      direction: card.querySelector('.cs-direction')?.value || 'IN',
+      lane_id: card.querySelector('.cs-lane')?.value || 'LANE_IN',
+      cctv_role: card.querySelector('.cs-role')?.value || 'approach',
+      priority: Number(card.querySelector('.cs-priority')?.value) || 2,
+      rtsp_url: card.querySelector('.cs-rtsp')?.value || '',
+      sub_rtsp_url: card.querySelector('.cs-sub-rtsp')?.value || '',
+      webcam_device_id: card.querySelector('.cs-webcam')?.value || '',
+      assist_source_code: card.querySelector('.cs-assist')?.value || '',
+      roi: [
+        Number(card.querySelector('.cs-roi-x1')?.value) || 0,
+        Number(card.querySelector('.cs-roi-y1')?.value) || 0,
+        Number(card.querySelector('.cs-roi-x2')?.value) || 1,
+        Number(card.querySelector('.cs-roi-y2')?.value) || 1,
+      ],
+    };
+  }
+
+  async function saveCardConfig(card, { reload = false } = {}) {
+    const deviceId = Number(card.dataset.deviceId);
+    const msgEl = card.querySelector('.cs-msg');
+    if (msgEl) msgEl.textContent = 'Menyimpan konfigurasi & hot-reload…';
+    const { ok, data } = await postJSON(`/api/cameras/${deviceId}/config`, buildCardPayload(card));
+    const text = ok
+      ? 'Konfigurasi tersimpan & worker berhasil di-hot-reload.'
+      : (data.error || 'Gagal menyimpan konfigurasi kamera.');
+    if (msgEl) msgEl.textContent = text;
+    if (ok) {
+      delete card.dataset.dirty;
+      if (reload) setTimeout(() => window.location.reload(), 650);
+    }
+    return { ok, text };
+  }
+
+  $('#g-cam-probe')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    const msg = $('#g-cam-msg');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('Browser tidak mendukung akses daftar webcam.', 'bad');
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      stream.getTracks().forEach((t) => t.stop());
+      await populateSettingsWebcams();
+      if (msg) msg.textContent = 'Daftar perangkat webcam berhasil dimuat — silakan pilih lalu klik Simpan.';
+      showToast('Daftar perangkat webcam diperbarui.', 'ok');
+    } catch (err) {
+      if (msg) msg.textContent = `Izin webcam ditolak/gagal: ${err.message}`;
+      showToast(`Gagal memuat daftar webcam: ${err.message}`, 'bad');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('#g-cam-save')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     const msg = $('#g-cam-msg');
@@ -51,9 +112,28 @@
         cross_lane_assist_enabled: Boolean($('#g-cross-assist')?.checked),
         cross_dir_cooldown_seconds: Number($('#g-cross-cooldown')?.value) || 15,
       });
-      const text = ok ? 'Pengaturan global 4CH tersimpan & worker di-reload.' : (data.error || 'Gagal menyimpan.');
+      if (!ok) {
+        const errText = data.error || 'Gagal menyimpan pengaturan global.';
+        msg.textContent = errText;
+        showToast(errText, 'bad');
+        return;
+      }
+      // Simpan juga seluruh kartu slot kamera yang sempat diubah sebelum klik tombol atas.
+      const dirtyCards = Array.from(camSettingsList.querySelectorAll('.cam-setting-card[data-dirty="1"]'));
+      let failed = 0;
+      for (const card of dirtyCards) {
+        const res = await saveCardConfig(card, { reload: false });
+        if (!res.ok) failed += 1;
+      }
+      const savedSlots = dirtyCards.length - failed;
+      const text = failed > 0
+        ? `Pengaturan global tersimpan, tetapi ${failed} slot gagal disimpan (cek pesan di kartu slot).`
+        : (savedSlots > 0
+            ? `Pengaturan global & ${savedSlots} perubahan slot kamera tersimpan dan di-hot-reload.`
+            : 'Pengaturan global 4CH tersimpan & worker di-reload.');
       msg.textContent = text;
-      showToast(text, ok ? 'ok' : 'bad');
+      showToast(text, failed > 0 ? 'warn' : 'ok');
+      if (savedSlots > 0 && failed === 0) setTimeout(() => window.location.reload(), 650);
     } catch (err) {
       showToast(`Gagal menyimpan pengaturan global: ${err.message}`, 'bad');
     } finally {
@@ -73,8 +153,17 @@
     const roiCanvas = card.querySelector('.roi-canvas');
 
     drawRoiPreview(card);
+    card.querySelectorAll('input, select').forEach((el) => {
+      el.addEventListener('change', () => {
+        card.dataset.dirty = '1';
+        if (msgEl) msgEl.textContent = 'Perubahan belum disimpan — klik Simpan & Hot-Reload.';
+      });
+    });
     card.querySelectorAll('.cs-roi-x1, .cs-roi-y1, .cs-roi-x2, .cs-roi-y2').forEach((inp) => {
-      inp.addEventListener('input', () => drawRoiPreview(card));
+      inp.addEventListener('input', () => {
+        card.dataset.dirty = '1';
+        drawRoiPreview(card);
+      });
     });
 
     dirSel?.addEventListener('change', () => {
@@ -152,36 +241,10 @@
 
     card.querySelector('.cs-save')?.addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
-      msgEl.textContent = 'Menyimpan konfigurasi & hot-reload…';
       btn.disabled = true;
-      const payload = {
-        name: card.querySelector('.cs-name')?.value || '',
-        is_active: Boolean(card.querySelector('.cs-active')?.checked),
-        object_detection_enabled: Boolean(card.querySelector('.cs-object-detect')?.checked),
-        source_type: sourceSel?.value || 'webcam',
-        direction: dirSel?.value || 'IN',
-        lane_id: laneSel?.value || 'LANE_IN',
-        cctv_role: card.querySelector('.cs-role')?.value || 'approach',
-        priority: Number(card.querySelector('.cs-priority')?.value) || 2,
-        rtsp_url: card.querySelector('.cs-rtsp')?.value || '',
-        sub_rtsp_url: card.querySelector('.cs-sub-rtsp')?.value || '',
-        webcam_device_id: card.querySelector('.cs-webcam')?.value || '',
-        assist_source_code: card.querySelector('.cs-assist')?.value || '',
-        roi: [
-          Number(card.querySelector('.cs-roi-x1')?.value) || 0,
-          Number(card.querySelector('.cs-roi-y1')?.value) || 0,
-          Number(card.querySelector('.cs-roi-x2')?.value) || 1,
-          Number(card.querySelector('.cs-roi-y2')?.value) || 1,
-        ],
-      };
       try {
-        const { ok, data } = await postJSON(`/api/cameras/${deviceId}/config`, payload);
-        const text = ok
-          ? 'Konfigurasi tersimpan & worker berhasil di-hot-reload.'
-          : (data.error || 'Gagal menyimpan konfigurasi kamera.');
-        msgEl.textContent = text;
+        const { ok, text } = await saveCardConfig(card, { reload: true });
         showToast(text, ok ? 'ok' : 'bad');
-        if (ok) setTimeout(() => window.location.reload(), 650);
       } catch (err) {
         showToast(`Gagal menyimpan konfigurasi: ${err.message}`, 'bad');
       } finally {

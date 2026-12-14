@@ -1,7 +1,7 @@
 # Laporan Audit & Rencana Arsitektur Multi-Kamera 4 Channel (4CH) — Smart Gate System
 
 **Tanggal:** 7 Desember 2026  
-**Status:** **SELESAI DIIMPLEMENTASIKAN (Fase 1–4)** — `tests/test_pipeline.py` (**197 pemeriksaan lulus**)  
+**Status:** **SELESAI DIIMPLEMENTASIKAN (Fase 1–4 + Optimasi v8 & `ApproachEvidenceCache`)** — `tests/test_pipeline.py` (**496 pemeriksaan lulus**)  
 **Target Topologi:** 4 Kamera (`2 IN`: Approach + Gate, `2 OUT`: Approach + Gate) dengan opsi *Controlled Cross-Lane Assist*  
 **Sumber Video:** Hybrid — **IP Camera RTSP** (produksi) + **USB Webcam / Browser WebRTC** (demo/prototipe)  
 **Target Hardware:** PC/Laptop **CPU-only** (4–8 Core, RAM 8–16 GB, ONNX Runtime + PaddleOCR)
@@ -76,7 +76,8 @@ Berdasarkan pengukuran aktual di [LAPORAN_KP_TEMUAN.md](LAPORAN_KP_TEMUAN.md) da
 | **Adaptive Frame Sampling** | Idle: `0,5 FPS` (hanya motion check); Aktif kendaraan: `2–3 FPS` (maks 3–5 frame per sesi) | Menekan beban decode dan mencegah antrean penuh saat kendaraan berhenti di depan palang. |
 | **Semaphore (`SGS_MAX_CONCURRENT_INFER`)** | CPU 4 core / 8 thread: **`1`** (`SGS_CPU_THREADS=4`); CPU 8 core / 16 thread: **`2`** (`SGS_CPU_THREADS=3`) | Menjaga total thread aktif $\le$ jumlah core fisik agar tidak terjadi *thread contention*. |
 | **Latest-Frame-Only Priority Queue** | Antrean terbatas **`maxsize=1` per kamera** (frame baru menimpa frame lama yang belum diproses) + **Prioritas `GATE` > `APPROACH` > `ASSIST`** + **TTL frame 1,5 detik** | Menghilangkan *queue buildup* selamanya: sistem tidak pernah membuang CPU untuk memproses frame basi dari 5 detik lalu. |
-| **Anggaran OCR Keras** | Pertahankan `MAX_OCR_CALLS_FAST = 2` dan `MAX_OCR_CALLS_FULL = 6` + *early-exit* bila `strong()` tercapai | Menjaga batas atas waktu eksekusi deterministik walau 2 jalur aktif serentak. |
+| **Anggaran OCR Keras & Upscale Lanczos** | Pertahankan `MAX_OCR_CALLS_FAST = 1`, `MAX_OCR_CALLS_FULL = 2` + *early-exit* + upscale otomatis `INTER_LANCZOS4` (`< 56 px → 64 px`) + mode **Plat-Only** default di kamera `gate` | Menjaga batas atas waktu eksekusi deterministik (`±161–175 ms` mode cepat di `onnxruntime`) walau 2 jalur aktif serentak sekaligus menjaga akurasi karakter plat jarak jauh. |
+| **Buffer Sementara Kamera `approach` (`ApproachEvidenceCache`)** | Cache RAM per jalur (`LANE_IN` / `LANE_OUT`), TTL `25 detik`, **non-persisten** (tidak menulis `gate_logs` & tidak membuka modal sendiri) | Memperkuat akurasi kamera `gate` **`+6%`** (`approach_corroborated=True`) saat plat cocok; bila konflik, kamera `gate` (terdekat) menang mutlak. |
 | **Resolusi Stream** | **Sub-stream** (`640×360` / `720p` @ 10–15 FPS) untuk *live preview* UI & *motion check*; **Main-stream** (`1280×720` atau `1920×1080` *on-demand* / crop ROI) untuk inferensi | Mengurangi beban decode CPU & bandwidth jaringan LAN hingga 60–70%. |
 
 ---
@@ -116,10 +117,10 @@ flowchart LR
 
 | Kode Kamera (`code`) | Nama Perangkat | Jalur (`lane_id`) | Arah (`direction`) | Peran (`cctv_role`) | Jarak & Fokus Optimal | Prioritas Antrean | Bobot Voting |
 | :--- | :--- | :---: | :---: | :---: | :--- | :---: | :---: |
-| `cam_in_approach` | CCTV 1 - Pendekatan Masuk | `LANE_IN` | `IN` | `approach` | 8–12 m, konteks kendaraan + baca awal plat depan | 2 (Normal) | `1.0` |
-| `cam_in_gate` | CCTV 2 - Gate Masuk | `LANE_IN` | `IN` | `gate` | 2–3 m, detail tinggi plat depan + stiker QR | 1 (Tinggi) | `2.0` |
-| `cam_out_approach` | CCTV 3 - Pendekatan Keluar | `LANE_OUT` | `OUT` | `approach` | 8–12 m dari dalam area, baca awal plat keluar | 2 (Normal) | `1.0` |
-| `cam_out_gate` | CCTV 4 - Gate Keluar | `LANE_OUT` | `OUT` | `gate` | 2–3 m di palang keluar, detail plat + pemicu *pairing* `dwell_minutes` | 1 (Tinggi) | `2.0` |
+| `cam_in_approach` | CCTV 1 - Pendekatan Masuk | `LANE_IN` | `IN` | `approach` | 8–12 m, *Vehicle-First* + pra-baca sementara di RAM (TTL `25 dtk`, non-persist) | 2 (Normal) | `1.0` (+6% boost) |
+| `cam_in_gate` | CCTV 2 - Gate Masuk | `LANE_IN` | `IN` | `gate` | 2–3 m, default **Plat-Only** (`object_detection_enabled=0`), penentu utama & modal konfirmasi ≥ `77%` | 1 (Tinggi) | `2.0` (Prioritas Mutlak) |
+| `cam_out_approach` | CCTV 3 - Pendekatan Keluar | `LANE_OUT` | `OUT` | `approach` | 8–12 m dari dalam area, pra-baca sementara di RAM (TTL `25 dtk`, non-persist) | 2 (Normal) | `1.0` (+6% boost) |
+| `cam_out_gate` | CCTV 4 - Gate Keluar | `LANE_OUT` | `OUT` | `gate` | 2–3 m di palang keluar, default **Plat-Only**, penentu utama & pemicu *pairing* `dwell_minutes` | 1 (Tinggi) | `2.0` (Prioritas Mutlak) |
 
 ### 4.2 Jawaban Arsitektural: Bagaimana Jika Kamera Sisi Lain Membantu Membaca (*Cross-Lane Assist*)?
 

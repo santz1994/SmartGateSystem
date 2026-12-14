@@ -3197,7 +3197,63 @@ def test_stage1_to_4_optimizations_and_modal() -> None:
             r_csv = admin_c.get("/api/logs/export.csv")
             csv_txt = r_csv.data.decode("utf-8")
             check("log modal aman diekspor di /api/logs/export.csv", r_csv.status_code == 200 and "F8821AB" in csv_txt and "F9911CD" in csv_txt)
+
+            # 5) Uji ApproachEvidenceCache: sementara di RAM, auto-expire, perkuat gate, & prioritas terdekat menang
+            _service.APPROACH_CACHE.clear()
+            _service.APPROACH_CACHE.put("LANE_IN", "B 1234 XYZ", 0.84, camera_code="cam_in_approach", ttl_seconds=10.0, now=100.0)
+            check("approach cache hit dalam TTL", _service.APPROACH_CACHE.match("LANE_IN", "B1234XYZ", ttl_seconds=10.0, now=105.0) is not None)
+            check("approach cache auto-expire lewat TTL", _service.APPROACH_CACHE.match("LANE_IN", "B1234XYZ", ttl_seconds=10.0, now=115.0) is None)
+
+            # Simulasi approach baca B1234XYZ (sementara, persist=False -> 0 log baru di DB)
+            logs_before = _db.count_gate_logs()
+            res_appr = _service.evaluate(
+                [("cam_in_approach_1", img, "approach")],
+                source="cctv",
+                persist=False,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_approach",
+                object_detect=False,
+            )
+            check("approach preview: approach_cached == True & tidak menulis gate_logs", res_appr.approach_cached is True and _db.count_gate_logs() == logs_before)
+
+            # Gate baca plat sama (conf 0.81) -> diperkuat +0.06 menjadi 0.87
+            ocr.read_plate_robust = lambda *a, **kw: ("B1234XYZ", 0.81, "mock")
+            ocr.read_plate = ocr.read_plate_robust
+            res_gate_boost = _service.evaluate(
+                [("cam_in_gate_1", img, "gate")],
+                source="cctv",
+                persist=False,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_gate",
+                object_detect=False,
+            )
+            check(
+                "gate baca plat sama -> approach_corroborated=True & conf naik 0.81 -> 0.87",
+                res_gate_boost.approach_corroborated is True and abs(res_gate_boost.plate_confidence - 0.87) < 1e-4,
+                f"(dapat corr={res_gate_boost.approach_corroborated}, conf={res_gate_boost.plate_confidence})",
+            )
+
+            # Konflik: approach baca D9999ZZ, gate (terdekat) baca B1234XYZ -> gate menang mutlak!
+            _service.APPROACH_CACHE.clear()
+            _service.APPROACH_CACHE.put("LANE_IN", "D 9999 ZZ", 0.96, camera_code="cam_in_approach")
+            res_gate_win = _service.evaluate(
+                [("cam_in_gate_1", img, "gate")],
+                source="cctv",
+                persist=False,
+                fast=True,
+                direction="IN",
+                camera_code="cam_in_gate",
+                object_detect=False,
+            )
+            check(
+                "konflik approach vs gate -> prioritas terdekat (gate) tetap menang (B1234XYZ, bukan D9999ZZ)",
+                res_gate_win.plate_text == "B1234XYZ" and res_gate_win.approach_corroborated is False,
+                f"(dapat plate={res_gate_win.plate_text}, corr={res_gate_win.approach_corroborated})",
+            )
         finally:
+            _service.APPROACH_CACHE.clear()
             _dy.detect_objects = orig_det_obj
             ocr.read_plate_robust = orig_read_robust
             ocr.read_plate = orig_read_plate

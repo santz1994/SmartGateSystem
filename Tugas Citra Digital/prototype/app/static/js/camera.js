@@ -256,8 +256,11 @@
     if (gmTitle) gmTitle.textContent = plate;
 
     if (gmDetails) {
+      const boostNote = data.approach_corroborated
+        ? ` (+${Math.round((Number(data.approach_boost) || 0) * 100)}% diperkuat Approach)`
+        : '';
       const rows = [
-        ['Skor Keyakinan', `${(conf * 100).toFixed(1)}% (ambang modal ${(threshold * 100).toFixed(0)}%)`],
+        ['Skor Keyakinan', `${(conf * 100).toFixed(1)}%${boostNote} (ambang modal ${(threshold * 100).toFixed(0)}%)`],
         ['Arah / Kamera', `${direction} — ${slot.name} (${slot.code})`],
       ];
       if (isReg && mv) {
@@ -409,7 +412,10 @@
         if (i) await new Promise((resolve) => setTimeout(resolve, 150));
         form.append('images', await snapSlotBlob(slot), `${slot.code}_${i + 1}.jpg`);
       }
-      const autoSave = !persist && Boolean($('#cam-auto-save')?.checked);
+      // Kamera approach hanya menyimpan sementara di RAM (tidak auto-simpan log permanen
+      // & tidak membuka modal gerbang — prioritas keputusan adalah kamera gate terdekat).
+      const isApproachPreview = !persist && slot.role === 'approach';
+      const autoSave = !persist && !isApproachPreview && Boolean($('#cam-auto-save')?.checked);
       const params = new URLSearchParams({
         persist: (persist || autoSave) ? '1' : '0',
         persist_only_if_plate: autoSave ? '1' : '0',
@@ -433,18 +439,29 @@
       drawSlotDetections(slot, data);
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       const detectModeTag = slot.objectDetect ? 'Objek + Plat' : 'Plat-Only';
+      const approachTag = data.approach_cached
+        ? ' · Pra-baca disimpan sementara (RAM)'
+        : (data.approach_corroborated
+            ? ` · Diperkuat Approach (+${Math.round((Number(data.approach_boost) || 0) * 100)}%)`
+            : '');
       const modeTag = persist
-        ? ` (3 frame, simpan log, ${detectModeTag})`
-        : (autoSave ? (data.log_id ? ` (auto-simpan Log #${data.log_id}, ${detectModeTag})` : ` (auto-simpan aktif, ${detectModeTag})`) : ` (preview cepat, ${detectModeTag})`);
+        ? ` (3 frame, simpan log, ${detectModeTag}${approachTag})`
+        : (autoSave ? (data.log_id ? ` (auto-simpan Log #${data.log_id}, ${detectModeTag}${approachTag})` : ` (auto-simpan aktif, ${detectModeTag}${approachTag})`) : ` (preview cepat, ${detectModeTag}${approachTag})`);
       resultBox.insertAdjacentHTML(
         'afterbegin',
         `<p class="muted small">Sumber: <code>${esc(slot.code)}</code> (${esc(slot.direction)} / ${esc(slot.role)}) · Waktu baca: ${elapsed} dtk${modeTag}</p>`
       );
       const logNote = data.log_id ? ` · Log #${data.log_id} tersimpan` : (data.log_deduped ? ' · Duplikat ditahan' : '');
-      slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${(data.plate_confidence * 100).toFixed(0)}%) — ${data.decision_label}${logNote} · ${elapsed} dtk`;
-      if (globalStatus) globalStatus.textContent = `Terakhir: ${slot.code} → ${data.plate_text || '—'}${logNote} (${elapsed} dtk)`;
+      if (isApproachPreview && data.approach_cached && data.plate_text) {
+        slot.statusEl.textContent = `Pra-baca Approach: ${data.plate_text} (${(data.plate_confidence * 100).toFixed(0)}%) — disimpan sementara untuk perkuat Gate · ${elapsed} dtk`;
+      } else {
+        slot.statusEl.textContent = `Plat: ${data.plate_text || 'tidak terbaca'} (${(data.plate_confidence * 100).toFixed(0)}%) — ${data.decision_label}${approachTag}${logNote} · ${elapsed} dtk`;
+      }
+      if (globalStatus) globalStatus.textContent = `Terakhir: ${slot.code} → ${data.plate_text || '—'}${approachTag}${logNote} (${elapsed} dtk)`;
 
-      openGateModal(slot, data);
+      if (!isApproachPreview) {
+        openGateModal(slot, data);
+      }
     } catch (err) {
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       slot.statusEl.textContent = `Gagal: ${err.message} (${elapsed} dtk)`;
@@ -465,19 +482,41 @@
 
   async function startSlot(slot) {
     if (!slot.active || slot.source !== 'webcam') return;
+    if (slot.stream) {
+      slot.stream.getTracks().forEach((t) => t.stop());
+      slot.stream = null;
+    }
     try {
       const devId = slot.deviceSelect?.value || slot.savedWebcamId || '';
-      slot.stream = await navigator.mediaDevices.getUserMedia({
-        video: devId ? { deviceId: { exact: devId }, width: { ideal: 1280 } } : { facingMode: 'environment', width: { ideal: 1280 } },
-        audio: false,
-      });
+      try {
+        slot.stream = await navigator.mediaDevices.getUserMedia({
+          video: devId ? { deviceId: { exact: devId }, width: { ideal: 1280 } } : { facingMode: 'environment', width: { ideal: 1280 } },
+          audio: false,
+        });
+      } catch (innerErr) {
+        if (devId && (innerErr.name === 'OverconstrainedError' || innerErr.name === 'NotFoundError')) {
+          slot.savedWebcamId = '';
+          slot.stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment', width: { ideal: 1280 } },
+            audio: false,
+          });
+        } else {
+          throw innerErr;
+        }
+      }
       slot.video.srcObject = slot.stream;
-      slot.statusEl.textContent = 'Webcam aktif.';
+      const activeTrack = slot.stream.getVideoTracks()[0];
+      const activeDevId = activeTrack?.getSettings?.()?.deviceId || devId;
+      if (activeDevId) slot.savedWebcamId = activeDevId;
+      slot.statusEl.textContent = `Webcam aktif${activeTrack?.label ? ` (${activeTrack.label})` : ''}.`;
       if (slot.statusBadge) {
         slot.statusBadge.textContent = 'ONLINE';
         slot.statusBadge.className = 'badge cam-ONLINE slot-status-badge';
       }
-      fillAllSlotWebcams();
+      await fillAllSlotWebcams();
+      if (slot.deviceSelect && activeDevId) {
+        slot.deviceSelect.value = activeDevId;
+      }
     } catch (err) {
       slot.statusEl.textContent = `Kamera gagal: ${err.message}`;
     }
@@ -557,6 +596,10 @@
     el.querySelector('.slot-start')?.addEventListener('click', () => startSlot(slot));
     el.querySelector('.slot-stop')?.addEventListener('click', () => stopSlot(slot));
     el.querySelector('.slot-scan')?.addEventListener('click', () => scanSlot(slot, true));
+    slot.deviceSelect?.addEventListener('change', () => {
+      slot.savedWebcamId = slot.deviceSelect.value || '';
+      if (slot.stream) startSlot(slot);
+    });
     slot.objToggleBtn?.addEventListener('click', () => {
       slot.objectDetect = !slot.objectDetect;
       updateSlotObjectBtn(slot);

@@ -3,6 +3,31 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-14 (v8 Operational Polish, Approach Cache & KP Figures)] — Akselerasi `onnxruntime`, Mode Plat-Only Gate, Modal Konfirmasi ≥ 77%, Upscale Lanczos, `ApproachEvidenceCache`, & Paket Gambar KP
+
+### Added
+- **Mode Kamera Depan Gerbang Plat-Only & Toggle Deteksi Objek (`app/db/schema.py`, `app/db/cameras_repo.py`, `app/routes/cameras.py`, `app/routes/dashboard.py`, `app/templates/camera.html`, `app/templates/camera_settings.html`)**:
+  - Kolom `object_detection_enabled` (migrasi `ALTER TABLE` idempoten; default `0` untuk `gate`, `1` untuk `approach`), alias rute `/camera-settings` & `PUT /api/cameras/<id>`, checkbox konfigurasi per slot, toggle cepat per slot & global di `/camera`, serta dukungan parameter `object_detect=0/1` di `POST /api/evaluate`.
+- **Kebijakan Kendaraan Terdaftar & Modal Konfirmasi Satpam (≥ 77%) (`app/config.py`, `app/fusion.py`, `app/service.py`, `app/routes/logs.py`, `app/static/js/camera.js`, `app/static/style.css`)**:
+  - Setting `registered_only_auto_open=1.0` & `modal_confidence_threshold=0.77`, parameter `registered_only` pada `fusion.decide()`, endpoint `POST /api/gate/confirm` (`confirm_registered` dengan verifikasi ulang fail-safe `master_vehicles`, `bypass`, `reject`) yang mencatat `gate_logs` + `audit_logs` (`GATE_CONFIRM_REGISTERED`, `MANUAL_OVERRIDE`, `REJECTED`), serta modal konfirmasi otomatis di `/camera` dengan jeda/lanjut auto-scan dan cooldown 25 detik.
+- **`ApproachEvidenceCache` — Buffer Sementara RAM (TTL 25 detik) (`app/service.py`, `app/config.py`, `app/static/js/camera.js`)**:
+  - Kamera `approach` menyimpan pra-baca valid sementara di RAM (`TTL 25 dtk`, non-persisten — tidak menulis `gate_logs` permanen & tidak membuka modal sendiri). Saat kamera `gate` (terdekat) membaca plat yang sama pada jalur sama, skor keyakinan diperkuat **`+6%`** (`approach_corroborated=True`); saat konflik, kamera `gate` tetap menang mutlak.
+- **Paket Gambar Akademik Laporan KP 300 DPI (`tools/generate_kp_figures.py`, `docs/images/laporan_kp/`)**:
+  - Generator reprodusibel untuk 8 gambar siap cetak 300 DPI (`01_perbandingan_yolov11n_vs_yolov8n_v8.png` s.d. `08_uji_vehicle_first_dan_gate_mode.png`) + katalog caption akademik `DAFTAR_GAMBAR_KP.md`, tertaut di `docs/LAPORAN_KP_TEMUAN.md`.
+- **Unit Test Regresi (`tests/test_pipeline.py`)**: Penambahan 38 pemeriksaan baru (guard `<= 40%` area, mode Plat-Only, `onnxruntime`, `registered_only`, `/api/gate/confirm`, `valid_until = hari ini`, durasi booking 0 detik, RBAC read-only `satpam` `/bookings`, `PUT /api/cameras/<id>`, dan `ApproachEvidenceCache`) — total **496/496 pemeriksaan lulus (0 failed, 0 errors)**.
+
+### Fixed
+- **Akselerasi ONNX CPU & Anggaran OCR (`app/pipeline.py`, `app/detect_yolo.py`, `app/service.py`)**:
+  - Instalasi `onnxruntime` (`ORT_ENABLE_ALL`) di `.venv` menurunkan latensi detektor CPU lokal dari `154,27 ms` (`P95 322,48 ms`) menjadi **`94,78 ms` (`P95 103,62 ms`)** (**38,6% lebih cepat**).
+  - Pemangkasan `MAX_OCR_CALLS_FAST=1`, `MAX_OCR_CALLS_FULL=2`, *tight crop* YOLO (`OCR_PADDING_X=0.08`, `OCR_PADDING_Y=0.10`), menonaktifkan fallback `detect_plates_classic()` & `frame_text_candidate()` saat YOLO aktif di mode cepat, serta guard geometris `plate_inside_vehicle()` (`pw <= vw`, `ph <= vh`, `plate_area <= 40% vehicle_area`).
+- **OCR Plat Kecil/Jauh (`app/ocr.py`, `app/service.py`)**: Upscale otomatis crop `< 56 px → 64 px` memakai `cv2.INTER_LANCZOS4` sebelum `PP-OCRv6_medium_rec` mencegah karakter tipis menyatu (`kg_00102.jpg` kini terbaca tepat **`L1798XF`** `82,43%`, bukan `D`).
+- **Presisi Overlay 1:1 & UI Multi-Kamera (`app/service.py`, `app/static/js/camera.js`, `app/static/js/camera_settings.js`, `app/templates/camera_settings.html`)**:
+  - Menambahkan `frame_width`/`frame_height` di payload evaluasi + perhitungan `object-fit: contain` agar kotak overlay menempel tepat 1:1.
+  - Tombol **Simpan Pengaturan Global** ikut menyimpan seluruh kartu slot yang berubah (`data-dirty="1"`), penambahan tombol **Muat Daftar Webcam**, dan perpindahan stream webcam *real-time* saat dropdown perangkat di `/camera` diubah.
+- **Audit `/vehicles` & `/bookings` (`app/db/vehicles_repo.py`, `app/routes/vehicles.py`, `app/templates/bookings.html`, `app/templates/base.html`)**: Perbaikan batas `valid_until >= date('now', 'localtime')` di `find_vehicle()`, penolakan booking durasi 0 detik (`valid_from >= valid_until`), serta akses *read-only* `GET /bookings` dan tautan menu bagi `satpam`.
+
+---
+
 ## [2026-12-14 (v8 Multi-Class Weights Integration)] — Integrasi Penuh Bobot YOLOv11n & YOLOv8n v8 (6 Kelas), Perbaikan Loader/Generasi, & Pemutakhiran `/training`
 
 ### Added

@@ -430,6 +430,18 @@ def _read_paddle_rec_only(crop: Any) -> tuple[str, float]:
     model = _paddle_rec_model()
     if model is None or getattr(crop, "size", 0) == 0:
         return "", 0.0
+    # Crop plat jarak jauh (tinggi < 56 px, mis. 28x97) mudah menyatukan huruf
+    # tipis berdampingan (seperti "L 1" terbaca "D") saat di-resize bilinear di
+    # dalam recognizer. Upscale ringan dengan INTER_LANCZOS4 menjaga tepi stroke.
+    h, w = crop.shape[:2]
+    if 0 < h < 56 and w > 0:
+        cv2 = _cv2()
+        scale = 64.0 / float(h)
+        crop = cv2.resize(
+            crop,
+            (max(1, int(round(w * scale))), 64),
+            interpolation=cv2.INTER_LANCZOS4,
+        )
     texts: list[str] = []
     scores: list[float] = []
     for item in model.predict(input=crop, batch_size=1):

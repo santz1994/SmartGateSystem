@@ -106,6 +106,9 @@ class EvaluationResult:
     modal_confidence_threshold: float = 0.77
     plate_crop_url: str | None = None
     object_detect: bool = True
+    approach_cached: bool = False
+    approach_corroborated: bool = False
+    approach_boost: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -132,6 +135,9 @@ class EvaluationResult:
             "modal_confidence_threshold": self.modal_confidence_threshold,
             "plate_crop_url": self.plate_crop_url,
             "object_detect": self.object_detect,
+            "approach_cached": self.approach_cached,
+            "approach_corroborated": self.approach_corroborated,
+            "approach_boost": self.approach_boost,
             "snapshot_url": self.snapshot_url,
             "log_id": self.log_id,
             "log_deduped": self.log_deduped,
@@ -302,6 +308,104 @@ class LatestFramePriorityQueue:
 
 
 INFERENCE_QUEUE = LatestFramePriorityQueue()
+
+
+@dataclass
+class ApproachEvidence:
+    """Hasil baca sementara kamera approach (in-memory only, auto-expire sesuai TTL)."""
+
+    plate_text: str
+    confidence: float
+    camera_code: str
+    vehicle_classes: tuple[str, ...]
+    created_at: float
+
+
+class ApproachEvidenceCache:
+    """Buffer sementara hasil kamera ``approach`` per jalur (tidak pernah disimpan ke DB).
+
+    Saat kendaraan mendekat di kamera ``approach``, pembacaan valid disimpan
+    sementara selama ``ttl_seconds`` (default 25 detik). Ketika kendaraan tiba
+    di kamera ``gate`` (prioritas terdekat), hasil ``gate`` yang cocok dengan
+    buffer ``approach`` mendapat penguatan persentase keyakinan. Bila berbeda,
+    kamera ``gate`` tetap menang mutlak.
+    """
+
+    def __init__(self, max_per_lane: int = 12) -> None:
+        self._lock = threading.Lock()
+        self._max_per_lane = max(2, int(max_per_lane))
+        self._lanes: dict[str, list[ApproachEvidence]] = {}
+
+    def _prune_locked(self, lane_id: str, ttl_seconds: float, now: float) -> list[ApproachEvidence]:
+        items = self._lanes.get(lane_id, [])
+        fresh = [it for it in items if (now - it.created_at) <= ttl_seconds]
+        if fresh:
+            self._lanes[lane_id] = fresh[-self._max_per_lane :]
+        else:
+            self._lanes.pop(lane_id, None)
+        return self._lanes.get(lane_id, [])
+
+    def put(
+        self,
+        lane_id: str,
+        plate_text: str,
+        confidence: float,
+        *,
+        camera_code: str = "",
+        vehicle_classes: Iterable[str] = (),
+        ttl_seconds: float = 25.0,
+        now: float | None = None,
+    ) -> None:
+        key = db.normalize_plate_key(plate_text)
+        if not key:
+            return
+        ts = time.monotonic() if now is None else float(now)
+        lane = str(lane_id or "LANE_IN").upper()
+        with self._lock:
+            fresh = self._prune_locked(lane, max(1.0, float(ttl_seconds)), ts)
+            fresh = [it for it in fresh if db.normalize_plate_key(it.plate_text) != key]
+            fresh.append(
+                ApproachEvidence(
+                    plate_text=key,
+                    confidence=round(float(confidence), 4),
+                    camera_code=str(camera_code or ""),
+                    vehicle_classes=tuple(vehicle_classes),
+                    created_at=ts,
+                )
+            )
+            self._lanes[lane] = fresh[-self._max_per_lane :]
+
+    def match(
+        self,
+        lane_id: str,
+        plate_text: str | None,
+        *,
+        ttl_seconds: float = 25.0,
+        consume: bool = False,
+        now: float | None = None,
+    ) -> ApproachEvidence | None:
+        key = db.normalize_plate_key(plate_text)
+        if not key:
+            return None
+        ts = time.monotonic() if now is None else float(now)
+        lane = str(lane_id or "LANE_IN").upper()
+        with self._lock:
+            fresh = self._prune_locked(lane, max(1.0, float(ttl_seconds)), ts)
+            found = next((it for it in reversed(fresh) if db.normalize_plate_key(it.plate_text) == key), None)
+            if found is not None and consume:
+                remaining = [it for it in fresh if db.normalize_plate_key(it.plate_text) != key]
+                if remaining:
+                    self._lanes[lane] = remaining
+                else:
+                    self._lanes.pop(lane, None)
+            return found
+
+    def clear(self) -> None:
+        with self._lock:
+            self._lanes.clear()
+
+
+APPROACH_CACHE = ApproachEvidenceCache()
 
 # Debounce log: plat sama dalam jendela ini tidak dicatat ganda — satu
 # kendaraan = satu kejadian (sliding window: selama plat terus muncul, duplikat
@@ -597,7 +701,15 @@ def _process_frame(
         def eval_candidate(index: int, det: pipeline.Detection) -> None:
             nonlocal stop, ocr_calls
             raw = det.meta.get("raw_crop")
-            primary = raw if getattr(raw, "size", 0) else det.crop
+            # Jika raw_crop kecil (< 56 px, kendaraan agak jauh), gunakan det.crop
+            # yang sudah di-upscale INTER_LANCZOS4 ke tinggi 64 px agar huruf
+            # tipis berdampingan (mis. "L 1") tidak menyatu menjadi "D".
+            if getattr(raw, "size", 0) and raw.shape[0] >= 56:
+                primary = raw
+            elif getattr(det.crop, "size", 0):
+                primary = det.crop
+            else:
+                primary = raw
             vehicle_class = det.meta.get("vehicle_class")
             # Mode cepat (fast=True): HANYA pakai crop ketat dari kotak YOLO
             # (padding 8% X, 10% Y) — tidak memanggil grow_to_text_line maupun
@@ -928,6 +1040,59 @@ def evaluate(
 
     sources = len({f.cctv_role or f.label for f in frames if not f.is_assist}) or 1
 
+    # --- Penguatan Sementara Kamera Approach -> Kamera Gate (Prioritas Terdekat) ---
+    # Kamera approach menyimpan hasil sementara di RAM (TTL singkat, tidak permanen).
+    # Kamera gate (terdekat) adalah penentu utama; bila approach baru saja membaca
+    # plat yang SAMA di jalur yang sama, akurasi gate diperkuat. Bila berbeda,
+    # kamera gate tetap menang mutlak.
+    approach_ttl = float(thresholds.get("approach_cache_ttl_seconds", 25.0))
+    approach_bonus_cfg = float(thresholds.get("approach_corroboration_bonus", 0.06))
+    primary_roles = {f.cctv_role for f in frames if not f.is_assist and f.cctv_role}
+    approach_cached = False
+    approach_corroborated = False
+    approach_boost = 0.0
+
+    if primary_roles == {"approach"} and plate_text:
+        APPROACH_CACHE.put(
+            norm_lane,
+            plate_text,
+            plate_confidence,
+            camera_code=camera_code or "",
+            vehicle_classes={c for f in frames for c in f.vehicle_classes},
+            ttl_seconds=approach_ttl,
+        )
+        approach_cached = True
+    elif "gate" in primary_roles and plate_text:
+        corroboration = APPROACH_CACHE.match(
+            norm_lane,
+            plate_text,
+            ttl_seconds=approach_ttl,
+            consume=bool(persist),
+        )
+        if corroboration is not None:
+            approach_corroborated = True
+            approach_boost = round(max(0.0, min(0.15, approach_bonus_cfg)), 4)
+            plate_confidence = round(min(0.99, plate_confidence + approach_boost), 4)
+            sources = max(sources, 2)
+            scores = fusion.fuse_scores(
+                [plate_confidence],
+                [f.sticker_confidence for f in frames if f.sticker_confidence > 0],
+                sources,
+                thresholds.get("multi_camera_bonus", 0.05),
+            )
+            decision, reason = fusion.decide(
+                plate_text=plate_text,
+                plate_confidence=plate_confidence,
+                sticker_code=sticker_code,
+                sticker_confidence=sticker_confidence,
+                fused_score=scores.fused_score,
+                match=match,
+                vehicle_booking=vbooking,
+                thresholds=thresholds,
+                registered_only=registered_only,
+            )
+            reason = f"{reason} (diperkuat kamera Approach +{int(round(approach_boost * 100))}%)"
+
     if (
         decision == fusion.AUTO_OPEN
         and match is not None
@@ -1073,6 +1238,9 @@ def evaluate(
         modal_confidence_threshold=modal_conf_thresh,
         plate_crop_url=plate_crop_url,
         object_detect=effective_object_detect,
+        approach_cached=approach_cached,
+        approach_corroborated=approach_corroborated,
+        approach_boost=approach_boost,
     )
 
 

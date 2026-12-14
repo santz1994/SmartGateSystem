@@ -23,7 +23,7 @@ os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Versi statis untuk cache-busting app.js/style.css (L5).
-APP_VERSION = "2026.12.14b"
+APP_VERSION = "2026.12.14c"
 DATA_DIR = Path(os.getenv("SGS_DATA_DIR", BASE_DIR / "data"))
 LOG_DIR = Path(os.getenv("SGS_LOG_DIR", DATA_DIR / "logs"))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
@@ -70,6 +70,8 @@ DEFAULTS: dict[str, float] = {
     "yolo_iou_threshold": float(os.getenv("SGS_YOLO_IOU", "0.45")),
     "registered_only_auto_open": 1.0,
     "modal_confidence_threshold": 0.77,
+    "approach_cache_ttl_seconds": 25.0,
+    "approach_corroboration_bonus": 0.06,
 }
 
 # Bobot fusi: stiker adalah *penguat*, bukan syarat.

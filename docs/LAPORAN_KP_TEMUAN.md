@@ -109,12 +109,14 @@ Pada pengujian mode produksi (`python run.py --prod`) di lingkungan Windows 11 d
 | Rotasi snapshot otomatis (maksimum 200 sesi) | Penyimpanan tidak membengkak tanpa batas |
 | Pemangkasan jumlah percobaan OCR + anggaran keras (`MAX_OCR_CALLS_FAST=1`, `FULL=2`) + *tight crop* YOLO (padding 8% X, 10% Y) + *early stop* | Scan cepat 1 frame turun hingga **±161–175 ms** (deteksi + OCR), mencegah pembacaan teks bumper di luar papan plat |
 | Akselerasi runtime ONNX lokal (`onnxruntime` `ORT_ENABLE_ALL`) + mode kamera depan gerbang **Plat-Only** (`object_detect=0`) | Deteksi ONNX CPU lokal turun dari **154,3 ms (P95 322,5 ms)** (`opencv-dnn-onnx`) menjadi **94,8 ms (P95 103,6 ms)** (**38,6% lebih cepat**); mode *gate* Plat-Only lebih cepat dari mode *approach* (**161,2 ms** vs **175,1 ms** avg) |
+| Upscale otomatis crop plat kecil/jauh (`tinggi < 56 px → 64 px`, `cv2.INTER_LANCZOS4`) sebelum `PP-OCRv6_medium_rec` (`app/ocr.py`, `app/service.py`) | Mencegah karakter tipis berdampingan menyatu akibat resize bilinear internal recognizer (mis. sampel nyata `kg_00102.jpg` kini terbaca tepat **`L1798XF`** pada keyakinan **`82,43%`**, bukan `D`) |
+| `ApproachEvidenceCache` (buffer RAM TTL 25 detik, non-persisten) + prioritas mutlak kamera `gate` terdekat | Kamera `approach` tidak membanjiri `gate_logs` maupun membuka modal sendiri; saat plat cocok di kamera `gate` pada jalur sama, keyakinan diperkuat **`+6%`** (`approach_corroborated=True`), dan saat konflik kamera `gate` tetap menang mutlak |
 | Cache hasil baca per frame identik (TTL 30 detik, SHA-1 *zero-copy*) | Auto scan tidak mengulang pekerjaan yang sama |
 | Batas thread inferensi (`SGS_CPU_THREADS` = setengah core logis) + `OMP_WAIT_POLICY=PASSIVE` | CPU saat scan turun dari ~90% menjadi **±53%** — CPU tidak lagi jenuh oleh pool thread yang saling berebut |
 | Jalur cepat OCR: recognizer `PP-OCRv6_medium_rec` tanpa deteksi teks | Satu pembacaan OCR turun dari ±2,9 detik menjadi **±0,45 detik** |
 
 *Catatan: seluruh perbaikan logika, keamanan, efisiensi, *Vehicle-First Containment Gate*, mode Plat-Only kamera gerbang, kebijakan kendaraan terdaftar + modal konfirmasi ≥ 77%, dan kompatibilitas runtime
-dijaga oleh test suite otomatis (**491/491 pemeriksaan lulus**, termasuk uji
+dijaga oleh test suite otomatis (**496/496 pemeriksaan lulus**, termasuk uji
 deteksi 6 kelas & OCR pada dataset nyata `plat-nomor/test` dengan bobot default `YOLOv11n` v8 ONNX serta kompatibilitas mundur v7 `nc=1`). Detail audit lengkap
 tersedia di [`AUDIT_FULL_CODE_ML.md`](AUDIT_FULL_CODE_ML.md).*
 

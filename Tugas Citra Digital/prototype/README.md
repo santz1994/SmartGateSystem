@@ -50,12 +50,15 @@ python run.py
 python run.py --prod --host 0.0.0.0 --port 5000
 docker compose up -d --build
 
-# 3. Jalankan suite regresi otomatis (301 pemeriksaan)
+# 3. Jalankan suite regresi otomatis (496 pemeriksaan)
 python tests\test_pipeline.py
 ```
 
 Fitur operasional utama pada prototipe saat ini:
-- **Multi-Kamera 4CH (`/camera` & `/cameras/settings`)**: 2 kamera `IN` + 2 kamera `OUT` (Hybrid RTSP + Webcam WebRTC), kalibrasi ROI drag-select visual + sinkronisasi otomatis `direction → lane_id`, *Test Stream*, *hot-reload*, cache *motion gate* tanpa polling DB di loop RTSP, dan opsi *Auto-simpan log bila plat valid terbaca*.
+- **Multi-Kamera 4CH (`/camera` & `/cameras/settings`)**: 2 kamera `IN` + 2 kamera `OUT` (Hybrid RTSP + Webcam WebRTC), kalibrasi ROI drag-select visual + sinkronisasi otomatis `direction → lane_id`, overlay canvas 1:1 (`frame_width`/`frame_height` + `object-fit: contain`), mode default **Plat-Only** (`object_detection_enabled=0`) pada kamera `gate` dengan toggle cepat per slot, tombol **Muat Daftar Webcam**, simpan perubahan slot *dirty* otomatis dari tombol simpan global, perpindahan stream webcam *real-time* saat dropdown diubah, serta *Test Stream* & *hot-reload*.
+- **`ApproachEvidenceCache` & Prioritas Terdekat (`gate`)**: Kamera `approach` menyimpan pra-baca valid **sementara di RAM (`TTL 25 detik`)** tanpa menulis `gate_logs` permanen dan tanpa membuka modal sendiri; saat kendaraan tiba di kamera `gate` pada jalur sama, kecocokan plat memperkuat keyakinan **`+6%`** (`approach_corroborated=True`), sedangkan bila konflik kamera `gate` terdekat tetap menang mutlak.
+- **Optimasi ONNX & OCR Plat Jauh**: Runtime `onnxruntime` (`ORT_ENABLE_ALL`, `94,78 ms` avg / `103,62 ms` P95 di CPU lokal), anggaran keras `MAX_OCR_CALLS_FAST=1` / `FULL=2`, *tight crop* YOLO (padding 8% X / 10% Y), dan upscale otomatis `cv2.INTER_LANCZOS4` (`< 56 px → 64 px`) sebelum `PP-OCRv6_medium_rec` (`kg_00102.jpg` → `L1798XF` `82,43%`).
+- **Kebijakan Kendaraan Terdaftar & Modal Konfirmasi (≥ 77%)**: Default `registered_only_auto_open=1.0`, modal konfirmasi otomatis di `/camera` (`POST /api/gate/confirm`: Konfirmasi Terdaftar / Bypass / Reject, cooldown 25 dtk, jeda auto-scan otomatis), plus akses *read-only* `/bookings` untuk `satpam` dan perbaikan batas kedaluwarsa hari ini di `/vehicles`.
 - **Filter Skor Minimum Log & Daftar Kendaraan di Dalam (`/logs`)**: Deteksi dengan skor fusi di bawah `60%` (`SGS_MIN_LOG_SCORE=0.60`) otomatis tidak ditulis ke `gate_logs`; halaman `/logs` dilengkapi panel lipat **Kendaraan Sedang di Dalam Area** (durasi real-time + Export CSV Di Dalam) dan lightbox foto bukti.
 - **UI/UX CSP-Safe & Feature Flag Stiker (`SGS_SHOW_STICKER_UI=0`)**: Dropdown admin **Sistem ▾**, simulasi 4CH khusus `admin`, toast/modal konfirmasi non-blocking tanpa `alert()`/`confirm()`, kontras tombol bahaya WCAG AA, serta UI Stiker QR opsional yang disembunyikan secara default agar fokus ke TNKB.
 - **Logging & Audit Trail (`app/logging_config.py`, `audit_logs`, `/audit-logs`, `GET /api/audit-logs`)**: Rotasi log (`data/logs/smartgate.log` & `error.log`) dengan filter sanitasi kredensial RTSP/token, halaman UI `/audit-logs` khusus `admin` dengan penampil `details_json`, SQLite `WAL` + `busy_timeout=5000` + konsistensi waktu lokal (`localtime`), *thread-safe cooldown*, serta *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`).

@@ -205,8 +205,10 @@ Pada perangkat CPU standar tanpa GPU diskrit (diuji pada Intel Core i5-8250U, 4C
 
 - **Pembatasan Thread Inferensi (`SGS_CPU_THREADS`)**: Membatasi thread pool OpenMP, MKL, OpenBLAS, PyTorch, OpenCV, dan Paddle ke setengah core logis (`OMP_WAIT_POLICY=PASSIVE`) agar thread pool tidak saling berebut CPU. Pemakaian CPU saat scan turun dari ~90–96% menjadi **±53%**.
 - **Jalur Cepat vs Jalur Penuh (`fast=1` vs `fast=0`)**:
-  - *Auto Scan Kamera* (`fast=1`, `persist=0`) mengambil 1 frame, melewati bilateral filter frame penuh, menggunakan recognizer-only, dan membatasi percobaan retry → latensi **±1,4 detik/scan**.
-  - *Scan & Simpan Log* (`fast=0`, `persist=1`) mengambil 3 frame berurutan untuk voting mayoritas, menjalankan tangga retry lengkap, dan menyimpan bukti audit → latensi **±5 detik**.
+  - *Auto Scan Kamera* (`fast=1`, `persist=0`) mengambil 1 frame, melewati bilateral filter frame penuh, menggunakan recognizer-only dengan anggaran keras `MAX_OCR_CALLS_FAST=1`, upscale otomatis `cv2.INTER_LANCZOS4` (`< 56 px → 64 px`), serta mode default **Plat-Only** pada kamera `gate` → latensi CPU lokal **`±161–175 ms`/frame** (`onnxruntime` `ORT_ENABLE_ALL`: `94,78 ms` detektor avg).
+  - *Scan & Simpan Log* (`fast=0`, `persist=1`) mengambil 3 frame berurutan (`MAX_OCR_CALLS_FULL=2`), menjalankan validasi NRKB Perpol 7/2021, dan menyimpan bukti audit.
+  - **Kamera `approach` → `gate` (`ApproachEvidenceCache`)**: Kamera `approach` menyimpan hasil baca sementara di RAM (`TTL 25 detik`, tidak menulis `gate_logs` permanen & tidak membuka modal sendiri), lalu memperkuat akurasi kamera `gate` **`+6%`** saat plat pada jalur yang sama cocok (bila konflik, kamera `gate` terdekat tetap menang mutlak).
+  - **Kebijakan Kendaraan Terdaftar & Modal Konfirmasi (≥ 77%)**: Default `registered_only_auto_open=1.0`, modal konfirmasi otomatis di `/camera` (`POST /api/gate/confirm`: Konfirmasi Terdaftar 1-klik / Bypass / Reject), akses *read-only* `/bookings` untuk `satpam`, serta perbaikan pemilih webcam *real-time* di `/camera` dan tombol *Muat Daftar Webcam* + simpan slot *dirty* di `/cameras/settings`.
 - **Semaphore Inferensi (`SGS_MAX_CONCURRENT_INFER=1`)**: Mencegah antrean request paralel melumpuhkan CPU/RAM.
 - **Warmup Satu Backend & Rotasi Snapshot**: Hanya memanaskan backend OCR utama saat startup (RAM proses stabil di **±1,2 GB RSS** selama backend sekunder tidak dipicu) dan membatasi direktori snapshot ke `MAX_SNAPSHOT_SESSIONS = 200`.
 
@@ -263,7 +265,7 @@ Detail lengkap hasil pengecekan menyeluruh terhadap efisiensi CPU/RAM, akurasi p
 
 ## Pengujian & Evaluasi
 
-Jalankan suite pemeriksaan mandiri (**362 pemeriksaan** regresi utama, 4CH, logging, audit UI, LFS guard, Fase 1 bugfixes, Fase 2 UI/UX CSP-safe, Fase 3 laporan/master data, Fase 4 arsitektur modular & filter skor log, Vehicle-First Containment Gate, otorisasi `vehicle_bookings`, fast-exit 0 OCR, kompatibilitas v7, dan pemetaan COCO→v8 di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
+Jalankan suite pemeriksaan mandiri (**496 pemeriksaan** regresi utama, 4CH, logging, audit UI, LFS guard, Fase 1–4, Vehicle-First Containment Gate + guard geometris `<= 40%` area, mode Plat-Only kamera `gate`, `ApproachEvidenceCache` TTL 25 detik, kebijakan `registered_only_auto_open` & modal konfirmasi `/api/gate/confirm` ≥ 77%, perbaikan audit `/vehicles`·`/bookings`·`/logs`, upscale `INTER_LANCZOS4`, dan kompatibilitas mundur v7 `nc=1` di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
 
 ```powershell
 cd "Tugas Citra Digital/prototype"
