@@ -57,8 +57,19 @@
     return labelHtml;
   }
 
+  function renderSkeletonRows(count = 5) {
+    const cells = '<td><span class="skeleton-line"></span></td>'.repeat(7);
+    return Array.from({ length: count }, () => `<tr>${cells}</tr>`).join('');
+  }
+
   async function loadAuditLogs() {
+    const refreshBtn = $('#audit-refresh');
+    if (refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.classList.add('is-loading');
+    }
     statusEl.textContent = 'Memuat jejak audit…';
+    tbody.innerHTML = renderSkeletonRows(5);
     const params = new URLSearchParams();
     if (actionSel?.value) params.set('action', actionSel.value);
     if (actorInp?.value.trim()) params.set('actor', actorInp.value.trim());
@@ -100,6 +111,11 @@
     } catch (err) {
       tbody.innerHTML = `<tr><td colspan="7" class="bad">Gagal memuat audit logs: ${esc(err.message)}</td></tr>`;
       statusEl.textContent = `Gagal: ${err.message}`;
+    } finally {
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.classList.remove('is-loading');
+      }
     }
   }
 

@@ -2,10 +2,36 @@
 <input type="hidden" name="csrf" value="{{ token }}">
 {%- endmacro %}
 
-{% macro dir_switch(target_id, current='IN', aria_label='Arah Gerbang', in_label='Gerbang Masuk (IN)', out_label='Gerbang Keluar (OUT)', input_name=None) -%}
-<div class="dir-switch" role="group" aria-label="{{ aria_label }}">
+{% macro dir_switch(target_id, current='IN', aria_label='Arah Gerbang', in_label='Gerbang Masuk (IN)', out_label='Gerbang Keluar (OUT)', input_name=None, labelled_by=None) -%}
+<div class="dir-switch" role="group"{% if labelled_by %} aria-labelledby="{{ labelled_by }}"{% else %} aria-label="{{ aria_label }}"{% endif %}>
   <button type="button" class="btn dir-btn {% if current == 'IN' %}active{% endif %}" data-dir-target="{{ target_id }}" data-dir="IN" aria-pressed="{{ 'true' if current == 'IN' else 'false' }}">{{ in_label }}</button>
   <button type="button" class="btn dir-btn {% if current == 'OUT' %}active{% endif %}" data-dir-target="{{ target_id }}" data-dir="OUT" aria-pressed="{{ 'true' if current == 'OUT' else 'false' }}">{{ out_label }}</button>
 </div>
 <input type="hidden" id="{{ target_id }}"{% if input_name %} name="{{ input_name }}"{% endif %} value="{{ current }}">
+{%- endmacro %}
+
+{% macro log_quick_btn(log_id, plate, direction, decision, decision_label, alert, category_code, category_label, driver='', vendor='', purpose='', bc_type='NONE', bc_number='', seal='', score='—', reason='', snapshot='', created='', paired_id='', dwell='', can_act=False, btn_class='btn btn-ghost btn-sm', text='Ringkas') -%}
+<button type="button"
+        class="{{ btn_class }} js-log-quick"
+        data-log-id="{{ log_id }}"
+        data-plate="{{ plate or '—' }}"
+        data-direction="{{ direction }}"
+        data-decision="{{ decision }}"
+        data-decision-label="{{ decision_label }}"
+        data-alert="{{ alert }}"
+        data-category-code="{{ category_code }}"
+        data-category-label="{{ category_label }}"
+        data-driver="{{ driver or '' }}"
+        data-vendor="{{ vendor or '' }}"
+        data-purpose="{{ purpose or '' }}"
+        data-bc-type="{{ bc_type or 'NONE' }}"
+        data-bc-number="{{ bc_number or '' }}"
+        data-seal="{{ seal or '' }}"
+        data-score="{{ score }}"
+        data-reason="{{ reason or '' }}"
+        data-snapshot="{{ snapshot or '' }}"
+        data-created="{{ created or '' }}"
+        data-paired-id="{{ paired_id or '' }}"
+        data-dwell="{{ dwell or '' }}"
+        data-can-act="{{ '1' if can_act else '0' }}">{{ text }}</button>
 {%- endmacro %}

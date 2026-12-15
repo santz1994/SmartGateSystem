@@ -1,7 +1,7 @@
 /* Halaman Detail Log (/logs/<id>): panel kategori dinamis & aksi satpam. */
 
 (() => {
-  const { $, csrfToken, postJSON, showToast } = window.SGS;
+  const { $, csrfToken, postJSON, showToast, showConfirm } = window.SGS;
 
   const logCatInput = $('#log-category');
   function syncCategoryPanels(category) {
@@ -65,6 +65,13 @@
         $('#guard-msg').textContent = 'Catatan wajib diisi untuk Bypass (buka pintu manual).';
         showToast('Catatan wajib diisi untuk Bypass.', 'warn');
         return;
+      }
+      if (action === 'reject') {
+        const accepted = await showConfirm(
+          'Tolak akses kendaraan ini? Keputusan akan dicatat permanen di log audit.',
+          { title: 'Konfirmasi Tolak Akses', okLabel: 'Ya, Tolak Akses', variant: 'danger' }
+        );
+        if (!accepted) return;
       }
       const body = action === 'reject'
         ? { action, note }

@@ -33,19 +33,22 @@
     let lastSig = null;
     let timer = null;
 
-    const refreshPanels = async () => {
+    const refreshPanels = async (force = false) => {
       const res = await fetch('/');
       const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      const activeEl = document.activeElement;
       for (const sel of ['#kpi-strip', '#cam-health-strip', '#pending-list', '#stats-table', '#log-table-body']) {
         const fresh = doc.querySelector(sel);
         const current = document.querySelector(sel);
-        if (fresh && current) current.replaceChildren(...fresh.childNodes);
+        if (!fresh || !current) continue;
+        if (!force && activeEl && current.contains(activeEl)) continue;
+        current.replaceChildren(...fresh.childNodes);
       }
     };
 
     document.addEventListener('sgs:log-updated', (ev) => {
       ev.preventDefault();
-      refreshPanels();
+      refreshPanels(true);
     });
 
     const poll = async () => {

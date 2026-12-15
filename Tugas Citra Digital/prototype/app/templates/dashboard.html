@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import dir_switch %}
+{% from "partials/macros.html" import dir_switch, log_quick_btn %}
 {% block title %}Dashboard — Smart Gate{% endblock %}
 
 {% block content %}
@@ -58,29 +58,7 @@
                 <div class="muted small mt-sm">{{ log.reason }}</div>
               </div>
               <div class="row-actions">
-                <button type="button"
-                        class="btn btn-warning btn-sm js-log-quick"
-                        data-log-id="{{ log.id }}"
-                        data-plate="{{ log.plate_text or '—' }}"
-                        data-direction="{{ log.direction }}"
-                        data-decision="{{ log.decision }}"
-                        data-decision-label="{{ labels[log.decision] }}"
-                        data-alert="{{ alerts[log.decision] }}"
-                        data-category-code="{{ log.visit_category }}"
-                        data-category-label="{{ visit_category_labels.get(log.visit_category, log.visit_category) }}"
-                        data-driver="{{ log.driver_or_guest_name or '' }}"
-                        data-vendor="{{ log.company_or_vendor or '' }}"
-                        data-purpose="{{ log.visit_purpose_or_host or '' }}"
-                        data-bc-type="{{ log.bc_doc_type or 'NONE' }}"
-                        data-bc-number="{{ log.bc_doc_number or '' }}"
-                        data-seal="{{ log.seal_number or '' }}"
-                        data-score="{{ '%.2f'|format(log.fused_score) }}"
-                        data-reason="{{ log.reason or '' }}"
-                        data-snapshot="{{ snap_href }}"
-                        data-created="{{ log.created_at }}"
-                        data-paired-id="{{ log.paired_log_id or '' }}"
-                        data-dwell="{{ format_dwell(log.dwell_minutes) if log.dwell_minutes is not none else '' }}"
-                        data-can-act="1">Tangani Cepat</button>
+                {{ log_quick_btn(log.id, log.plate_text, log.direction, log.decision, labels[log.decision], alerts[log.decision], log.visit_category, visit_category_labels.get(log.visit_category, log.visit_category), log.driver_or_guest_name, log.company_or_vendor, log.visit_purpose_or_host, log.bc_doc_type, log.bc_doc_number, log.seal_number, '%.2f'|format(log.fused_score), log.reason, snap_href, log.created_at, log.paired_log_id, format_dwell(log.dwell_minutes) if log.dwell_minutes is not none else '', True, 'btn btn-warning btn-sm', 'Tangani Cepat') }}
                 <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=log.id) }}">Detail</a>
               </div>
             </div>
@@ -150,40 +128,18 @@
               </td>
               <td>
                 {% if snap_href %}
-                  <img class="thumb" src="{{ snap_href }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">
+                  <img class="thumb" width="84" height="54" loading="lazy" src="{{ snap_href }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">
                 {% else %}—{% endif %}
               </td>
               <td class="col-actions">
                 <div class="row-actions">
-                  <button type="button"
-                          class="btn btn-ghost btn-sm js-log-quick"
-                          data-log-id="{{ log.id }}"
-                          data-plate="{{ log.plate_text or '—' }}"
-                          data-direction="{{ log.direction }}"
-                          data-decision="{{ log.decision }}"
-                          data-decision-label="{{ labels[log.decision] }}"
-                          data-alert="{{ alerts[log.decision] }}"
-                          data-category-code="{{ log.visit_category }}"
-                          data-category-label="{{ visit_category_labels.get(log.visit_category, log.visit_category) }}"
-                          data-driver="{{ log.driver_or_guest_name or '' }}"
-                          data-vendor="{{ log.company_or_vendor or '' }}"
-                          data-purpose="{{ log.visit_purpose_or_host or '' }}"
-                          data-bc-type="{{ log.bc_doc_type or 'NONE' }}"
-                          data-bc-number="{{ log.bc_doc_number or '' }}"
-                          data-seal="{{ log.seal_number or '' }}"
-                          data-score="{{ '%.2f'|format(log.fused_score) }}"
-                          data-reason="{{ log.reason or '' }}"
-                          data-snapshot="{{ snap_href }}"
-                          data-created="{{ log.created_at }}"
-                          data-paired-id="{{ log.paired_log_id or '' }}"
-                          data-dwell="{{ format_dwell(log.dwell_minutes) if log.dwell_minutes is not none else '' }}"
-                          data-can-act="{{ '1' if can_operate else '0' }}">Ringkas</button>
+                  {{ log_quick_btn(log.id, log.plate_text, log.direction, log.decision, labels[log.decision], alerts[log.decision], log.visit_category, visit_category_labels.get(log.visit_category, log.visit_category), log.driver_or_guest_name, log.company_or_vendor, log.visit_purpose_or_host, log.bc_doc_type, log.bc_doc_number, log.seal_number, '%.2f'|format(log.fused_score), log.reason, snap_href, log.created_at, log.paired_log_id, format_dwell(log.dwell_minutes) if log.dwell_minutes is not none else '', can_operate) }}
                   <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=log.id) }}">Detail</a>
                 </div>
               </td>
             </tr>
             {% else %}
-            <tr><td colspan="8" class="empty-state">Belum ada log. Jalankan simulasi atau unggah foto.</td></tr>
+            <tr><td colspan="8" class="empty-state">{{ 'Belum ada log. Jalankan simulasi atau unggah foto.' if can_operate else 'Belum ada log kendaraan yang tercatat.' }}</td></tr>
             {% endfor %}
           </tbody>
         </table>

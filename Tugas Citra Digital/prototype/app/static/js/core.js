@@ -57,8 +57,12 @@
     syncBodyScrollLock();
     const lastTrigger = modalTriggerMap.get(dialog);
     modalTriggerMap.delete(dialog);
-    if (lastTrigger && document.contains(lastTrigger) && typeof lastTrigger.focus === 'function') {
+    const openDialogs = Array.from(document.querySelectorAll('dialog[open]'));
+    const topOpen = openDialogs.length ? openDialogs[openDialogs.length - 1] : null;
+    if (lastTrigger && document.contains(lastTrigger) && (!topOpen || topOpen.contains(lastTrigger)) && typeof lastTrigger.focus === 'function') {
       lastTrigger.focus();
+    } else if (topOpen) {
+      topOpen.querySelector('button, a[href], input:not([type="hidden"])')?.focus();
     }
   }
 
@@ -206,7 +210,9 @@
     const setExpanded = (open) => {
       collapseEl.classList.toggle('is-open', open);
       toggleBtn.setAttribute('aria-expanded', String(open));
-      toggleBtn.textContent = open ? '✕' : '☰';
+      const glyph = toggleBtn.querySelector('[aria-hidden="true"]');
+      if (glyph) glyph.textContent = open ? '✕' : '☰';
+      else toggleBtn.textContent = open ? '✕' : '☰';
     };
 
     toggleBtn.addEventListener('click', () => {
@@ -237,7 +243,9 @@
       pwInput.type = showing ? 'password' : 'text';
       btn.setAttribute('aria-pressed', String(!showing));
       btn.setAttribute('aria-label', showing ? 'Tampilkan password' : 'Sembunyikan password');
-      btn.textContent = showing ? '👁' : '🙈';
+      const glyph = btn.querySelector('[aria-hidden="true"]');
+      if (glyph) glyph.textContent = showing ? '👁' : '🙈';
+      else btn.textContent = showing ? '👁' : '🙈';
     });
   })();
 

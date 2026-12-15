@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Login — Smart Gate</title>
   <meta name="csrf" content="{{ csrf_token }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg', v=app_version) }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=app_version) }}">
 </head>
 <body>
@@ -34,7 +35,7 @@
         <label>Password
           <div class="password-field">
             <input name="password" type="password" autocomplete="current-password" required>
-            <button type="button" id="toggle-password" class="btn-icon btn-secondary" aria-label="Tampilkan password" aria-pressed="false">👁</button>
+            <button type="button" id="toggle-password" class="btn-icon btn-secondary" aria-label="Tampilkan password" aria-pressed="false"><span aria-hidden="true">👁</span></button>
           </div>
         </label>
         <button class="btn btn-primary btn-lg block mt-sm" type="submit">Masuk</button>

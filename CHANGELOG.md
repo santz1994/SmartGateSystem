@@ -3,6 +3,28 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-15 (Post-Redesign Polish Phase A & B — Desktop/Mobile, Modal Data Parity & WCAG A11y)] — Perbaikan Cascade Topbar, Overflow Mobile 375px, Sticky Table Header, Macro DRY, & Aksesibilitas (`APP_VERSION = "2026.12.15b"`)
+
+### Added
+- **Ikon Lokal & Aksesibilitas WCAG (`app/static/favicon.svg`, `app/templates/base.html`, `app/templates/login.html`)**:
+  - Menambahkan `app/static/favicon.svg` (menghilangkan `404 /favicon.ico`), tautan *Skip-to-Main-Content* (`.skip-link` → `#main-content`), `aria-hidden="true"` pada glyph ikon, serta `width="84" height="54" loading="lazy"` pada `img.thumb`.
+- **Macro DRY `log_quick_btn(...)` (`app/templates/partials/macros.html`, `dashboard.html`, `logs.html`)**: Mengekstrak 5 blok duplikat tombol `.js-log-quick` menjadi satu macro Jinja2 terpusat.
+- **UX Asinkron & Pengaman Interaksi (`app/static/js/log_detail.js`, `audit_logs.js`, `upload.js`, `dashboard.js`, `core.js`)**:
+  - Konfirmasi modal `showConfirm(..., { variant: 'danger' })` sebelum aksi `reject` di `/logs/<id>`.
+  - Shimmer skeleton rows & status `.is-loading` saat memuat `/audit-logs`.
+  - Validasi ukuran/jumlah berkas (`MAX_FILES=6`, `MAX_BYTES=16 MB`) + pembersihan `URL.revokeObjectURL` saat `pagehide` di `/upload`.
+  - Proteksi fokus keyboard saat polling di `dashboard.js` serta restorasi fokus aman saat menutup `#lightbox-dialog` di atas `#log-quick-modal`.
+- **Uji Regresi (`tests/test_pipeline.py`)**: Verifikasi paritas `data-score`/`data-reason` pada `/logs`, `.skip-link`, `#main-content`, `GET /static/favicon.svg == 200`, serta `APP_VERSION == "2026.12.15b"` — total **526/526 pemeriksaan lulus (0 failed, 0 errors)**.
+
+### Fixed
+- **Cascade `#nav-toggle` & Layout Desktop/Mobile (`app/static/style.css`, `camera.html`, `dashboard.html`)**:
+  - Memindahkan aturan `button.nav-toggle, .nav-toggle { display: none; }` setelah `button.btn-icon` agar tombol hamburger `☰` tidak tampil di desktop (`1440×900` & `1366×768`) dan tetap `inline-grid` di `≤ 860px`.
+  - Menutup *horizontal overflow* `/camera` dan *right-edge clipping* `/training` di mobile `375×812` (`min-width: 0`, wrap badge/control bar, `overflow-wrap: anywhere` pada `table.kv`), menerapkan `.table-scroll--page` (`max-height: calc(100dvh - 240px)`) untuk sticky `thead th`, memperbesar `.cam-stage` di `≥ 1400px` (`clamp(210px, 31vh, 360px)`), menyelaraskan `.cam-interval-field` di toolbar `/camera`, menambahkan state `:active`, menaikkan `.btn-sm` ke `min-height: 40px` pada `≤ 640px`, serta menyesuaikan pesan kosong `Log Terbaru` di Dashboard untuk peran *read-only* (`beacukai`, `hrga`).
+- **Paritas Data `#log-quick-modal` di `/logs` (`app/routes/logs.py`, `app/templates/logs.html`)**: Menambahkan `fused_score` dan `reason` di `_group_log_entries()` sehingga `#log-quick-modal` pada `/logs` menampilkan `Skor Fusi` dan `Alasan` aktual.
+- **Semantik Form WCAG & Label UI (`app/templates/upload.html`, `log_detail.html`, `vehicles.html`)**: Menambahkan `id="guard-officer" name="guard_officer"` pada input petugas, mengganti 3 `<label>` non-control dengan `.field-label` + `aria-labelledby`, serta merapikan label tampilan `warga` → `Internal / Operasional` (nilai DB tetap `warga`).
+
+---
+
 ## [2026-12-15 (UI/UX Redesign — Clean Cyber-Industrial Dark Theme & Unified Modal Engine)] — Redesign Frontend Fase 1–5, 6 Modal Terpadu, Full-Width Tables, & Sinkronisasi KPI `UNCLOSED_IN`
 
 ### Added

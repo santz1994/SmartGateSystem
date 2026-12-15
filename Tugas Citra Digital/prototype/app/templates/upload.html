@@ -10,8 +10,8 @@
       Unggah 1–2 foto kendaraan ({{ 'plat nomor dan/atau stiker terlihat jelas' if show_sticker_ui else 'plat nomor terlihat jelas' }}) untuk evaluasi akses gerbang secara manual.
     </p>
     <form id="upload-form">
-      <label>Pilih Arah Gerbang</label>
-      {{ dir_switch('upload-direction', 'IN', 'Arah Gerbang Foto Manual', input_name='direction') }}
+      <span class="field-label" id="upload-dir-label">Pilih Arah Gerbang</span>
+      {{ dir_switch('upload-direction', 'IN', 'Arah Gerbang Foto Manual', input_name='direction', labelled_by='upload-dir-label') }}
       <label class="file-dropzone" id="upload-dropzone" for="upload-files">
         <span class="file-dropzone-title">Tarik &amp; Lepas 1–2 Foto atau Klik Pilih Berkas</span>
         <span class="file-dropzone-sub">Format JPG / PNG / BMP · Maksimal 16 MB per berkas</span>

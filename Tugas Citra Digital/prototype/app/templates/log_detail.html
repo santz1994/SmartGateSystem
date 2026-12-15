@@ -96,15 +96,15 @@
       <p class="muted small">Keputusan sudah final (<code>{{ log.decision }}</code>). Anda tetap dapat melengkapi data pengemudi, tamu, atau dokumen Bea Cukai.</p>
     {% endif %}
 
-    <label>Petugas
-      <input value="{{ auth.current_user() }} ({{ role_labels.get(auth.current_role(), auth.current_role()) }})" readonly>
+    <label for="guard-officer">Petugas
+      <input id="guard-officer" name="guard_officer" value="{{ auth.current_user() }} ({{ role_labels.get(auth.current_role(), auth.current_role()) }})" readonly aria-readonly="true">
     </label>
 
-    <label>Arah Gerbang</label>
-    {{ dir_switch('log-direction', log.direction, 'Arah Log', 'Masuk (IN)', 'Keluar (OUT)') }}
+    <span class="field-label" id="log-dir-label">Arah Gerbang</span>
+    {{ dir_switch('log-direction', log.direction, 'Arah Log', 'Masuk (IN)', 'Keluar (OUT)', labelled_by='log-dir-label') }}
 
-    <label>Kategori Kunjungan</label>
-    <div class="cat-switch" role="group" aria-label="Kategori Kunjungan">
+    <span class="field-label" id="log-cat-label">Kategori Kunjungan</span>
+    <div class="cat-switch" role="group" aria-labelledby="log-cat-label">
       {% for cat in visit_categories %}
         <button type="button"
                 class="btn cat-btn {% if log.visit_category == cat %}active{% endif %}"
@@ -214,7 +214,7 @@
         <td>{{ '%.0f'|format(e.sharpness) }}</td>
         <td>{{ '%.2f'|format(e.fused_score) }}</td>
         <td>{% if e.is_best_frame %}<span class="badge GREEN">BEST</span>{% endif %}</td>
-        <td>{% if e.image_path %}<img class="thumb" src="{{ url_for('dashboard.snapshot', relative=e.image_path.replace('snapshots/','')) }}" alt="frame" data-caption="Frame #{{ e.id }} · {{ e.plate_text or '—' }}">{% endif %}</td>
+        <td>{% if e.image_path %}<img class="thumb" width="84" height="54" loading="lazy" src="{{ url_for('dashboard.snapshot', relative=e.image_path.replace('snapshots/','')) }}" alt="frame" data-caption="Frame #{{ e.id }} · {{ e.plate_text or '—' }}">{% endif %}</td>
       </tr>
       {% else %}
       <tr><td colspan="{{ 10 if show_sticker_ui else 8 }}" class="empty-state">Tidak ada rincian frame deteksi tersimpan untuk entri log ini.</td></tr>

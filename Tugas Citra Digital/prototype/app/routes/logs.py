@@ -164,6 +164,8 @@ def _group_log_entries(rows: list[Any], *, single_direction_filter: bool = False
                 "bc_doc_type": bc_type,
                 "bc_doc_number": bc_num,
                 "seal_number": seal_num,
+                "fused_score": float(r.get("fused_score") or 0.0),
+                "reason": (r.get("reason") or "").strip(),
                 "created_at": r.get("created_at") or "",
             }
         )

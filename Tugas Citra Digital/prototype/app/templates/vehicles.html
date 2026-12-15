@@ -28,7 +28,7 @@
     </div>
   </form>
 
-  <div class="table-scroll">
+  <div class="table-scroll table-scroll--page">
     <table class="data">
       <thead>
         <tr>
@@ -49,7 +49,7 @@
           <td class="muted small">{{ row.id }}</td>
           <td><code class="plate-chip">{{ row.plate_number }}</code></td>
           {% if show_sticker_ui %}<td><code>{{ row.sticker_code or '—' }}</code></td>{% endif %}
-          <td>{{ row.owner_name }} <span class="muted small">({{ row.owner_type }})</span></td>
+          <td>{{ row.owner_name }} <span class="muted small">({{ 'Internal / Operasional' if row.owner_type == 'warga' else row.owner_type|capitalize }})</span></td>
           <td>{{ vehicle_type_labels.get(row.vehicle_type, row.vehicle_type) }}</td>
           <td>{{ 'Ya' if row.requires_booking else 'Tidak' }}</td>
           <td class="muted small">{{ row.valid_until or '—' }}</td>
@@ -99,7 +99,7 @@
 <dialog id="vehicle-modal" class="sgs-modal sgs-modal--md" aria-labelledby="vehicle-modal-title"{% if edit or error %} data-auto-open="1"{% endif %}>
   <div class="sgs-modal-header">
     <h2 id="vehicle-modal-title" class="sgs-modal-title">{{ 'Ubah Data Kendaraan' if edit and edit.id else 'Tambah Kendaraan' }}</h2>
-    <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup dialog">✕</button>
+    <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup dialog"><span aria-hidden="true">✕</span></button>
   </div>
   <div class="sgs-modal-body">
     <p id="vf-error" class="form-alert form-alert--danger{% if not error %} is-hidden{% endif %}" role="alert">{{ error or '' }}</p>
@@ -124,7 +124,7 @@
         <label>Pemilik
           <select name="owner_type" id="vf-owner-type">
             {% for t in owner_types %}
-            <option value="{{ t }}" {% if edit and edit.owner_type == t %}selected{% endif %}>{{ t|capitalize }}</option>
+            <option value="{{ t }}" {% if edit and edit.owner_type == t %}selected{% endif %}>{{ 'Internal / Operasional' if t == 'warga' else t|capitalize }}</option>
             {% endfor %}
           </select>
         </label>

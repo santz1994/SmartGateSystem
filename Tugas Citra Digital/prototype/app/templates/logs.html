@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import log_quick_btn %}
 {% block title %}Log Kendaraan — Smart Gate{% endblock %}
 
 {% block content %}
@@ -55,7 +56,7 @@
               <span class="badge AMBER">{{ format_dwell(v.elapsed_minutes) }}</span>
             </div>
           </td>
-          <td>{% if v_snap %}<img class="thumb" src="{{ v_snap }}" alt="snapshot" data-caption="Di Dalam · #{{ v.id }} · {{ v.plate_text or '—' }} · Masuk {{ v.created_at }}">{% else %}—{% endif %}</td>
+          <td>{% if v_snap %}<img class="thumb" width="84" height="54" loading="lazy" src="{{ v_snap }}" alt="snapshot" data-caption="Di Dalam · #{{ v.id }} · {{ v.plate_text or '—' }} · Masuk {{ v.created_at }}">{% else %}—{% endif %}</td>
           <td class="small">
             <div class="cell-stack">
               {% if (v.bc_doc_type and v.bc_doc_type != 'NONE') or v.bc_doc_number %}
@@ -69,29 +70,7 @@
           </td>
           <td class="col-actions">
             <div class="row-actions">
-              <button type="button"
-                      class="btn btn-ghost btn-sm js-log-quick"
-                      data-log-id="{{ v.id }}"
-                      data-plate="{{ v.plate_text or '—' }}"
-                      data-direction="IN"
-                      data-decision="{{ v.decision or 'AUTO_OPEN' }}"
-                      data-decision-label="{{ labels.get(v.decision, v.decision or 'IN') }}"
-                      data-alert="{{ alerts.get(v.decision, 'GREEN') }}"
-                      data-category-code="{{ v.visit_category }}"
-                      data-category-label="{{ visit_category_labels.get(v.visit_category, v.visit_category) }}"
-                      data-driver="{{ v.driver_or_guest_name or '' }}"
-                      data-vendor="{{ v.company_or_vendor or '' }}"
-                      data-purpose="{{ v.visit_purpose_or_host or '' }}"
-                      data-bc-type="{{ v.bc_doc_type or 'NONE' }}"
-                      data-bc-number="{{ v.bc_doc_number or '' }}"
-                      data-seal="{{ v.seal_number or '' }}"
-                      data-score="{{ '%.2f'|format(v.fused_score or 0) }}"
-                      data-reason="{{ v.reason or '' }}"
-                      data-snapshot="{{ v_snap }}"
-                      data-created="{{ v.created_at or '' }}"
-                      data-paired-id=""
-                      data-dwell="{{ format_dwell(v.elapsed_minutes) }}"
-                      data-can-act="{{ '1' if can_operate else '0' }}">Ringkas</button>
+              {{ log_quick_btn(v.id, v.plate_text, 'IN', v.decision or 'AUTO_OPEN', labels.get(v.decision, v.decision or 'IN'), alerts.get(v.decision, 'GREEN'), v.visit_category, visit_category_labels.get(v.visit_category, v.visit_category), v.driver_or_guest_name, v.company_or_vendor, v.visit_purpose_or_host, v.bc_doc_type, v.bc_doc_number, v.seal_number, '%.2f'|format(v.fused_score or 0), v.reason, v_snap, v.created_at, '', format_dwell(v.elapsed_minutes), can_operate) }}
               <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=v.id) }}">Detail</a>
             </div>
           </td>
@@ -213,7 +192,7 @@
     </div>
   </form>
 
-  <div class="table-scroll">
+  <div class="table-scroll table-scroll--page">
   <table class="data log-tbl-grouped">
     <thead>
       <tr>
@@ -257,7 +236,7 @@
           {% if entry.photos %}
           <div class="log-photo-stack">
             {% for ph in entry.photos %}
-              <img class="thumb" src="{{ url_for('dashboard.snapshot', relative=ph.url.replace('snapshots/','')) }}" alt="Foto {{ ph.tag }} {{ entry.plate_text or '' }}" data-caption="Log #{{ entry.id }} · {{ entry.plate_text or '—' }} · {{ ph.tag }} {{ ph.time }}">
+              <img class="thumb" width="84" height="54" loading="lazy" src="{{ url_for('dashboard.snapshot', relative=ph.url.replace('snapshots/','')) }}" alt="Foto {{ ph.tag }} {{ entry.plate_text or '' }}" data-caption="Log #{{ entry.id }} · {{ entry.plate_text or '—' }} · {{ ph.tag }} {{ ph.time }}">
             {% endfor %}
           </div>
           {% else %}
@@ -278,29 +257,7 @@
         <td rowspan="2" class="no-print log-cell-merged col-actions">
           <div class="cell-stack">
             <div class="row-actions">
-              <button type="button"
-                      class="btn btn-ghost btn-sm js-log-quick"
-                      data-log-id="{{ entry.id }}"
-                      data-plate="{{ entry.plate_text or '—' }}"
-                      data-direction="{{ entry.direction }}"
-                      data-decision="{{ entry.decision }}"
-                      data-decision-label="{{ labels[entry.decision] }}"
-                      data-alert="{{ alerts[entry.decision] }}"
-                      data-category-code="{{ entry.visit_category }}"
-                      data-category-label="{{ visit_category_labels.get(entry.visit_category, entry.visit_category) }}"
-                      data-driver="{{ entry.driver or '' }}"
-                      data-vendor="{{ entry.vendor or '' }}"
-                      data-purpose="{{ entry.purpose or '' }}"
-                      data-bc-type="{{ entry.bc_doc_type or 'NONE' }}"
-                      data-bc-number="{{ entry.bc_doc_number or '' }}"
-                      data-seal="{{ entry.seal_number or '' }}"
-                      data-score="—"
-                      data-reason=""
-                      data-snapshot="{{ entry_snap }}"
-                      data-created="{{ entry.created_at }}"
-                      data-paired-id="{{ entry.paired_id or '' }}"
-                      data-dwell="{{ format_dwell(entry.dwell_minutes) if entry.dwell_minutes is not none else '' }}"
-                      data-can-act="{{ '1' if can_operate else '0' }}">Ringkas</button>
+              {{ log_quick_btn(entry.id, entry.plate_text, entry.direction, entry.decision, labels[entry.decision], alerts[entry.decision], entry.visit_category, visit_category_labels.get(entry.visit_category, entry.visit_category), entry.driver, entry.vendor, entry.purpose, entry.bc_doc_type, entry.bc_doc_number, entry.seal_number, '%.2f'|format(entry.fused_score), entry.reason, entry_snap, entry.created_at, entry.paired_id, format_dwell(entry.dwell_minutes) if entry.dwell_minutes is not none else '', can_operate) }}
               <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=entry.id) }}">Detail</a>
               {% if entry.paired_id %}
               <a class="btn btn-ghost btn-sm" href="{{ url_for('logs.log_detail', log_id=entry.paired_id) }}" title="Buka log pasangan #{{ entry.paired_id }}">#{{ entry.paired_id }}</a>
@@ -354,7 +311,7 @@
           {% if entry.photos %}
           <div class="log-photo-stack">
             {% for ph in entry.photos %}
-              <img class="thumb" src="{{ url_for('dashboard.snapshot', relative=ph.url.replace('snapshots/','')) }}" alt="Foto {{ ph.tag }} {{ entry.plate_text or '' }}" data-caption="Log #{{ entry.id }} · {{ entry.plate_text or '—' }} · {{ ph.tag }} {{ ph.time }}">
+              <img class="thumb" width="84" height="54" loading="lazy" src="{{ url_for('dashboard.snapshot', relative=ph.url.replace('snapshots/','')) }}" alt="Foto {{ ph.tag }} {{ entry.plate_text or '' }}" data-caption="Log #{{ entry.id }} · {{ entry.plate_text or '—' }} · {{ ph.tag }} {{ ph.time }}">
             {% endfor %}
           </div>
           {% else %}
@@ -374,29 +331,7 @@
         </td>
         <td class="no-print log-cell-merged col-actions">
           <div class="row-actions">
-            <button type="button"
-                    class="btn btn-ghost btn-sm js-log-quick"
-                    data-log-id="{{ entry.id }}"
-                    data-plate="{{ entry.plate_text or '—' }}"
-                    data-direction="{{ entry.direction }}"
-                    data-decision="{{ entry.decision }}"
-                    data-decision-label="{{ labels[entry.decision] }}"
-                    data-alert="{{ alerts[entry.decision] }}"
-                    data-category-code="{{ entry.visit_category }}"
-                    data-category-label="{{ visit_category_labels.get(entry.visit_category, entry.visit_category) }}"
-                    data-driver="{{ entry.driver or '' }}"
-                    data-vendor="{{ entry.vendor or '' }}"
-                    data-purpose="{{ entry.purpose or '' }}"
-                    data-bc-type="{{ entry.bc_doc_type or 'NONE' }}"
-                    data-bc-number="{{ entry.bc_doc_number or '' }}"
-                    data-seal="{{ entry.seal_number or '' }}"
-                    data-score="—"
-                    data-reason=""
-                    data-snapshot="{{ entry_snap }}"
-                    data-created="{{ entry.created_at }}"
-                    data-paired-id="{{ entry.paired_id or '' }}"
-                    data-dwell="{{ format_dwell(entry.dwell_minutes) if entry.dwell_minutes is not none else '' }}"
-                    data-can-act="{{ '1' if can_operate else '0' }}">Ringkas</button>
+            {{ log_quick_btn(entry.id, entry.plate_text, entry.direction, entry.decision, labels[entry.decision], alerts[entry.decision], entry.visit_category, visit_category_labels.get(entry.visit_category, entry.visit_category), entry.driver, entry.vendor, entry.purpose, entry.bc_doc_type, entry.bc_doc_number, entry.seal_number, '%.2f'|format(entry.fused_score), entry.reason, entry_snap, entry.created_at, entry.paired_id, format_dwell(entry.dwell_minutes) if entry.dwell_minutes is not none else '', can_operate) }}
             <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=entry.id) }}">Detail</a>
           </div>
         </td>

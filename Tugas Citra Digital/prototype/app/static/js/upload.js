@@ -1,19 +1,42 @@
 /* Halaman Foto Manual (/upload): drag-and-drop dropzone, preview thumbnail, & evaluasi API. */
 
 (() => {
-  const { $, esc, csrfToken, renderResult } = window.SGS;
+  const { $, esc, csrfToken, renderResult, showToast } = window.SGS;
 
   const uploadForm = $('#upload-form');
   if (!uploadForm) return;
 
+  const MAX_FILES = 6;
+  const MAX_BYTES = 16 * 1024 * 1024;
   const fileInput = $('#upload-files');
   const dropzone = $('#upload-dropzone');
   const previewStrip = $('#upload-preview-strip');
   let previewUrls = [];
 
-  function renderPreviews(files) {
+  function revokePreviews() {
     previewUrls.forEach((u) => URL.revokeObjectURL(u));
     previewUrls = [];
+  }
+
+  window.addEventListener('pagehide', revokePreviews);
+
+  function validateFiles(files) {
+    if (!files || !files.length) return false;
+    if (files.length > MAX_FILES) {
+      showToast(`Maksimal ${MAX_FILES} berkas per unggahan.`, 'warn');
+      return false;
+    }
+    for (const file of files) {
+      if (file.size > MAX_BYTES) {
+        showToast(`Berkas "${file.name}" melebihi batas 16 MB.`, 'warn');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function renderPreviews(files) {
+    revokePreviews();
     if (!previewStrip) return;
     if (!files || !files.length) {
       previewStrip.textContent = '';
@@ -68,7 +91,7 @@
   uploadForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const files = fileInput?.files;
-    if (!files || !files.length) return;
+    if (!validateFiles(files)) return;
     const submitBtn = uploadForm.querySelector('button[type="submit"]');
     const box = $('#upload-result');
     box.innerHTML = '<p class="muted">Memproses citra…</p>';

@@ -117,6 +117,48 @@ body.has-modal-open {
   overflow: hidden;
 }
 
+/* Skip-to-Main-Content Link (WCAG 2.4.1 Bypass Blocks) */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 200;
+  padding: 10px 16px;
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: 0 0 var(--radius-sm) 0;
+}
+.skip-link:focus {
+  left: 0;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: var(--sp-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Loading Skeletons */
+.skeleton-line {
+  display: inline-block;
+  height: 14px;
+  width: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--bg-elevated) 25%, var(--bg-hover) 50%, var(--bg-elevated) 75%);
+  background-size: 200% 100%;
+  animation: sgs-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes sgs-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 a {
   color: var(--accent-primary);
 }
@@ -246,10 +288,6 @@ code {
   font-weight: 600;
   border-bottom-color: var(--accent-primary);
   background: rgba(129, 140, 248, 0.08);
-}
-
-.nav-toggle {
-  display: none;
 }
 
 .userbar {
@@ -441,6 +479,11 @@ footer,
   align-items: start;
   margin-bottom: var(--sp-4);
 }
+.training-top-grid > .card,
+.detail-grid > .card,
+.upload-grid > .card {
+  min-width: 0;
+}
 .plots-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
@@ -526,6 +569,11 @@ button:hover,
   background: var(--bg-active);
   border-color: #64748b;
   color: var(--text-primary);
+}
+
+button:active:not(:disabled),
+.btn:active:not([aria-disabled="true"]) {
+  transform: translateY(1px);
 }
 
 button:focus-visible,
@@ -639,6 +687,12 @@ button.btn-icon {
   place-items: center;
 }
 
+/* Mobile-only topbar toggle: placed after button.btn-icon to guarantee desktop hidden (H-01) */
+button.nav-toggle,
+.nav-toggle {
+  display: none;
+}
+
 .btn-toggle,
 button.btn-toggle {
   background: var(--bg-inset);
@@ -664,11 +718,6 @@ button.small,
   min-height: 36px;
   padding: 5px 11px;
   font-size: 12.5px;
-}
-.btn-md {
-  min-height: 42px;
-  padding: 8px 16px;
-  font-size: 13.5px;
 }
 .btn-lg {
   min-height: 48px;
@@ -924,6 +973,10 @@ input[type="radio"] {
 .table-scroll--bounded {
   max-height: 360px;
   overflow-y: auto;
+}
+.table-scroll--page {
+  max-height: calc(100dvh - 240px);
+  overflow: auto;
 }
 .table-scroll table.data {
   min-width: 640px;
@@ -1507,6 +1560,12 @@ table.kv td:first-child {
 .cam-slot {
   padding: var(--sp-3);
   margin-bottom: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.cam-grid-4ch > * {
+  min-width: 0;
 }
 .cam-slot-head {
   display: flex;
@@ -1564,6 +1623,27 @@ table.kv td:first-child {
 }
 .cam-controls-row label {
   margin-bottom: 0;
+}
+.cam-interval-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.cam-interval-field select {
+  width: auto;
+  min-width: 150px;
+  min-height: 36px;
+  margin-top: 0;
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+
+@media (min-width: 1400px) {
+  .cam-stage {
+    height: clamp(210px, 31vh, 360px);
+  }
 }
 .slot-control-bar {
   display: flex;
@@ -2079,6 +2159,7 @@ table.kv td:first-child {
   .topbar-brand-row {
     min-height: 40px;
   }
+  button.nav-toggle,
   .nav-toggle {
     display: inline-grid;
   }
@@ -2130,6 +2211,36 @@ table.kv td:first-child {
 @media (max-width: 640px) {
   main { padding: var(--sp-3); }
   .card { padding: var(--sp-3); }
+  .btn-sm,
+  button.small,
+  .btn.small {
+    min-height: 40px;
+    padding: 6px 12px;
+  }
+  .table-scroll--page {
+    max-height: none;
+  }
+  .cam-slot .badge-row {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .slot-control-bar .slot-device {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .cam-interval-field {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .cam-interval-field select {
+    flex: 1;
+    min-width: 0;
+  }
+  table.kv td,
+  table.kv code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
   .form-grid-2,
   .cam-form-grid,
   .detail-grid,

@@ -3575,6 +3575,7 @@ def test_phase5_cyber_industrial_ui_and_modals() -> None:
                 fused_score=0.95,
                 direction="IN",
                 visit_category="CARGO_LOGISTIC",
+                reason="Cocok master kendaraan",
             )
             rej_in_id = db.insert_gate_log(
                 session_id="p5_in_rej",
@@ -3622,9 +3623,21 @@ def test_phase5_cyber_industrial_ui_and_modals() -> None:
             bk_html = r_bk.get_data(as_text=True)
 
             check(
-                "Fase 5 Modal: #log-quick-modal tersedia di / dan /logs",
-                'id="log-quick-modal"' in dash_html and 'id="log-quick-modal"' in logs_html,
+                "Fase 5 Modal: #log-quick-modal tersedia di / dan /logs dengan skor & alasan (H-02)",
+                'id="log-quick-modal"' in dash_html
+                and 'id="log-quick-modal"' in logs_html
+                and 'data-score="0.95"' in logs_html
+                and 'data-reason="Cocok master kendaraan"' in logs_html,
             )
+            r_fav = adm.get("/static/favicon.svg")
+            check(
+                "Fase 5 A11y & Asset: skip-link, #main-content, dan favicon.svg 200 (H-05, L-01)",
+                'class="skip-link"' in dash_html
+                and 'id="main-content"' in dash_html
+                and "favicon.svg" in dash_html
+                and r_fav.status_code == 200,
+            )
+            r_fav.close()
             check(
                 "Fase 5 Modal: #vehicle-modal & js/vehicles.js tersedia di /vehicles (admin)",
                 'id="vehicle-modal"' in veh_html and "js/vehicles.js" in veh_html,
@@ -3673,7 +3686,7 @@ def test_phase5_cyber_industrial_ui_and_modals() -> None:
             check("Fase 5 Statis: 0 inline event handler on*= di seluruh template & JS", not bad_handler, f"({bad_handler})")
             check("Fase 5 Statis: 0 blok <script> inline tanpa src= di seluruh template", not bad_script, f"({bad_script})")
             check("Fase 5 Statis: 0 URL eksternal/CDN https?:// di template & style.css", not bad_cdn, f"({bad_cdn})")
-            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.15a'", config.APP_VERSION == "2026.12.15a")
+            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.15b'", config.APP_VERSION == "2026.12.15b")
 
             camera_manager.manager.stop_all()
     finally:

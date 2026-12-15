@@ -8,9 +8,11 @@
   {% block head %}{% endblock %}
   <meta name="csrf" content="{{ csrf_token }}">
   <meta name="sgs-show-sticker" content="{{ '1' if show_sticker_ui else '0' }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg', v=app_version) }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=app_version) }}">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
   <header class="topbar">
     {% set role = auth.current_role() %}
     {% set ep = (request.endpoint or '').split('.')[-1] %}
@@ -21,7 +23,7 @@
         <span class="brand-sub">Sistem Log Kendaraan Terpadu</span>
       </div>
       {% if role %}
-      <button type="button" id="nav-toggle" class="btn-icon btn-ghost nav-toggle" aria-expanded="false" aria-controls="topbar-collapse" aria-label="Buka menu navigasi">☰</button>
+      <button type="button" id="nav-toggle" class="btn-icon btn-ghost nav-toggle" aria-expanded="false" aria-controls="topbar-collapse" aria-label="Buka menu navigasi"><span aria-hidden="true">☰</span></button>
       {% endif %}
     </div>
     {% if role %}
@@ -63,7 +65,7 @@
     {% endif %}
   </header>
 
-  <main>
+  <main id="main-content" tabindex="-1">
     {% block content %}{% endblock %}
   </main>
 
@@ -76,7 +78,7 @@
   <dialog id="confirm-dialog" class="sgs-modal sgs-modal--sm" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-msg">
     <div class="sgs-modal-header">
       <h2 id="confirm-dialog-title" class="sgs-modal-title">Konfirmasi Tindakan</h2>
-      <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup dialog">✕</button>
+      <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup dialog"><span aria-hidden="true">✕</span></button>
     </div>
     <div class="sgs-modal-body">
       <p id="confirm-dialog-msg" class="sgs-modal-msg"></p>

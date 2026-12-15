@@ -29,7 +29,7 @@
     </div>
   </form>
 
-  <div class="table-scroll">
+  <div class="table-scroll table-scroll--page">
     <table class="data">
       <thead>
         <tr>
@@ -100,7 +100,7 @@
 <dialog id="booking-modal" class="sgs-modal sgs-modal--lg" aria-labelledby="booking-modal-title"{% if form_data.get('id') or error %} data-auto-open="1"{% endif %}>
   <div class="sgs-modal-header">
     <h2 id="booking-modal-title" class="sgs-modal-title">{{ 'Ubah Jadwal / Izin Kendaraan' if form_data.get('id') else 'Tambah Jadwal / Izin Kendaraan (HRGA)' }}</h2>
-    <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup dialog">✕</button>
+    <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup dialog"><span aria-hidden="true">✕</span></button>
   </div>
   <div class="sgs-modal-body">
     <p class="muted small">Saat kendaraan dengan plat ini dipindai di gerbang dalam rentang waktu aktif, metadata kategori, tujuan, dan dokumen BC otomatis terisi ke log.</p>
