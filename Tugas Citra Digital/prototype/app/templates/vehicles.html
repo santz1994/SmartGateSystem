@@ -3,106 +3,160 @@
 {% block title %}Kendaraan — Smart Gate{% endblock %}
 
 {% block content %}
-<section class="grid">
-  {% if can_edit %}
-  <div class="card">
-    <h2>{{ 'Ubah Data Kendaraan' if edit and edit.id else 'Tambah Kendaraan' }}</h2>
-    {% if error %}<p class="badge RED">{{ error }}</p>{% endif %}
-    <form method="post" action="{{ url_for('vehicles.vehicles_save') }}">
-      {{ csrf_input(csrf_token) }}
-      {% if edit and edit.id %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
-      <p><label>Plat nomor
-        <input name="plate_number" required maxlength="16" placeholder="B 1234 XYZ"
-               value="{{ edit.plate_number if edit and edit.plate_number else '' }}"></label></p>
-      {% if show_sticker_ui %}
-      <p><label>Kode stiker
-        <input name="sticker_code" maxlength="64" placeholder="STK-WRG-0042"
-               value="{{ edit.sticker_code if edit and edit.sticker_code else '' }}"></label></p>
-      {% endif %}
-      <p><label>Nama pemilik
-        <input name="owner_name" required
-               value="{{ edit.owner_name if edit and edit.owner_name else '' }}"></label></p>
-      <p><label>Pemilik
-        <select name="owner_type">
-          {% for t in owner_types %}
-          <option value="{{ t }}" {% if edit and edit.owner_type == t %}selected{% endif %}>{{ t|capitalize }}</option>
-          {% endfor %}
-        </select></label></p>
-      <p><label>Jenis kendaraan
-        <select name="vehicle_type">
-          {% for key, text in vehicle_types %}
-          <option value="{{ key }}" {% if edit and edit.vehicle_type == key %}selected{% endif %}>{{ text }}</option>
-          {% endfor %}
-        </select></label></p>
-      <p><label>Berlaku s.d.
-        <input type="date" name="valid_until"
-               value="{{ edit.valid_until if edit and edit.valid_until else '' }}"></label></p>
-      <p><label><input type="checkbox" name="requires_booking"
-        {% if edit and edit.requires_booking %}checked{% endif %}> Wajib booking aktif</label></p>
-      <p><label><input type="checkbox" name="is_active"
-        {% if not edit or edit.is_active %}checked{% endif %}> Aktif</label></p>
-      <button type="submit">Simpan</button>
-      {% if edit and edit.id %}<a class="btn" href="{{ url_for('vehicles.vehicles_page') }}">Batal</a>{% endif %}
-    </form>
-  </div>
-  {% endif %}
-
-  <div class="card">
+<section class="card">
+  <div class="card-head">
     <h2>Daftar Kendaraan ({{ rows|length }})</h2>
-    <form method="get" class="filter-bar">
-      <label>Cari (Plat / Pemilik{% if show_sticker_ui %} / Stiker{% endif %})
-        <input type="text" name="q" value="{{ q }}" placeholder="mis. B1234, Ahmad">
-      </label>
-      <label>Status
-        <select name="status">
-          <option value="all" {% if status_filter == 'all' %}selected{% endif %}>Semua</option>
-          <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Aktif</option>
-          <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Nonaktif</option>
-        </select>
-      </label>
-      <div class="filter-actions">
-        <button type="submit">Cari</button>
-        <a class="btn" href="{{ url_for('vehicles.vehicles_page') }}">Reset</a>
-      </div>
-    </form>
-    <div class="table-scroll">
+    {% if can_edit %}
+    <button type="button" id="btn-add-vehicle" class="btn btn-primary" data-modal-open="vehicle-modal">+ Tambah Kendaraan</button>
+    {% endif %}
+  </div>
+
+  <form method="get" class="filter-bar filter-bar--compact">
+    <label>Cari (Plat / Pemilik{% if show_sticker_ui %} / Stiker{% endif %})
+      <input type="text" name="q" value="{{ q }}" placeholder="mis. B1234, Ahmad">
+    </label>
+    <label>Status
+      <select name="status">
+        <option value="all" {% if status_filter == 'all' %}selected{% endif %}>Semua</option>
+        <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Aktif</option>
+        <option value="inactive" {% if status_filter == 'inactive' %}selected{% endif %}>Nonaktif</option>
+      </select>
+    </label>
+    <div class="filter-actions--inline">
+      <button type="submit" class="btn btn-primary">Cari</button>
+      <a class="btn btn-secondary" href="{{ url_for('vehicles.vehicles_page') }}">Reset</a>
+    </div>
+  </form>
+
+  <div class="table-scroll">
     <table class="data">
       <thead>
-        <tr><th>#</th><th>Plat</th>{% if show_sticker_ui %}<th>Stiker</th>{% endif %}<th>Pemilik</th><th>Jenis</th><th>Booking</th><th>Berlaku s.d.</th><th>Status</th><th></th></tr>
+        <tr>
+          <th>#</th>
+          <th>Plat</th>
+          {% if show_sticker_ui %}<th>Stiker</th>{% endif %}
+          <th>Pemilik</th>
+          <th>Jenis</th>
+          <th>Booking</th>
+          <th>Berlaku s.d.</th>
+          <th>Status</th>
+          <th class="col-actions">Aksi</th>
+        </tr>
       </thead>
       <tbody>
         {% for row in rows %}
         <tr>
-          <td>{{ row.id }}</td>
-          <td><code>{{ row.plate_number }}</code></td>
+          <td class="muted small">{{ row.id }}</td>
+          <td><code class="plate-chip">{{ row.plate_number }}</code></td>
           {% if show_sticker_ui %}<td><code>{{ row.sticker_code or '—' }}</code></td>{% endif %}
-          <td>{{ row.owner_name }}<span class="muted small"> ({{ row.owner_type }})</span></td>
+          <td>{{ row.owner_name }} <span class="muted small">({{ row.owner_type }})</span></td>
           <td>{{ vehicle_type_labels.get(row.vehicle_type, row.vehicle_type) }}</td>
           <td>{{ 'Ya' if row.requires_booking else 'Tidak' }}</td>
           <td class="muted small">{{ row.valid_until or '—' }}</td>
           <td><span class="badge {{ 'GREEN' if row.is_active else 'RED' }}">{{ 'Aktif' if row.is_active else 'Nonaktif' }}</span></td>
-          <td>
+          <td class="col-actions">
             {% if can_edit %}
-            <a class="btn small" href="{{ url_for('vehicles.vehicles_page', edit=row.id) }}">Ubah</a>
-            <form method="post" action="{{ url_for('vehicles.vehicles_delete', vehicle_id=row.id) }}" class="inline-form">
-              {{ csrf_input(csrf_token) }}
-              <button class="small" type="submit" data-confirm="Hapus kendaraan {{ row.plate_number|e }}?">Hapus</button>
-            </form>
+            <div class="row-actions">
+              <a class="btn btn-secondary btn-sm js-edit-vehicle"
+                 href="{{ url_for('vehicles.vehicles_page', edit=row.id) }}"
+                 data-id="{{ row.id }}"
+                 data-plate="{{ row.plate_number }}"
+                 data-sticker="{{ row.sticker_code or '' }}"
+                 data-owner-name="{{ row.owner_name }}"
+                 data-owner-type="{{ row.owner_type }}"
+                 data-vehicle-type="{{ row.vehicle_type }}"
+                 data-valid-until="{{ row.valid_until or '' }}"
+                 data-requires-booking="{{ '1' if row.requires_booking else '0' }}"
+                 data-is-active="{{ '1' if row.is_active else '0' }}">Ubah</a>
+              <form method="post" action="{{ url_for('vehicles.vehicles_delete', vehicle_id=row.id) }}" class="inline-form">
+                {{ csrf_input(csrf_token) }}
+                <button class="btn btn-danger btn-sm"
+                        type="submit"
+                        data-confirm="Hapus kendaraan {{ row.plate_number|e }}?"
+                        data-confirm-title="Hapus / Nonaktifkan Kendaraan"
+                        data-confirm-ok="Ya, Hapus">Hapus</button>
+              </form>
+            </div>
             {% else %}
             <span class="muted small">Read-only</span>
             {% endif %}
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="{{ 9 if show_sticker_ui else 8 }}" class="muted">Belum ada kendaraan terdaftar.</td></tr>
+        <tr><td colspan="{{ 9 if show_sticker_ui else 8 }}" class="empty-state">Belum ada kendaraan terdaftar.</td></tr>
         {% endfor %}
       </tbody>
     </table>
-    </div>
-    <p class="muted small">
-      Kendaraan yang sudah tercatat di log tidak dapat dihapus permanen — sistem
-      otomatis menonaktifkannya agar jejak audit (foto + keputusan) tetap utuh.
-    </p>
   </div>
+
+  <p class="muted small mt-sm">
+    Kendaraan yang sudah tercatat di log tidak dapat dihapus permanen — sistem
+    otomatis menonaktifkannya agar jejak audit (foto + keputusan) tetap utuh.
+  </p>
 </section>
+
+{% if can_edit %}
+<dialog id="vehicle-modal" class="sgs-modal sgs-modal--md" aria-labelledby="vehicle-modal-title"{% if edit or error %} data-auto-open="1"{% endif %}>
+  <div class="sgs-modal-header">
+    <h2 id="vehicle-modal-title" class="sgs-modal-title">{{ 'Ubah Data Kendaraan' if edit and edit.id else 'Tambah Kendaraan' }}</h2>
+    <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup dialog">✕</button>
+  </div>
+  <div class="sgs-modal-body">
+    <p id="vf-error" class="form-alert form-alert--danger{% if not error %} is-hidden{% endif %}" role="alert">{{ error or '' }}</p>
+    <form id="vehicle-form" method="post" action="{{ url_for('vehicles.vehicles_save') }}">
+      {{ csrf_input(csrf_token) }}
+      <input type="hidden" name="id" id="vf-id" value="{{ edit.id if edit and edit.id else '' }}">
+      <div class="form-grid-2">
+        <label>Plat nomor (wajib)
+          <input name="plate_number" id="vf-plate" required maxlength="16" placeholder="B 1234 XYZ"
+                 value="{{ edit.plate_number if edit and edit.plate_number else '' }}">
+        </label>
+        {% if show_sticker_ui %}
+        <label>Kode stiker
+          <input name="sticker_code" maxlength="64" id="vf-sticker" placeholder="STK-WRG-0042"
+                 value="{{ edit.sticker_code if edit and edit.sticker_code else '' }}">
+        </label>
+        {% endif %}
+        <label class="field-full">Nama pemilik (wajib)
+          <input name="owner_name" id="vf-owner-name" required
+                 value="{{ edit.owner_name if edit and edit.owner_name else '' }}">
+        </label>
+        <label>Pemilik
+          <select name="owner_type" id="vf-owner-type">
+            {% for t in owner_types %}
+            <option value="{{ t }}" {% if edit and edit.owner_type == t %}selected{% endif %}>{{ t|capitalize }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Jenis kendaraan
+          <select name="vehicle_type" id="vf-vehicle-type">
+            {% for key, text in vehicle_types %}
+            <option value="{{ key }}" {% if edit and edit.vehicle_type == key %}selected{% endif %}>{{ text }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field-full">Berlaku s.d. (opsional)
+          <input type="date" name="valid_until" id="vf-valid-until"
+                 value="{{ edit.valid_until if edit and edit.valid_until else '' }}">
+        </label>
+        <div class="field-full form-check-row">
+          <label class="check">
+            <input type="checkbox" name="requires_booking" id="vf-requires-booking"
+                   {% if edit and edit.requires_booking %}checked{% endif %}> Wajib booking aktif
+          </label>
+          <label class="check">
+            <input type="checkbox" name="is_active" id="vf-is-active"
+                   {% if not edit or edit.is_active %}checked{% endif %}> Aktif
+          </label>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="sgs-modal-footer">
+    <button type="button" class="btn btn-secondary" data-modal-close>Batal</button>
+    <button type="submit" form="vehicle-form" class="btn btn-primary" id="vf-submit">Simpan</button>
+  </div>
+</dialog>
+{% endif %}
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/vehicles.js', v=app_version) }}"></script>{% endblock %}

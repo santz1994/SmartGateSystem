@@ -90,6 +90,18 @@
   const photoBtn = $('#log-photo-upload-btn');
   const photoInput = $('#log-photo-input');
   const photoMsg = $('#log-photo-msg');
+  const photoFilename = $('#log-photo-filename');
+
+  $('#log-detail-print-btn')?.addEventListener('click', () => window.print());
+
+  photoInput?.addEventListener('change', () => {
+    const file = photoInput.files?.[0];
+    if (photoFilename) {
+      photoFilename.textContent = file
+        ? `Berkas dipilih: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`
+        : 'Klik untuk memilih berkas gambar (JPG/PNG)';
+    }
+  });
   photoBtn?.addEventListener('click', async () => {
     const file = photoInput?.files?.[0];
     if (!file) {

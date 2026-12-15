@@ -3552,6 +3552,135 @@ def test_stage1_to_4_optimizations_and_modal() -> None:
             _service._recent_log_plates.clear()
 
 
+def test_phase5_cyber_industrial_ui_and_modals() -> None:
+    print("Fase 5: Clean Cyber-Industrial Dark UI, 6 modal, konsistensi KPI UNCLOSED_IN, & CSP ketat")
+    import re
+    import tempfile
+    from pathlib import Path as _Path
+
+    from app import camera_manager, config, db, web
+
+    old_db = config.DB_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            config.DB_PATH = _Path(tmp) / "phase5_ui.db"
+            db._settings_cache.clear()
+            db.init_db(force=True)
+
+            # 1) Konsistensi KPI UNCLOSED_IN: entri REJECTED tidak boleh ikut terhitung di stats() maupun filter UNCLOSED_IN
+            in_ok_id = db.insert_gate_log(
+                session_id="p5_in_ok",
+                decision="AUTO_OPEN",
+                plate_text="B 1234 XYZ",
+                fused_score=0.95,
+                direction="IN",
+                visit_category="CARGO_LOGISTIC",
+            )
+            rej_in_id = db.insert_gate_log(
+                session_id="p5_in_rej",
+                decision="REJECTED",
+                plate_text="D 798 XF",
+                fused_score=0.82,
+                direction="IN",
+                visit_category="GUEST",
+            )
+            st = db.stats()
+            summ = db.summarize_gate_logs()
+            unclosed_rows = db.list_gate_logs(status="UNCLOSED_IN")
+            check(
+                "Fase 5 KPI: stats() UNCLOSED_IN==1 & UNCLOSED_CARGO_IN==1 (kecualikan REJECTED)",
+                st["UNCLOSED_IN"] == 1 and st["UNCLOSED_CARGO_IN"] == 1 and st["ACTIVE_GUEST_COMPANY"] == 0,
+                f"(dapat {st})",
+            )
+            check(
+                "Fase 5 KPI: stats().UNCLOSED_IN sinkron dengan summarize_gate_logs().unclosed_in & list_gate_logs(UNCLOSED_IN)",
+                summ["unclosed_in"] == 1
+                and [int(r["id"]) for r in unclosed_rows] == [in_ok_id]
+                and rej_in_id not in [int(r["id"]) for r in unclosed_rows],
+            )
+
+            app = web.create_app(start_workers=False)
+            app.config["TESTING"] = True
+            expected_csp = "default-src 'self'; img-src 'self' data:; style-src 'self'"
+
+            def _login(client, u: str, p: str) -> None:
+                client.post("/login", data={"username": u, "password": p}, follow_redirects=True)
+
+            # Admin: cek modal CRUD, quick-action modal, script modular, & header CSP
+            adm = app.test_client()
+            _login(adm, "admin", config.ADMIN_PASSWORD)
+            r_dash = adm.get("/")
+            r_logs = adm.get("/logs")
+            r_veh = adm.get("/vehicles")
+            r_bk = adm.get("/bookings")
+            r_trn = adm.get("/training")
+            r_aud = adm.get("/audit-logs")
+
+            dash_html = r_dash.get_data(as_text=True)
+            logs_html = r_logs.get_data(as_text=True)
+            veh_html = r_veh.get_data(as_text=True)
+            bk_html = r_bk.get_data(as_text=True)
+
+            check(
+                "Fase 5 Modal: #log-quick-modal tersedia di / dan /logs",
+                'id="log-quick-modal"' in dash_html and 'id="log-quick-modal"' in logs_html,
+            )
+            check(
+                "Fase 5 Modal: #vehicle-modal & js/vehicles.js tersedia di /vehicles (admin)",
+                'id="vehicle-modal"' in veh_html and "js/vehicles.js" in veh_html,
+            )
+            check(
+                "Fase 5 Modal: #booking-modal & js/bookings.js tersedia di /bookings (admin)",
+                'id="booking-modal"' in bk_html and "js/bookings.js" in bk_html,
+            )
+            check(
+                "Fase 5 CSP: header Content-Security-Policy tepat di seluruh halaman utama",
+                all(r.headers.get("Content-Security-Policy") == expected_csp for r in (r_dash, r_logs, r_veh, r_bk, r_trn, r_aud)),
+            )
+
+            # HRGA: #booking-modal tersedia
+            hrga = app.test_client()
+            _login(hrga, "hrga1", config.HRGA_PASSWORD)
+            hrga_bk_html = hrga.get("/bookings").get_data(as_text=True)
+            check("Fase 5 RBAC: HRGA melihat #booking-modal di /bookings", 'id="booking-modal"' in hrga_bk_html)
+
+            # Satpam: #booking-modal & /bookings/save ABSEN di /bookings
+            sat = app.test_client()
+            _login(sat, "satpam1", config.SATPAM_PASSWORD)
+            sat_bk_html = sat.get("/bookings").get_data(as_text=True)
+            check(
+                "Fase 5 RBAC: satpam tidak menerima #booking-modal maupun /bookings/save di /bookings",
+                'id="booking-modal"' not in sat_bk_html and "/bookings/save" not in sat_bk_html,
+            )
+
+            # 2) Pemindaian statis CSP & offline-safe pada seluruh template, CSS, & JS
+            app_root = _Path(web.__file__).resolve().parent
+            html_files = list((app_root / "templates").rglob("*.html"))
+            js_files = list((app_root / "static" / "js").glob("*.js"))
+            css_file = app_root / "static" / "style.css"
+
+            inline_style_re = re.compile(r"\bstyle\s*=", re.IGNORECASE)
+            inline_handler_re = re.compile(r"\bon(click|change|submit|input|keydown|keyup|load|error)\s*=", re.IGNORECASE)
+            inline_script_re = re.compile(r"<script(?![^>]*\bsrc=)", re.IGNORECASE)
+            external_cdn_re = re.compile(r"https?://", re.IGNORECASE)
+
+            bad_style = [p.name for p in (*html_files, *js_files) if inline_style_re.search(p.read_text(encoding="utf-8"))]
+            bad_handler = [p.name for p in (*html_files, *js_files) if inline_handler_re.search(p.read_text(encoding="utf-8"))]
+            bad_script = [p.name for p in html_files if inline_script_re.search(p.read_text(encoding="utf-8"))]
+            bad_cdn = [p.name for p in (*html_files, css_file) if external_cdn_re.search(p.read_text(encoding="utf-8"))]
+
+            check("Fase 5 Statis: 0 inline style= di seluruh template & JS", not bad_style, f"({bad_style})")
+            check("Fase 5 Statis: 0 inline event handler on*= di seluruh template & JS", not bad_handler, f"({bad_handler})")
+            check("Fase 5 Statis: 0 blok <script> inline tanpa src= di seluruh template", not bad_script, f"({bad_script})")
+            check("Fase 5 Statis: 0 URL eksternal/CDN https?:// di template & style.css", not bad_cdn, f"({bad_cdn})")
+            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.15a'", config.APP_VERSION == "2026.12.15a")
+
+            camera_manager.manager.stop_all()
+    finally:
+        config.DB_PATH = old_db
+        db._settings_cache.clear()
+
+
 def main() -> int:
     tests = [
         test_normalize_plate,
@@ -3594,6 +3723,7 @@ def main() -> int:
         test_clean_rebuild_dataset,
         test_fetch_weights_v8,
         test_stage1_to_4_optimizations_and_modal,
+        test_phase5_cyber_industrial_ui_and_modals,
     ]
     for test in tests:
         test()

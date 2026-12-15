@@ -7,6 +7,7 @@
   if (simButton) {
     simButton.addEventListener('click', async () => {
       simButton.disabled = true;
+      simButton.classList.add('is-loading');
       simButton.textContent = 'Memproses…';
       try {
         const { ok, data } = await postJSON('/api/simulate', {
@@ -22,6 +23,7 @@
         showToast(`Simulasi gagal: ${err.message}`, 'bad');
       } finally {
         simButton.disabled = false;
+        simButton.classList.remove('is-loading');
         simButton.textContent = 'Jalankan Simulasi';
       }
     });
@@ -40,6 +42,11 @@
         if (fresh && current) current.replaceChildren(...fresh.childNodes);
       }
     };
+
+    document.addEventListener('sgs:log-updated', (ev) => {
+      ev.preventDefault();
+      refreshPanels();
+    });
 
     const poll = async () => {
       try {

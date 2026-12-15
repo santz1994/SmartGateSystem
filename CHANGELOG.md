@@ -3,6 +3,33 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-15 (UI/UX Redesign — Clean Cyber-Industrial Dark Theme & Unified Modal Engine)] — Redesign Frontend Fase 1–5, 6 Modal Terpadu, Full-Width Tables, & Sinkronisasi KPI `UNCLOSED_IN`
+
+### Added
+- **Design System Clean Cyber-Industrial Dark Theme (`app/static/style.css`, `APP_VERSION = "2026.12.15a"`)**:
+  - Token `:root` slate industri solid (`#0f172a`, `#1e293b`, `#162032`, `#0b1120`, `#334155`, `#818cf8`, `#fbbf24`, semantik WCAG AA), `font-variant-numeric: tabular-nums`, inline `<code>` netral, serta komponen **License-Plate Chip (`.plate-chip` / `.plate-lg`)** anti-wrap untuk keterbacaan plat TNKB `< 1 detik`.
+  - **Button Taxonomy seragam** (`.btn-primary`, `.btn-secondary`, `.btn-success`, `.btn-warning`, `.btn-danger`, `.btn-ghost`, `.btn-icon`, `.btn-toggle`, `.is-loading`) dan **Role Hierarchy Badges** berbeda tegas per peran (`ADMIN`, `SATPAM`, `HRGA`, `BEA CUKAI`).
+- **Refined Slim Sticky Topbar (`52px`) & Mobile Collapse (`app/templates/base.html`, `app/static/js/core.js`)**:
+  - Menjaga 100% lebar horizontal desktop (`1366×768`) untuk grid 4 kamera & tabel lebar, sekaligus melipat navigasi mobile (`≤ 860px`) ke tombol `#nav-toggle` agar sticky header tidak memakan tinggi layar ponsel.
+- **Unified Modal Engine & 6 Modal Terpadu (`app/static/js/core.js`, `app/templates/partials/log_quick_modal.html`, `app/static/js/vehicles.js`, `app/static/js/bookings.js`)**:
+  1. **`#vehicle-modal` (`/vehicles`)**: Mengubah layout 2-kolom sempit menjadi **Full-Width Table (100%)** + modal CRUD 2-kolom (`+ Tambah Kendaraan` & edit instan `0ms`, backward-compatible `?edit=<id>`).
+  2. **`#booking-modal` (`/bookings`)**: **Full-Width Table (100%)** + modal CRUD 2-kolom dengan pre-fill waktu lokal WIB, dibungkus ketat `{% if can_edit %}` (absen penuh untuk peran `satpam`).
+  3. **`#log-quick-modal` (`/` & `/logs`)**: Pratinjau cepat snapshot, metadata, tautan pasangan `IN↔OUT`, serta Bypass/Reject instan via `POST /api/logs/<id>/action` (diletakkan di luar 5 kontainer polling Dashboard).
+  4. **`#confirm-dialog` Upgraded**: Mendukung judul konteks, varian `danger`/`warning`/`primary` (termasuk konfirmasi ganti model YOLO di `/training`), dan fokus aman pada `Batal` untuk aksi destruktif.
+  5. **`#lightbox-dialog` Zoom `1:1`**: Diperluas ke tahap pipeline `/logs/<id>` dan plot evaluasi `/training` dengan toggle `Perbesar 1:1` / `Pas Layar`.
+  6. **`#gate-confirm-modal` Polished (`/camera` ≥ 77%)**: Banner status hijau (*Authorized*) vs amber (*Unregistered*), plaque plat besar `.plate-chip.plate-lg`, input `.form-grid-2`, dan petunjuk keyboard `Enter ↵` / `Esc`.
+- **Peningkatan Operasional per Halaman (`login.html`, `dashboard.html`, `camera.html`, `camera_settings.html`, `upload.html`, `logs.html`, `log_detail.html`, `training.html`, `audit_logs.html`)**:
+  - Toggle Lihat/Sembunyikan password di `/login`; re-prioritas Dashboard (Antrean Satpam & Log Terbaru naik ke kolom kiri utama 65%, Simulasi Admin di `<details class="sim-drawer">` kanan); grid `/camera` 4CH lebih padat (`clamp(190px, 27vh, 320px)` + `max-height: 62vh` saat `.cols-1`); dropdown `.field-full` & grid panduan ROI `3×3` di `/cameras/settings`; `.file-dropzone` drag-and-drop + thumbnail pratinjau di `/upload`; tabel 70 epoch scrollable (`max-height: 360px`) & sanitasi path bobot lintas OS di `/training`; serta smart deep-link target ter-escape di `/audit-logs`.
+- **Uji Regresi Fase 5 (`tests/test_pipeline.py::test_phase5_cyber_industrial_ui_and_modals`)**: Memverifikasi keberadaan seluruh modal, RBAC `satpam`/`hrga`/`admin`, konsistensi KPI `UNCLOSED_IN`, header CSP ketat, `APP_VERSION == "2026.12.15a"`, serta 0 temuan statis inline style/handler/script/CDN — total **525/525 pemeriksaan lulus (0 failed, 0 errors)**.
+
+### Fixed
+- **Sinkronisasi KPI `UNCLOSED_IN` (`app/db/logs_repo.py`)**: Menambahkan `AND decision <> 'REJECTED'` pada `stats()` (`unclosed_in`, `unclosed_cargo_in`, `active_guest_company`) dan filter `UNCLOSED_IN` di `_build_gate_log_where()` agar angka *Kendaraan di Dalam Area* antara Dashboard dan `/logs` konsisten 100%.
+
+### Changed
+- **Blueprint & Dokumentasi**: Menandai `docs/UI_UX_REDESIGN_BLUEPRINT.md` sebagai `IMPLEMENTED` serta memperbarui `docs/AUDIT_UI_UX_FRONTEND.md`, `README.md`, `Tugas Citra Digital/prototype/README.md`, dan `docs/LAPORAN_KP_TEMUAN.md`.
+
+---
+
 ## [2026-12-14 (v8 Dual Front-Gate, Logbook `/logs`, Foto/BC & WIB GMT+7)] — 2 Kamera Depan Gerbang, Tata Letak Logbook `Waktu (IN | OUT)`, Perbaikan Foto & Dokumen BC, & Zona Waktu GMT+7 Jakarta
 
 ### Added

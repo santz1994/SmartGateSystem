@@ -1,4 +1,4 @@
-/* Halaman Foto Manual (/upload). */
+/* Halaman Foto Manual (/upload): drag-and-drop dropzone, preview thumbnail, & evaluasi API. */
 
 (() => {
   const { $, esc, csrfToken, renderResult } = window.SGS;
@@ -6,14 +6,76 @@
   const uploadForm = $('#upload-form');
   if (!uploadForm) return;
 
+  const fileInput = $('#upload-files');
+  const dropzone = $('#upload-dropzone');
+  const previewStrip = $('#upload-preview-strip');
+  let previewUrls = [];
+
+  function renderPreviews(files) {
+    previewUrls.forEach((u) => URL.revokeObjectURL(u));
+    previewUrls = [];
+    if (!previewStrip) return;
+    if (!files || !files.length) {
+      previewStrip.textContent = '';
+      previewStrip.classList.add('is-hidden');
+      return;
+    }
+    previewStrip.textContent = '';
+    Array.from(files).slice(0, 6).forEach((file) => {
+      const item = document.createElement('div');
+      item.className = 'upload-preview-item';
+      const url = URL.createObjectURL(file);
+      previewUrls.push(url);
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = file.name;
+      const meta = document.createElement('span');
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      meta.textContent = `${file.name} (${kb} KB)`;
+      item.append(img, meta);
+      previewStrip.append(item);
+    });
+    previewStrip.classList.remove('is-hidden');
+  }
+
+  fileInput?.addEventListener('change', () => renderPreviews(fileInput.files));
+
+  if (dropzone && fileInput) {
+    ['dragenter', 'dragover'].forEach((evt) => {
+      dropzone.addEventListener(evt, (ev) => {
+        ev.preventDefault();
+        dropzone.classList.add('is-dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      dropzone.addEventListener(evt, (ev) => {
+        ev.preventDefault();
+        dropzone.classList.remove('is-dragover');
+      });
+    });
+    dropzone.addEventListener('drop', (ev) => {
+      const dropped = ev.dataTransfer?.files;
+      if (!dropped || !dropped.length) return;
+      try {
+        const dt = new DataTransfer();
+        Array.from(dropped).forEach((f) => dt.items.add(f));
+        fileInput.files = dt.files;
+      } catch { /* fallback browser tanpa DataTransfer */ }
+      renderPreviews(fileInput.files);
+    });
+  }
+
   uploadForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const files = $('#upload-files').files;
-    if (!files.length) return;
+    const files = fileInput?.files;
+    if (!files || !files.length) return;
     const submitBtn = uploadForm.querySelector('button[type="submit"]');
     const box = $('#upload-result');
-    box.innerHTML = '<p class="muted">Memproses…</p>';
-    if (submitBtn) submitBtn.disabled = true;
+    box.innerHTML = '<p class="muted">Memproses citra…</p>';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.classList.add('is-loading');
+    }
 
     const form = new FormData();
     for (const file of files) form.append('images', file);
@@ -27,11 +89,14 @@
         headers: { 'X-CSRF-Token': csrfToken() },
       });
       const data = await res.json();
-      box.innerHTML = res.ok ? renderResult(data) : `<p class="bad">${esc(data.error)}</p>`;
+      box.innerHTML = res.ok ? renderResult(data) : `<p class="form-alert form-alert--danger">${esc(data.error)}</p>`;
     } catch (err) {
-      box.innerHTML = `<p class="bad">Gagal: ${esc(err.message)}</p>`;
+      box.innerHTML = `<p class="form-alert form-alert--danger">Gagal: ${esc(err.message)}</p>`;
     } finally {
-      if (submitBtn) submitBtn.disabled = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.classList.remove('is-loading');
+      }
     }
   });
 })();

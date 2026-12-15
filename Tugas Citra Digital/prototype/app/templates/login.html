@@ -10,27 +10,37 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <span class="dot"></span>
-      <strong>Smart Gate</strong>
-      <span class="muted">Sistem Log Kendaraan Terpadu</span>
+    <div class="topbar-brand-row">
+      <div class="brand">
+        <span class="dot" aria-hidden="true"></span>
+        <strong>Smart Gate</strong>
+        <span class="brand-sub">Sistem Log Kendaraan Terpadu</span>
+      </div>
     </div>
+    <span class="muted small">WIB (GMT+7)</span>
   </header>
-  <main>
+  <main class="login-shell">
     <section class="card login-card">
-      <h2>Login Operator</h2>
-      {% if error %}<p class="bad">{{ error }}</p>{% endif %}
+      <div class="login-header">
+        <h1 class="login-title">Login Operator</h1>
+        <p class="muted small">Autentikasi Pos Gerbang &amp; Pengawasan Kendaraan Terpadu</p>
+      </div>
+      {% if error %}<div class="form-alert form-alert--danger" role="alert">{{ error }}</div>{% endif %}
       <form method="post" action="{{ url_for('auth.login_submit', next=request.args.get('next', '')) }}">
         {{ csrf_input(csrf_token) }}
         <label>Username
-          <input name="username" autocomplete="username" required>
+          <input name="username" autocomplete="username" required autofocus>
         </label>
         <label>Password
-          <input name="password" type="password" autocomplete="current-password" required>
+          <div class="password-field">
+            <input name="password" type="password" autocomplete="current-password" required>
+            <button type="button" id="toggle-password" class="btn-icon btn-secondary" aria-label="Tampilkan password" aria-pressed="false">👁</button>
+          </div>
         </label>
-        <button class="block" type="submit">Masuk</button>
+        <button class="btn btn-primary btn-lg block mt-sm" type="submit">Masuk</button>
       </form>
     </section>
   </main>
+  <script src="{{ url_for('static', filename='js/core.js', v=app_version) }}"></script>
 </body>
 </html>

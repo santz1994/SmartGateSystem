@@ -1,4 +1,4 @@
-/* Utilitas inti Smart Gate System (ARCH-04) — dimuat di base.html via window.SGS. */
+/* Utilitas inti Smart Gate System (ARCH-04 + Unified Modal Engine) — dimuat via window.SGS. */
 
 (() => {
   const $ = (sel) => document.querySelector(sel);
@@ -11,33 +11,166 @@
   const csrfToken = () => document.querySelector('meta[name="csrf"]')?.content || '';
   const showStickerUI = () => document.querySelector('meta[name="sgs-show-sticker"]')?.content === '1';
 
-  /* --- Toast & Dialog Konfirmasi Non-Blocking (UX-07) --- */
+  /* --- Unified Modal Engine (Native <dialog> + Focus Restore + Backdrop) --- */
+  const modalTriggerMap = new WeakMap();
+
+  function resolveDialog(dialogOrId) {
+    if (!dialogOrId) return null;
+    if (typeof dialogOrId === 'string') return document.getElementById(dialogOrId);
+    return dialogOrId;
+  }
+
+  function syncBodyScrollLock() {
+    const anyOpen = Boolean(document.querySelector('dialog[open]'));
+    document.body.classList.toggle('has-modal-open', anyOpen);
+  }
+
+  function openModal(dialogOrId, { focusSelector } = {}) {
+    const dialog = resolveDialog(dialogOrId);
+    if (!dialog) return null;
+    if (!dialog.open) {
+      modalTriggerMap.set(dialog, document.activeElement);
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', 'open');
+      }
+    }
+    syncBodyScrollLock();
+    const target = focusSelector
+      ? dialog.querySelector(focusSelector)
+      : dialog.querySelector('[data-autofocus], input:not([type="hidden"]):not([readonly]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button.btn-primary');
+    if (target && typeof target.focus === 'function') {
+      target.focus();
+    }
+    return dialog;
+  }
+
+  function closeModal(dialogOrId) {
+    const dialog = resolveDialog(dialogOrId);
+    if (!dialog) return;
+    if (dialog.open && typeof dialog.close === 'function') {
+      dialog.close();
+    } else {
+      dialog.removeAttribute('open');
+    }
+    syncBodyScrollLock();
+    const lastTrigger = modalTriggerMap.get(dialog);
+    modalTriggerMap.delete(dialog);
+    if (lastTrigger && document.contains(lastTrigger) && typeof lastTrigger.focus === 'function') {
+      lastTrigger.focus();
+    }
+  }
+
+  // Event delegation global untuk [data-modal-open], [data-modal-close], dan klik backdrop
+  document.addEventListener('click', (ev) => {
+    const openBtn = ev.target?.closest?.('[data-modal-open]');
+    if (openBtn) {
+      const targetId = openBtn.dataset.modalOpen;
+      if (targetId) {
+        ev.preventDefault();
+        openModal(targetId);
+      }
+      return;
+    }
+
+    const closeBtn = ev.target?.closest?.('[data-modal-close]');
+    if (closeBtn) {
+      const dlg = closeBtn.closest('dialog');
+      if (dlg && dlg.id !== 'confirm-dialog') {
+        ev.preventDefault();
+        closeModal(dlg);
+      }
+      return;
+    }
+
+    // Backdrop click pada <dialog> selain confirm-dialog dan modal statis
+    if (
+      ev.target instanceof HTMLDialogElement &&
+      ev.target.open &&
+      ev.target.id !== 'confirm-dialog' &&
+      ev.target.id !== 'gate-confirm-modal' &&
+      ev.target.dataset.backdropStatic !== '1'
+    ) {
+      closeModal(ev.target);
+    }
+  });
+
+  // Pastikan scroll lock lepas saat dialog ditutup lewat tombol Esc (event close)
+  document.addEventListener(
+    'close',
+    (ev) => {
+      if (ev.target instanceof HTMLDialogElement) syncBodyScrollLock();
+    },
+    true
+  );
+
+  // Auto-open modal yang dirender server dengan data-auto-open="1" (?edit=<id> atau HTTP 400 error)
+  document.querySelectorAll('dialog[data-auto-open="1"]').forEach((dlg) => {
+    openModal(dlg);
+  });
+
+  /* --- Toast Notification dengan Tombol Dismiss (UX-07) --- */
   function showToast(message, type = 'info') {
     const container = $('#toast-container');
     if (!container) return;
     const el = document.createElement('div');
     el.className = `toast ${type}`;
     el.setAttribute('role', type === 'bad' ? 'alert' : 'status');
-    el.textContent = String(message || '');
+
+    const textEl = document.createElement('span');
+    textEl.textContent = String(message || '');
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', 'Tutup notifikasi');
+    closeBtn.textContent = '✕';
+
+    const timer = setTimeout(() => el.remove(), 4200);
+    closeBtn.addEventListener('click', () => {
+      clearTimeout(timer);
+      el.remove();
+    });
+
+    el.append(textEl, closeBtn);
     container.append(el);
-    setTimeout(() => el.remove(), 4000);
   }
 
-  function showConfirm(message) {
+  /* --- Universal Confirm Modal (#confirm-dialog) --- */
+  const CONFIRM_VARIANT_CLASS = {
+    danger: 'btn btn-danger',
+    warning: 'btn btn-warning',
+    primary: 'btn btn-primary',
+    success: 'btn btn-success',
+  };
+
+  function showConfirm(message, opts = {}) {
     const dialog = $('#confirm-dialog');
+    const titleEl = $('#confirm-dialog-title');
     const msgEl = $('#confirm-dialog-msg');
     const okBtn = $('#confirm-ok');
     const cancelBtn = $('#confirm-cancel');
+    const headerClose = dialog?.querySelector('[data-modal-close]');
     if (!dialog || !msgEl || !okBtn || !cancelBtn || typeof dialog.showModal !== 'function') {
       return Promise.resolve(true);
     }
+
+    const variant = opts.variant || 'danger';
+    if (titleEl) titleEl.textContent = String(opts.title || 'Konfirmasi Tindakan');
     msgEl.textContent = String(message || 'Lanjutkan tindakan ini?');
+    okBtn.textContent = String(opts.okLabel || 'Lanjutkan');
+    cancelBtn.textContent = String(opts.cancelLabel || 'Batal');
+    okBtn.className = CONFIRM_VARIANT_CLASS[variant] || CONFIRM_VARIANT_CLASS.danger;
+
     return new Promise((resolve) => {
       const cleanup = (result) => {
         okBtn.removeEventListener('click', onOk);
         cancelBtn.removeEventListener('click', onCancel);
+        headerClose?.removeEventListener('click', onCancel);
         dialog.removeEventListener('cancel', onCancel);
-        if (dialog.open) dialog.close();
+        dialog.removeEventListener('click', onBackdrop);
+        closeModal(dialog);
         resolve(result);
       };
       const onOk = () => cleanup(true);
@@ -45,10 +178,15 @@
         if (ev) ev.preventDefault();
         cleanup(false);
       };
+      const onBackdrop = (ev) => {
+        if (ev.target === dialog) cleanup(false);
+      };
       okBtn.addEventListener('click', onOk);
       cancelBtn.addEventListener('click', onCancel);
+      headerClose?.addEventListener('click', onCancel);
       dialog.addEventListener('cancel', onCancel);
-      dialog.showModal();
+      dialog.addEventListener('click', onBackdrop);
+      openModal(dialog, { focusSelector: variant === 'danger' ? '#confirm-cancel' : '#confirm-ok' });
     });
   }
 
@@ -59,28 +197,86 @@
     });
   });
 
-  /* --- Lightbox Preview Foto Bukti via Event Delegation (UX-09) --- */
+  /* --- Mobile Topbar Hamburger Collapse (<= 860px) --- */
+  (() => {
+    const toggleBtn = $('#nav-toggle');
+    const collapseEl = $('#topbar-collapse');
+    if (!toggleBtn || !collapseEl) return;
+
+    const setExpanded = (open) => {
+      collapseEl.classList.toggle('is-open', open);
+      toggleBtn.setAttribute('aria-expanded', String(open));
+      toggleBtn.textContent = open ? '✕' : '☰';
+    };
+
+    toggleBtn.addEventListener('click', () => {
+      setExpanded(!collapseEl.classList.contains('is-open'));
+    });
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && collapseEl.classList.contains('is-open')) {
+        setExpanded(false);
+        toggleBtn.focus();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 860 && collapseEl.classList.contains('is-open')) {
+        setExpanded(false);
+      }
+    });
+  })();
+
+  /* --- Toggle Lihat / Sembunyikan Password (/login) --- */
+  (() => {
+    const btn = $('#toggle-password');
+    const pwInput = document.querySelector('input[name="password"]');
+    if (!btn || !pwInput) return;
+    btn.addEventListener('click', () => {
+      const showing = pwInput.type === 'text';
+      pwInput.type = showing ? 'password' : 'text';
+      btn.setAttribute('aria-pressed', String(!showing));
+      btn.setAttribute('aria-label', showing ? 'Tampilkan password' : 'Sembunyikan password');
+      btn.textContent = showing ? '👁' : '🙈';
+    });
+  })();
+
+  /* --- Lightbox Preview Foto Bukti & Plot Evaluasi dengan Zoom 1:1 (UX-09) --- */
   (() => {
     const dialog = $('#lightbox-dialog');
     const imgEl = $('#lightbox-img');
     const capEl = $('#lightbox-caption');
     const closeBtn = $('#lightbox-close');
+    const zoomBtn = $('#lightbox-zoom-toggle');
     if (!dialog || !imgEl) return;
 
-    const closeBox = () => {
-      if (dialog.open) dialog.close();
+    const setZoom = (zoomed) => {
+      dialog.classList.toggle('is-zoomed', zoomed);
+      if (zoomBtn) {
+        zoomBtn.setAttribute('aria-pressed', String(zoomed));
+        zoomBtn.textContent = zoomed ? 'Pas Layar' : 'Perbesar 1:1';
+      }
     };
+
+    const closeBox = () => {
+      setZoom(false);
+      closeModal(dialog);
+    };
+
     closeBtn?.addEventListener('click', closeBox);
-    dialog.addEventListener('click', (ev) => {
-      if (ev.target === dialog) closeBox();
+    zoomBtn?.addEventListener('click', () => {
+      setZoom(!dialog.classList.contains('is-zoomed'));
     });
+
     document.addEventListener('click', (ev) => {
-      const thumb = ev.target?.closest?.('img.thumb, img.snapshot');
+      const thumb = ev.target?.closest?.('img.thumb, img.snapshot, .stages figure img, .training-plot-img');
       if (!thumb || !thumb.src) return;
+      if (thumb.closest('#lightbox-dialog')) return;
+      setZoom(false);
       imgEl.src = thumb.src;
       imgEl.alt = thumb.alt || 'Pratinjau foto bukti';
       if (capEl) capEl.textContent = thumb.dataset.caption || thumb.alt || '';
-      if (typeof dialog.showModal === 'function') dialog.showModal();
+      openModal(dialog, { focusSelector: '#lightbox-close' });
     });
   })();
 
@@ -99,7 +295,7 @@
     });
   });
 
-  /* --- Konfirmasi hapus via modal non-blocking (UX-07) --- */
+  /* --- Konfirmasi aksi via modal non-blocking (UX-07) --- */
   document.addEventListener('click', async (event) => {
     const button = event.target?.closest?.('button[data-confirm]');
     if (!button) return;
@@ -108,7 +304,11 @@
       return;
     }
     event.preventDefault();
-    const accepted = await showConfirm(button.dataset.confirm);
+    const accepted = await showConfirm(button.dataset.confirm, {
+      title: button.dataset.confirmTitle || 'Konfirmasi Tindakan',
+      okLabel: button.dataset.confirmOk || 'Lanjutkan',
+      variant: button.dataset.confirmVariant || 'danger',
+    });
     if (!accepted) return;
     button.dataset.confirmed = '1';
     const form = button.closest('form');
@@ -136,7 +336,7 @@
         (f) => `<tr>
           <td>${esc(f.label)}</td>
           <td>${esc(roleLabel(f.cctv_role))}</td>
-          <td><code>${esc(f.plate_text) || '—'}</code></td>
+          <td><code class="plate-chip">${esc(f.plate_text) || '—'}</code></td>
           <td>${f.plate_confidence.toFixed(2)}</td>
           ${showSticker ? `<td><code>${esc(f.sticker_code) || '—'}</code></td><td>${f.sticker_confidence.toFixed(2)}</td>` : ''}
           <td>${f.sharpness.toFixed(0)}</td>
@@ -190,7 +390,7 @@
       <table class="kv">
         <tr><td>Kode keputusan</td><td><code>${esc(data.decision)}</code></td></tr>
         <tr><td>Alasan</td><td>${esc(data.reason)}</td></tr>
-        <tr><td>Plat</td><td><code>${esc(data.plate_text) || '—'}</code> (${data.plate_confidence.toFixed(2)})</td></tr>
+        <tr><td>Plat</td><td><code class="plate-chip">${esc(data.plate_text) || '—'}</code> (${data.plate_confidence.toFixed(2)})</td></tr>
         <tr><td>OCR mentah</td><td>${rawOcr.trim() ? `<code>${esc(rawOcr.trim())}</code>` : '—'}</td></tr>
         <tr><td>Deteksi kendaraan</td><td>${vehicleStatus}</td></tr>
         <tr><td>Vehicle-First Gate</td><td>${gateInfo}</td></tr>
@@ -220,7 +420,7 @@
       </div>
       ${data.log_skipped_low_score ? '<p class="muted small">Skor fusi di bawah 60% — hasil tidak dicatat ke Log Kendaraan.</p>' : ''}
       ${data.log_deduped ? '<p class="muted small">Plat sama baru saja dicatat — log tidak diduplikasi (1 kendaraan = 1 kejadian).</p>' : ''}
-      ${data.log_id ? `<p><a class="btn" href="/logs/${esc(data.log_id)}">Lihat detail &amp; tahap pipeline</a></p>` : ''}
+      ${data.log_id ? `<p><a class="btn btn-secondary" href="/logs/${esc(data.log_id)}">Lihat detail &amp; tahap pipeline</a></p>` : ''}
     `;
   }
 
@@ -256,11 +456,174 @@
     } catch { /* izin kamera belum diberikan */ }
   }
 
+  /* --- Quick-Action / Preview Log Modal (#log-quick-modal, via Event Delegation) --- */
+  (() => {
+    const modal = $('#log-quick-modal');
+    if (!modal) return;
+
+    const PENDING_DECISIONS = new Set(['NO_MATCH', 'OCR_FAILED', 'LOW_CONFIDENCE']);
+    let activeLogId = null;
+    let activeMeta = {};
+    let submitting = false;
+
+    const setText = (sel, val) => {
+      const el = $(sel);
+      if (el) el.textContent = val || '—';
+    };
+
+    document.addEventListener('click', (ev) => {
+      const trigger = ev.target?.closest?.('.js-log-quick');
+      if (!trigger) return;
+      ev.preventDefault();
+      const d = trigger.dataset;
+      activeLogId = d.logId || null;
+      activeMeta = {
+        direction: d.direction || 'IN',
+        visit_category: d.categoryCode || 'GUEST',
+      };
+      submitting = false;
+
+      setText('#qm-plate', d.plate || '—');
+      const decBadge = $('#qm-decision-badge');
+      if (decBadge) {
+        decBadge.textContent = d.decisionLabel || d.decision || '—';
+        decBadge.className = `badge ${d.alert || 'MUTED'}`;
+      }
+      const dirBadge = $('#qm-dir-badge');
+      if (dirBadge) {
+        dirBadge.textContent = d.direction || 'IN';
+        dirBadge.className = `badge dir-${d.direction || 'IN'}`;
+      }
+      setText('#qm-title', `Log #${d.logId || '-'} · ${d.created || '—'} WIB`);
+
+      const img = $('#qm-snapshot');
+      const noImg = $('#qm-no-snapshot');
+      if (d.snapshot && img) {
+        img.src = d.snapshot;
+        img.dataset.caption = `Log #${d.logId || '-'} · ${d.plate || '—'} · ${d.created || ''}`;
+        img.classList.remove('is-hidden');
+        noImg?.classList.add('is-hidden');
+      } else {
+        if (img) {
+          img.src = '';
+          img.classList.add('is-hidden');
+        }
+        noImg?.classList.remove('is-hidden');
+      }
+
+      setText('#qm-score', d.score || '—');
+      setText('#qm-reason', d.reason || '—');
+      const pairText = d.pairedId
+        ? `Pasangan #${d.pairedId}${d.dwell ? ` · Durasi ${d.dwell}` : ''}`
+        : (d.dwell || 'Belum berpasangan');
+      setText('#qm-pair-info', pairText);
+
+      setText('#qm-category', d.categoryLabel || d.categoryCode || '—');
+      setText('#qm-driver-val', d.driver || '—');
+      setText('#qm-vendor-val', d.vendor || '—');
+      setText('#qm-purpose-val', d.purpose || '—');
+      const bcParts = [];
+      if (d.bcType && d.bcType !== 'NONE') bcParts.push(d.bcType);
+      if (d.bcNumber) bcParts.push(d.bcNumber);
+      setText('#qm-bc-val', bcParts.length ? bcParts.join(' · ') : '—');
+      setText('#qm-seal-val', d.seal || '—');
+
+      const detailLink = $('#qm-detail-link');
+      if (detailLink && activeLogId) detailLink.href = `/logs/${encodeURIComponent(activeLogId)}`;
+
+      const pairLink = $('#qm-pair-link');
+      if (pairLink) {
+        if (d.pairedId) {
+          pairLink.href = `/logs/${encodeURIComponent(d.pairedId)}`;
+          pairLink.textContent = `Lihat Pasangan #${d.pairedId}`;
+          pairLink.classList.remove('is-hidden');
+        } else {
+          pairLink.classList.add('is-hidden');
+        }
+      }
+
+      const canAct = d.canAct === '1' && PENDING_DECISIONS.has(d.decision || '');
+      const guardBox = $('#qm-guard-box');
+      guardBox?.classList.toggle('is-hidden', !canAct);
+      const errEl = $('#qm-error');
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('is-hidden');
+      }
+      const driverInp = $('#qm-driver-input');
+      const vendorInp = $('#qm-vendor-input');
+      const noteInp = $('#qm-note');
+      if (driverInp) driverInp.value = d.driver || '';
+      if (vendorInp) vendorInp.value = d.vendor || '';
+      if (noteInp) noteInp.value = '';
+
+      openModal(modal, { focusSelector: canAct ? '#qm-note' : '#qm-detail-link' });
+    });
+
+    async function submitQuickAction(action) {
+      if (!activeLogId || submitting) return;
+      const note = ($('#qm-note')?.value || '').trim();
+      const errEl = $('#qm-error');
+      if (action === 'bypass' && !note) {
+        if (errEl) {
+          errEl.textContent = 'Catatan audit wajib diisi untuk Bypass (Buka Manual).';
+          errEl.classList.remove('is-hidden');
+        }
+        $('#qm-note')?.focus();
+        return;
+      }
+      submitting = true;
+      errEl?.classList.add('is-hidden');
+      const bypassBtn = $('#qm-bypass-btn');
+      const rejectBtn = $('#qm-reject-btn');
+      if (bypassBtn) bypassBtn.disabled = true;
+      if (rejectBtn) rejectBtn.disabled = true;
+
+      try {
+        const body = action === 'reject'
+          ? { action, note }
+          : {
+              action,
+              note,
+              ...activeMeta,
+              driver_or_guest_name: ($('#qm-driver-input')?.value || '').trim(),
+              company_or_vendor: ($('#qm-vendor-input')?.value || '').trim(),
+            };
+        const { ok, data } = await postJSON(`/api/logs/${encodeURIComponent(activeLogId)}/action`, body);
+        if (!ok) {
+          if (errEl) {
+            errEl.textContent = data.message || data.error || 'Gagal menyimpan tindakan.';
+            errEl.classList.remove('is-hidden');
+          }
+          return;
+        }
+        showToast(data.message || 'Tindakan berhasil disimpan.', action === 'reject' ? 'warn' : 'ok');
+        closeModal(modal);
+        const handled = !document.dispatchEvent(new CustomEvent('sgs:log-updated', { cancelable: true }));
+        if (!handled) setTimeout(() => window.location.reload(), 400);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = `Gagal menghubungi server: ${err.message}`;
+          errEl.classList.remove('is-hidden');
+        }
+      } finally {
+        submitting = false;
+        if (bypassBtn) bypassBtn.disabled = false;
+        if (rejectBtn) rejectBtn.disabled = false;
+      }
+    }
+
+    $('#qm-bypass-btn')?.addEventListener('click', () => submitQuickAction('bypass'));
+    $('#qm-reject-btn')?.addEventListener('click', () => submitQuickAction('reject'));
+  })();
+
   window.SGS = {
     $,
     esc,
     csrfToken,
     showStickerUI,
+    openModal,
+    closeModal,
     showToast,
     showConfirm,
     badge,

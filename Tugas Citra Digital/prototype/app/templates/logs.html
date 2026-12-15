@@ -2,12 +2,18 @@
 {% block title %}Log Kendaraan — Smart Gate{% endblock %}
 
 {% block content %}
-<section class="card no-print">
+{% set can_operate = auth.current_role() in ('admin', 'satpam') %}
+<section class="card {% if not inside_vehicles %}card--slim {% endif %}no-print">
   <div class="card-head">
-    <h2>{{ 'Kargo Sedang di Dalam Area' if auth.current_role() == 'beacukai' else 'Kendaraan Sedang di Dalam Area' }} ({{ inside_vehicles|length }})</h2>
     <div class="actions">
-      <a class="btn small" href="{{ url_for('logs.logs_page', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Filter di Tabel Utama</a>
-      <a class="btn small ok" href="{{ url_for('logs.api_export_logs_csv', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Export CSV Di Dalam</a>
+      <h2>{{ 'Kargo Sedang di Dalam Area' if auth.current_role() == 'beacukai' else 'Kendaraan Sedang di Dalam Area' }} ({{ inside_vehicles|length }})</h2>
+      {% if not inside_vehicles %}
+      <span class="muted small">· Tidak ada kendaraan tercatat di dalam area.</span>
+      {% endif %}
+    </div>
+    <div class="actions">
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.logs_page', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Filter di Tabel Utama</a>
+      <a class="btn btn-success btn-sm" href="{{ url_for('logs.api_export_logs_csv', status='UNCLOSED_IN', visit_category='CARGO_LOGISTIC' if auth.current_role() == 'beacukai' else None) }}">Export CSV Di Dalam</a>
     </div>
   </div>
   {% if inside_vehicles %}
@@ -24,20 +30,21 @@
           <th>IN</th>
           <th>Foto</th>
           <th>Dokumen</th>
-          <th></th>
+          <th class="col-actions">Aksi</th>
         </tr>
       </thead>
       <tbody>
         {% for v in inside_vehicles %}
         {% set v_ymd = (v.created_at or '')[:10].split('-') %}
         {% set v_dmy = (v_ymd[2] ~ '-' ~ v_ymd[1] ~ '-' ~ v_ymd[0]) if v_ymd|length == 3 else (v.created_at or '—')[:10] %}
+        {% set v_snap = url_for('dashboard.snapshot', relative=v.snapshot_url.replace('snapshots/','')) if v.snapshot_url else '' %}
         <tr>
           <td class="small log-cell-in">{{ v_dmy }}</td>
-          <td><code>{{ v.plate_text or '—' }}</code></td>
+          <td><code class="plate-chip">{{ v.plate_text or '—' }}</code></td>
           <td class="small">{{ v.driver_or_guest_name or '—' }}</td>
           <td class="small">
             <div class="cell-stack">
-              <span>{{ v.company_or_vendor or visit_category_labels.get(v.visit_category, v.visit_category) }}</span>
+              <span>{{ v.company_or_vendor or '—' }}</span>
               <span class="badge cat-{{ v.visit_category }}">{{ visit_category_labels.get(v.visit_category, v.visit_category) }}</span>
               {% if v.visit_purpose_or_host %}<span class="muted">{{ v.visit_purpose_or_host }}</span>{% endif %}
             </div>
@@ -48,7 +55,7 @@
               <span class="badge AMBER">{{ format_dwell(v.elapsed_minutes) }}</span>
             </div>
           </td>
-          <td>{% if v.snapshot_url %}<img class="thumb" src="{{ url_for('dashboard.snapshot', relative=v.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Di Dalam · #{{ v.id }} · {{ v.plate_text or '—' }} · Masuk {{ v.created_at }}">{% else %}—{% endif %}</td>
+          <td>{% if v_snap %}<img class="thumb" src="{{ v_snap }}" alt="snapshot" data-caption="Di Dalam · #{{ v.id }} · {{ v.plate_text or '—' }} · Masuk {{ v.created_at }}">{% else %}—{% endif %}</td>
           <td class="small">
             <div class="cell-stack">
               {% if (v.bc_doc_type and v.bc_doc_type != 'NONE') or v.bc_doc_number %}
@@ -60,15 +67,40 @@
               {% if v.seal_number %}<span class="muted">Segel: <code>{{ v.seal_number }}</code></span>{% endif %}
             </div>
           </td>
-          <td><a class="btn small" href="{{ url_for('logs.log_detail', log_id=v.id) }}">Detail</a></td>
+          <td class="col-actions">
+            <div class="row-actions">
+              <button type="button"
+                      class="btn btn-ghost btn-sm js-log-quick"
+                      data-log-id="{{ v.id }}"
+                      data-plate="{{ v.plate_text or '—' }}"
+                      data-direction="IN"
+                      data-decision="{{ v.decision or 'AUTO_OPEN' }}"
+                      data-decision-label="{{ labels.get(v.decision, v.decision or 'IN') }}"
+                      data-alert="{{ alerts.get(v.decision, 'GREEN') }}"
+                      data-category-code="{{ v.visit_category }}"
+                      data-category-label="{{ visit_category_labels.get(v.visit_category, v.visit_category) }}"
+                      data-driver="{{ v.driver_or_guest_name or '' }}"
+                      data-vendor="{{ v.company_or_vendor or '' }}"
+                      data-purpose="{{ v.visit_purpose_or_host or '' }}"
+                      data-bc-type="{{ v.bc_doc_type or 'NONE' }}"
+                      data-bc-number="{{ v.bc_doc_number or '' }}"
+                      data-seal="{{ v.seal_number or '' }}"
+                      data-score="{{ '%.2f'|format(v.fused_score or 0) }}"
+                      data-reason="{{ v.reason or '' }}"
+                      data-snapshot="{{ v_snap }}"
+                      data-created="{{ v.created_at or '' }}"
+                      data-paired-id=""
+                      data-dwell="{{ format_dwell(v.elapsed_minutes) }}"
+                      data-can-act="{{ '1' if can_operate else '0' }}">Ringkas</button>
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=v.id) }}">Detail</a>
+            </div>
+          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
     </div>
   </details>
-  {% else %}
-  <p class="muted">Saat ini tidak ada kendaraan yang tercatat berada di dalam area.</p>
   {% endif %}
 </section>
 
@@ -76,8 +108,8 @@
   <div class="card-head">
     <h2>{{ 'Log Pengawasan Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan Terpadu' }} ({{ pagination.total_count }}) <span class="muted small">· WIB (GMT+7 Jakarta)</span></h2>
     <div class="actions no-print">
-      <button type="button" id="logs-print-btn" class="small">Cetak Laporan</button>
-      <a class="btn ok"
+      <button type="button" id="logs-print-btn" class="btn btn-secondary btn-sm">Cetak Laporan</button>
+      <a class="btn btn-success btn-sm"
          href="{{ url_for('logs.api_export_logs_csv',
                           q=filters.q or None,
                           direction=filters.direction or None,
@@ -118,8 +150,8 @@
     </div>
   </div>
 
-  <form method="get" id="logs-filter-form" class="filter-bar no-print">
-    <label>Cari (Plat / Nama / Vendor / No. BC)
+  <form method="get" id="logs-filter-form" class="filter-bar filter-bar--logs no-print">
+    <label class="filter-search">Cari (Plat / Nama / Vendor / No. BC)
       <input type="text" name="q" value="{{ filters.q }}" placeholder="mis. B9012, BC 4.0, Mitra">
     </label>
     <label>Arah
@@ -170,13 +202,13 @@
       </select>
     </label>
     <div class="filter-actions">
-      <button type="submit">Terapkan Filter</button>
-      <a class="btn" href="{{ url_for('logs.logs_page') }}">Reset</a>
+      <button type="submit" class="btn btn-primary">Terapkan Filter</button>
+      <a class="btn btn-secondary" href="{{ url_for('logs.logs_page') }}">Reset</a>
       <span class="date-presets" role="group" aria-label="Preset Tanggal Cepat">
-        <button type="button" class="btn small" data-date-preset="today">Hari Ini</button>
-        <button type="button" class="btn small" data-date-preset="yesterday">Kemarin</button>
-        <button type="button" class="btn small" data-date-preset="7d">7 Hari Terakhir</button>
-        <button type="button" class="btn small" data-date-preset="month">Bulan Ini</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-date-preset="today">Hari Ini</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-date-preset="yesterday">Kemarin</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-date-preset="7d">7 Hari Terakhir</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-date-preset="month">Bulan Ini</button>
       </span>
     </div>
   </form>
@@ -201,19 +233,20 @@
     </thead>
     <tbody>
       {% for entry in log_entries %}
+      {% set entry_snap = url_for('dashboard.snapshot', relative=entry.photos[0].url.replace('snapshots/','')) if entry.photos else '' %}
       {% if entry.is_paired %}
       <tr class="log-pair-top">
         <td class="small log-cell-in">{{ entry.in_date }}</td>
         <td rowspan="2" class="small log-cell-merged">
           <div class="cell-stack">
-            <code>{{ entry.plate_text or '—' }}</code>
+            <code class="plate-chip">{{ entry.plate_text or '—' }}</code>
             <span class="badge {{ alerts[entry.decision] }}">{{ labels[entry.decision] }}</span>
           </div>
         </td>
         <td rowspan="2" class="small log-cell-merged">{{ entry.driver or '—' }}</td>
         <td rowspan="2" class="small log-cell-merged">
           <div class="cell-stack">
-            <span>{{ entry.vendor or visit_category_labels.get(entry.visit_category, entry.visit_category) }}</span>
+            <span>{{ entry.vendor or '—' }}</span>
             <span class="badge cat-{{ entry.visit_category }}">{{ visit_category_labels.get(entry.visit_category, entry.visit_category) }}</span>
             {% if entry.purpose %}<span class="muted">{{ entry.purpose }}</span>{% endif %}
           </div>
@@ -242,9 +275,37 @@
             {% if entry.seal_number %}<span class="muted">Segel: <code>{{ entry.seal_number }}</code></span>{% endif %}
           </div>
         </td>
-        <td rowspan="2" class="no-print log-cell-merged">
+        <td rowspan="2" class="no-print log-cell-merged col-actions">
           <div class="cell-stack">
-            <a class="btn small" href="{{ url_for('logs.log_detail', log_id=entry.id) }}">Detail</a>
+            <div class="row-actions">
+              <button type="button"
+                      class="btn btn-ghost btn-sm js-log-quick"
+                      data-log-id="{{ entry.id }}"
+                      data-plate="{{ entry.plate_text or '—' }}"
+                      data-direction="{{ entry.direction }}"
+                      data-decision="{{ entry.decision }}"
+                      data-decision-label="{{ labels[entry.decision] }}"
+                      data-alert="{{ alerts[entry.decision] }}"
+                      data-category-code="{{ entry.visit_category }}"
+                      data-category-label="{{ visit_category_labels.get(entry.visit_category, entry.visit_category) }}"
+                      data-driver="{{ entry.driver or '' }}"
+                      data-vendor="{{ entry.vendor or '' }}"
+                      data-purpose="{{ entry.purpose or '' }}"
+                      data-bc-type="{{ entry.bc_doc_type or 'NONE' }}"
+                      data-bc-number="{{ entry.bc_doc_number or '' }}"
+                      data-seal="{{ entry.seal_number or '' }}"
+                      data-score="—"
+                      data-reason=""
+                      data-snapshot="{{ entry_snap }}"
+                      data-created="{{ entry.created_at }}"
+                      data-paired-id="{{ entry.paired_id or '' }}"
+                      data-dwell="{{ format_dwell(entry.dwell_minutes) if entry.dwell_minutes is not none else '' }}"
+                      data-can-act="{{ '1' if can_operate else '0' }}">Ringkas</button>
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=entry.id) }}">Detail</a>
+              {% if entry.paired_id %}
+              <a class="btn btn-ghost btn-sm" href="{{ url_for('logs.log_detail', log_id=entry.paired_id) }}" title="Buka log pasangan #{{ entry.paired_id }}">#{{ entry.paired_id }}</a>
+              {% endif %}
+            </div>
             {% if entry.dwell_minutes is not none %}
               <span class="badge GREEN">{{ format_dwell(entry.dwell_minutes) }}</span>
             {% endif %}
@@ -258,34 +319,36 @@
       </tr>
       {% else %}
       {% set is_in_only = entry.direction == 'IN' %}
+      {% set is_rejected = entry.decision == 'REJECTED' %}
+      {% set time_cls = 'log-cell-rejected' if is_rejected else ('log-cell-in' if is_in_only else 'log-cell-out') %}
       <tr class="log-single-row">
-        <td class="small {{ 'log-cell-in' if is_in_only else 'log-cell-out' }}">
+        <td class="small {{ time_cls }}">
           {{ entry.in_date if is_in_only else entry.out_date }}
         </td>
         <td class="small log-cell-merged">
           <div class="cell-stack">
-            <code>{{ entry.plate_text or '—' }}</code>
+            <code class="plate-chip">{{ entry.plate_text or '—' }}</code>
             <span class="badge {{ alerts[entry.decision] }}">{{ labels[entry.decision] }}</span>
           </div>
         </td>
         <td class="small log-cell-merged">{{ entry.driver or '—' }}</td>
         <td class="small log-cell-merged">
           <div class="cell-stack">
-            <span>{{ entry.vendor or visit_category_labels.get(entry.visit_category, entry.visit_category) }}</span>
+            <span>{{ entry.vendor or '—' }}</span>
             <span class="badge cat-{{ entry.visit_category }}">{{ visit_category_labels.get(entry.visit_category, entry.visit_category) }}</span>
             {% if entry.purpose %}<span class="muted">{{ entry.purpose }}</span>{% endif %}
           </div>
         </td>
         {% if is_in_only %}
-          <td class="small log-cell-in log-time-cell"><strong>{{ entry.in_time }}</strong></td>
+          <td class="small {{ time_cls }} log-time-cell"><strong>{{ entry.in_time }}</strong></td>
           <td class="log-cell-blank log-time-cell">
-            {% if entry.decision != 'REJECTED' %}
+            {% if not is_rejected %}
               <span class="badge AMBER">Di Dalam</span>
             {% endif %}
           </td>
         {% else %}
           <td class="log-cell-blank" aria-label="Kosong"></td>
-          <td class="small log-cell-out log-time-cell"><strong>{{ entry.out_time }}</strong></td>
+          <td class="small {{ time_cls }} log-time-cell"><strong>{{ entry.out_time }}</strong></td>
         {% endif %}
         <td class="log-cell-merged">
           {% if entry.photos %}
@@ -309,11 +372,38 @@
             {% if entry.seal_number %}<span class="muted">Segel: <code>{{ entry.seal_number }}</code></span>{% endif %}
           </div>
         </td>
-        <td class="no-print log-cell-merged"><a class="btn small" href="{{ url_for('logs.log_detail', log_id=entry.id) }}">Detail</a></td>
+        <td class="no-print log-cell-merged col-actions">
+          <div class="row-actions">
+            <button type="button"
+                    class="btn btn-ghost btn-sm js-log-quick"
+                    data-log-id="{{ entry.id }}"
+                    data-plate="{{ entry.plate_text or '—' }}"
+                    data-direction="{{ entry.direction }}"
+                    data-decision="{{ entry.decision }}"
+                    data-decision-label="{{ labels[entry.decision] }}"
+                    data-alert="{{ alerts[entry.decision] }}"
+                    data-category-code="{{ entry.visit_category }}"
+                    data-category-label="{{ visit_category_labels.get(entry.visit_category, entry.visit_category) }}"
+                    data-driver="{{ entry.driver or '' }}"
+                    data-vendor="{{ entry.vendor or '' }}"
+                    data-purpose="{{ entry.purpose or '' }}"
+                    data-bc-type="{{ entry.bc_doc_type or 'NONE' }}"
+                    data-bc-number="{{ entry.bc_doc_number or '' }}"
+                    data-seal="{{ entry.seal_number or '' }}"
+                    data-score="—"
+                    data-reason=""
+                    data-snapshot="{{ entry_snap }}"
+                    data-created="{{ entry.created_at }}"
+                    data-paired-id="{{ entry.paired_id or '' }}"
+                    data-dwell="{{ format_dwell(entry.dwell_minutes) if entry.dwell_minutes is not none else '' }}"
+                    data-can-act="{{ '1' if can_operate else '0' }}">Ringkas</button>
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=entry.id) }}">Detail</a>
+          </div>
+        </td>
       </tr>
       {% endif %}
       {% else %}
-      <tr><td colspan="9" class="muted">Tidak ada log yang cocok dengan filter.</td></tr>
+      <tr><td colspan="9" class="empty-state">Tidak ada log yang cocok dengan filter.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -326,22 +416,24 @@
     </span>
     <div class="page-links">
       {% if pagination.has_prev %}
-        <a class="btn small" href="{{ url_for('logs.logs_page', page=pagination.page - 1, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">« Sebelumnya</a>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.logs_page', page=pagination.page - 1, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">« Sebelumnya</a>
       {% endif %}
       {% set p_start = [1, pagination.page - 2]|max %}
       {% set p_end = [pagination.total_pages, pagination.page + 2]|min %}
       {% for p in range(p_start, p_end + 1) %}
         {% if p == pagination.page %}
-          <span class="badge GREEN">{{ p }}</span>
+          <span class="page-current" aria-current="page">{{ p }}</span>
         {% else %}
-          <a class="btn small" href="{{ url_for('logs.logs_page', page=p, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">{{ p }}</a>
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.logs_page', page=p, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">{{ p }}</a>
         {% endif %}
       {% endfor %}
       {% if pagination.has_next %}
-        <a class="btn small" href="{{ url_for('logs.logs_page', page=pagination.page + 1, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">Berikutnya »</a>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.logs_page', page=pagination.page + 1, per_page=pagination.per_page, q=filters.q or None, direction=filters.direction or None, visit_category=filters.visit_category or None, status=filters.status or None, bc_doc_type=filters.bc_doc_type or None, date_from=filters.date_from or None, date_to=filters.date_to or None) }}">Berikutnya »</a>
       {% endif %}
     </div>
   </div>
 </section>
+
+{% include "partials/log_quick_modal.html" %}
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/logs.js', v=app_version) }}"></script>{% endblock %}

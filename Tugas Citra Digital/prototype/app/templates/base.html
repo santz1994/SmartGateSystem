@@ -12,46 +12,53 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <span class="dot"></span>
-      <strong>Smart Gate</strong>
-      <span class="muted">Sistem Log Kendaraan Terpadu</span>
-    </div>
     {% set role = auth.current_role() %}
     {% set ep = (request.endpoint or '').split('.')[-1] %}
+    <div class="topbar-brand-row">
+      <div class="brand">
+        <span class="dot" aria-hidden="true"></span>
+        <strong>Smart Gate</strong>
+        <span class="brand-sub">Sistem Log Kendaraan Terpadu</span>
+      </div>
+      {% if role %}
+      <button type="button" id="nav-toggle" class="btn-icon btn-ghost nav-toggle" aria-expanded="false" aria-controls="topbar-collapse" aria-label="Buka menu navigasi">☰</button>
+      {% endif %}
+    </div>
     {% if role %}
-    <nav aria-label="Navigasi Utama">
-      <a href="{{ url_for('dashboard.dashboard') }}" {% if ep == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
-      {% if role in ('admin', 'satpam') %}
-        <a href="{{ url_for('dashboard.upload_page') }}" {% if ep == 'upload_page' %}aria-current="page"{% endif %}>Foto Manual</a>
-        <a href="{{ url_for('cameras.camera_page') }}" {% if ep == 'camera_page' %}aria-current="page"{% endif %}>Kamera</a>
-      {% endif %}
-      {% if role in ('admin', 'satpam', 'hrga') %}
-        <a href="{{ url_for('vehicles.vehicles_page') }}" {% if ep == 'vehicles_page' %}aria-current="page"{% endif %}>Kendaraan</a>
-      {% endif %}
-      {% if role in ('admin', 'hrga', 'satpam') %}
-        <a href="{{ url_for('vehicles.bookings_page') }}" {% if ep == 'bookings_page' %}aria-current="page"{% endif %}>Jadwal / Izin</a>
-      {% endif %}
-      <a href="{{ url_for('logs.logs_page') }}" {% if ep in ('logs_page', 'log_detail') %}aria-current="page"{% endif %}>{{ 'Log Bea Cukai' if role == 'beacukai' else 'Log Kendaraan' }}</a>
-      {% if role == 'admin' %}
-      <details class="nav-dropdown">
-        <summary {% if ep in ('camera_settings_page', 'audit_logs_page', 'training_page') %}aria-current="page"{% endif %}>Sistem ▾</summary>
-        <div class="nav-dropdown-menu">
-          <a href="{{ url_for('cameras.camera_settings_page') }}" {% if ep == 'camera_settings_page' %}aria-current="page"{% endif %}>Pengaturan Kamera</a>
-          <a href="{{ url_for('admin.audit_logs_page') }}" {% if ep == 'audit_logs_page' %}aria-current="page"{% endif %}>Audit Operator</a>
-          <a href="{{ url_for('admin.training_page') }}" {% if ep == 'training_page' %}aria-current="page"{% endif %}>Training</a>
-          <a href="{{ url_for('dashboard.api_health') }}" target="_blank">Health</a>
-        </div>
-      </details>
-      {% endif %}
-    </nav>
-    <div class="userbar muted">
-      <span>{{ auth.current_user() }}</span>
-      <span class="badge role-{{ role }}">{{ role_labels.get(role, role) }}</span>
-      <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
-        {{ csrf_input(csrf_token) }}
-        <button class="small" type="submit">Keluar</button>
-      </form>
+    <div id="topbar-collapse" class="topbar-collapse">
+      <nav aria-label="Navigasi Utama">
+        <a href="{{ url_for('dashboard.dashboard') }}" {% if ep == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
+        {% if role in ('admin', 'satpam') %}
+          <a href="{{ url_for('dashboard.upload_page') }}" {% if ep == 'upload_page' %}aria-current="page"{% endif %}>Foto Manual</a>
+          <a href="{{ url_for('cameras.camera_page') }}" {% if ep == 'camera_page' %}aria-current="page"{% endif %}>Kamera</a>
+        {% endif %}
+        {% if role in ('admin', 'satpam', 'hrga') %}
+          <a href="{{ url_for('vehicles.vehicles_page') }}" {% if ep == 'vehicles_page' %}aria-current="page"{% endif %}>Kendaraan</a>
+        {% endif %}
+        {% if role in ('admin', 'hrga', 'satpam') %}
+          <a href="{{ url_for('vehicles.bookings_page') }}" {% if ep == 'bookings_page' %}aria-current="page"{% endif %}>Jadwal / Izin</a>
+        {% endif %}
+        <a href="{{ url_for('logs.logs_page') }}" {% if ep in ('logs_page', 'log_detail') %}aria-current="page"{% endif %}>{{ 'Log Bea Cukai' if role == 'beacukai' else 'Log Kendaraan' }}</a>
+        {% if role == 'admin' %}
+        <details class="nav-dropdown">
+          <summary {% if ep in ('camera_settings_page', 'audit_logs_page', 'training_page') %}aria-current="page"{% endif %}>Sistem ▾</summary>
+          <div class="nav-dropdown-menu">
+            <a href="{{ url_for('cameras.camera_settings_page') }}" {% if ep == 'camera_settings_page' %}aria-current="page"{% endif %}>Pengaturan Kamera</a>
+            <a href="{{ url_for('admin.audit_logs_page') }}" {% if ep == 'audit_logs_page' %}aria-current="page"{% endif %}>Audit Operator</a>
+            <a href="{{ url_for('admin.training_page') }}" {% if ep == 'training_page' %}aria-current="page"{% endif %}>Training</a>
+            <a href="{{ url_for('dashboard.api_health') }}" target="_blank">Health</a>
+          </div>
+        </details>
+        {% endif %}
+      </nav>
+      <div class="userbar">
+        <span class="userbar-name">{{ auth.current_user() }}</span>
+        <span class="badge role-{{ role }}">{{ role_labels.get(role, role) }}</span>
+        <form method="post" action="{{ url_for('auth.logout') }}" class="inline-form">
+          {{ csrf_input(csrf_token) }}
+          <button class="btn btn-ghost btn-sm" type="submit">Keluar</button>
+        </form>
+      </div>
     </div>
     {% endif %}
   </header>
@@ -60,24 +67,39 @@
     {% block content %}{% endblock %}
   </main>
 
-  <footer class="muted">
-    Smart Gate System — SQLite + OpenCV/ONNX. OCR backend: <code>{{ backend if backend is defined else 'n/a' }}</code>
+  <footer class="app-footer muted">
+    Smart Gate System · WIB (GMT+7) · SQLite WAL + OpenCV/ONNX · OCR: <code>{{ backend if backend is defined else 'n/a' }}</code>
   </footer>
+
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
-  <dialog id="confirm-dialog" class="sgs-modal" aria-labelledby="confirm-dialog-msg">
-    <p id="confirm-dialog-msg" class="sgs-modal-msg"></p>
-    <div class="actions sgs-modal-actions">
-      <button type="button" id="confirm-cancel">Batal</button>
-      <button type="button" id="confirm-ok" class="bad">Lanjutkan</button>
+
+  <dialog id="confirm-dialog" class="sgs-modal sgs-modal--sm" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-msg">
+    <div class="sgs-modal-header">
+      <h2 id="confirm-dialog-title" class="sgs-modal-title">Konfirmasi Tindakan</h2>
+      <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup dialog">✕</button>
+    </div>
+    <div class="sgs-modal-body">
+      <p id="confirm-dialog-msg" class="sgs-modal-msg"></p>
+    </div>
+    <div class="sgs-modal-footer">
+      <button type="button" id="confirm-cancel" class="btn btn-secondary">Batal</button>
+      <button type="button" id="confirm-ok" class="btn btn-danger">Lanjutkan</button>
     </div>
   </dialog>
-  <dialog id="lightbox-dialog" class="sgs-lightbox" aria-label="Pratinjau Foto Bukti">
+
+  <dialog id="lightbox-dialog" class="sgs-lightbox sgs-modal--xl" aria-label="Pratinjau Foto Bukti">
     <div class="sgs-lightbox-bar">
       <span id="lightbox-caption" class="muted small"></span>
-      <button type="button" id="lightbox-close" class="small">Tutup</button>
+      <div class="actions">
+        <button type="button" id="lightbox-zoom-toggle" class="btn btn-secondary btn-sm" aria-pressed="false">Perbesar 1:1</button>
+        <button type="button" id="lightbox-close" class="btn btn-secondary btn-sm">Tutup</button>
+      </div>
     </div>
-    <img id="lightbox-img" src="" alt="Pratinjau foto bukti">
+    <div class="sgs-lightbox-stage">
+      <img id="lightbox-img" src="" alt="Pratinjau foto bukti">
+    </div>
   </dialog>
+
   <script src="{{ url_for('static', filename='js/core.js', v=app_version) }}"></script>
   {% block scripts %}{% endblock %}
 </body>

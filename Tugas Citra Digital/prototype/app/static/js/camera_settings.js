@@ -14,6 +14,26 @@
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
+    const previewImg = card.querySelector('.roi-preview-img');
+    const hasPreview = previewImg && !previewImg.classList.contains('is-hidden') && previewImg.src;
+    if (!hasPreview) {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 3; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo((w * i) / 3, 0);
+        ctx.lineTo((w * i) / 3, h);
+        ctx.moveTo(0, (h * i) / 3);
+        ctx.lineTo(w, (h * i) / 3);
+        ctx.stroke();
+      }
+      ctx.font = '12px sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'center';
+      ctx.fillText('Tarik kursor untuk atur ROI · Klik "Uji Koneksi" (RTSP) untuk snapshot', w / 2, h / 2);
+      ctx.textAlign = 'left';
+    }
+
     const x1 = Math.max(0, Math.min(0.95, Number(card.querySelector('.cs-roi-x1')?.value) || 0));
     const y1 = Math.max(0, Math.min(0.95, Number(card.querySelector('.cs-roi-y1')?.value) || 0));
     const x2 = Math.max(x1 + 0.05, Math.min(1, Number(card.querySelector('.cs-roi-x2')?.value) || 1));
@@ -74,6 +94,7 @@
     if (msgEl) msgEl.textContent = text;
     if (ok) {
       delete card.dataset.dirty;
+      card.querySelector('.cs-dirty-badge')?.classList.add('is-hidden');
       if (reload) setTimeout(() => window.location.reload(), 650);
     }
     return { ok, text };
@@ -156,12 +177,14 @@
     card.querySelectorAll('input, select').forEach((el) => {
       el.addEventListener('change', () => {
         card.dataset.dirty = '1';
+        card.querySelector('.cs-dirty-badge')?.classList.remove('is-hidden');
         if (msgEl) msgEl.textContent = 'Perubahan belum disimpan — klik Simpan & Hot-Reload.';
       });
     });
     card.querySelectorAll('.cs-roi-x1, .cs-roi-y1, .cs-roi-x2, .cs-roi-y2').forEach((inp) => {
       inp.addEventListener('input', () => {
         card.dataset.dirty = '1';
+        card.querySelector('.cs-dirty-badge')?.classList.remove('is-hidden');
         drawRoiPreview(card);
       });
     });

@@ -3,25 +3,29 @@
 {% block title %}Foto Manual — Smart Gate{% endblock %}
 
 {% block content %}
-<section class="grid">
+<section class="upload-grid">
   <div class="card">
     <h2>Input Foto Manual</h2>
-    <p class="muted">
-      Unggah 1–2 foto kendaraan ({{ 'plat dan/atau stiker terlihat' if show_sticker_ui else 'plat nomor terlihat jelas' }}). Foto diproses
-      dengan pipeline yang sama seperti CCTV: CLAHE → bilateral → deteksi plat →
-      koreksi perspektif → OCR{{ ' → dekode stiker' if show_sticker_ui else '' }} → fusi → keputusan.
+    <p class="muted small">
+      Unggah 1–2 foto kendaraan ({{ 'plat nomor dan/atau stiker terlihat jelas' if show_sticker_ui else 'plat nomor terlihat jelas' }}) untuk evaluasi akses gerbang secara manual.
     </p>
     <form id="upload-form">
+      <label>Pilih Arah Gerbang</label>
       {{ dir_switch('upload-direction', 'IN', 'Arah Gerbang Foto Manual', input_name='direction') }}
-      <input type="file" id="upload-files" name="images" accept="image/*" multiple required>
-      <button type="submit">Proses Foto</button>
+      <label class="file-dropzone" id="upload-dropzone" for="upload-files">
+        <span class="file-dropzone-title">Tarik &amp; Lepas 1–2 Foto atau Klik Pilih Berkas</span>
+        <span class="file-dropzone-sub">Format JPG / PNG / BMP · Maksimal 16 MB per berkas</span>
+        <input type="file" id="upload-files" class="file-input-native" name="images" accept="image/*" multiple required>
+      </label>
+      <div id="upload-preview-strip" class="upload-preview-strip is-hidden" aria-live="polite"></div>
+      <button type="submit" class="btn btn-primary block">Proses Foto</button>
     </form>
-    <p class="muted small">Format: JPG/PNG/BMP · maks 16 MB per berkas · backend OCR: <code>{{ backend }}</code></p>
+    <p class="muted small mt-sm">Backend OCR aktif: <code>{{ backend }}</code></p>
   </div>
 
   <div class="card">
-    <h2>Hasil</h2>
-    <div id="upload-result"><p class="muted">Belum ada hasil.</p></div>
+    <h2>Hasil Pemindaian &amp; Keputusan</h2>
+    <div id="upload-result"><p class="empty-state">Belum ada foto yang diproses. Pilih foto di panel kiri lalu klik Proses Foto.</p></div>
   </div>
 </section>
 {% endblock %}

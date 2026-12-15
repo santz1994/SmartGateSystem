@@ -310,12 +310,19 @@
       }
     }
 
+    const confirmTextEl = $('#gm-confirm-reg-text');
     const confirmBtn = $('#gm-confirm-reg');
-    if (confirmBtn) {
-      confirmBtn.textContent = isReg
-        ? 'Konfirmasi Buka Gerbang'
-        : 'Konfirmasi Buka Gerbang (Jadwal Aktif)';
+    const confirmLabel = isReg
+      ? 'Konfirmasi Buka Gerbang'
+      : 'Konfirmasi Buka Gerbang (Jadwal Aktif)';
+    if (confirmTextEl) {
+      confirmTextEl.textContent = confirmLabel;
+    } else if (confirmBtn) {
+      confirmBtn.textContent = confirmLabel;
     }
+
+    modal.classList.toggle('gate-modal--authorized', isAuthorized);
+    modal.classList.toggle('gate-modal--unregistered', !isAuthorized);
 
     if (gmDriverInput) gmDriverInput.value = (!isAuthorized && vb?.driver_or_guest_name) ? vb.driver_or_guest_name : '';
     if (gmCompanyInput) gmCompanyInput.value = (!isAuthorized && vb?.company_or_vendor) ? vb.company_or_vendor : '';
@@ -341,6 +348,8 @@
     }
     if (isAuthorized) {
       $('#gm-confirm-reg')?.focus();
+    } else {
+      gmNoteInput?.focus();
     }
   }
 
@@ -575,6 +584,7 @@
         slot.statusBadge.textContent = 'ONLINE';
         slot.statusBadge.className = 'badge cam-ONLINE slot-status-badge';
       }
+      if (slot.stopBtn) slot.stopBtn.disabled = false;
       await fillAllSlotWebcams();
       if (slot.deviceSelect && activeDevId) {
         slot.deviceSelect.value = activeDevId;
@@ -593,6 +603,7 @@
       ctx.clearRect(0, 0, slot.overlay.width, slot.overlay.height);
     }
     if (slot.source === 'webcam') {
+      if (slot.stopBtn) slot.stopBtn.disabled = true;
       slot.statusEl.textContent = 'Kamera dimatikan.';
       if (slot.statusBadge) {
         slot.statusBadge.textContent = 'READY';
@@ -652,6 +663,7 @@
       statusEl: el.querySelector('.slot-status'),
       statusBadge: el.querySelector('.slot-status-badge'),
       objToggleBtn: el.querySelector('.slot-object-toggle'),
+      stopBtn: el.querySelector('.slot-stop'),
       stream: null,
     };
     slots.set(slot.code, slot);

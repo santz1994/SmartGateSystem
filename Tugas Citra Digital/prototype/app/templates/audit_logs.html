@@ -6,7 +6,7 @@
   <div class="card-head">
     <h2>Jejak Audit Operator &amp; Keamanan (<span id="audit-count">0</span>)</h2>
     <div class="actions">
-      <button type="button" id="audit-refresh">Refresh</button>
+      <button type="button" id="audit-refresh" class="btn btn-secondary btn-sm">Refresh</button>
     </div>
   </div>
   <p class="muted small">
@@ -14,7 +14,7 @@
     (autentikasi, bypass/tolak gerbang, perubahan kendaraan/booking, konfigurasi kamera 4CH, dan pengaturan sistem).
   </p>
 
-  <form id="audit-filter-form" class="filter-bar">
+  <form id="audit-filter-form" class="filter-bar filter-bar--audit">
     <label>Aksi (Action)
       <select id="audit-action">
         <option value="">Semua Aksi</option>
@@ -26,10 +26,12 @@
         <option value="MANUAL_OVERRIDE">MANUAL_OVERRIDE</option>
         <option value="REJECTED">REJECTED</option>
         <option value="LOG_METADATA_UPDATE">LOG_METADATA_UPDATE</option>
+        <option value="LOG_PHOTO_UPDATE">LOG_PHOTO_UPDATE</option>
         <option value="VEHICLE_CREATE">VEHICLE_CREATE</option>
         <option value="VEHICLE_UPDATE">VEHICLE_UPDATE</option>
         <option value="VEHICLE_DELETE">VEHICLE_DELETE</option>
         <option value="BOOKING_CREATE">BOOKING_CREATE</option>
+        <option value="BOOKING_UPDATE">BOOKING_UPDATE</option>
         <option value="BOOKING_STATUS">BOOKING_STATUS</option>
         <option value="CAMERA_CONFIG_UPDATE">CAMERA_CONFIG_UPDATE</option>
         <option value="CAMERA_GLOBAL_UPDATE">CAMERA_GLOBAL_UPDATE</option>
@@ -39,7 +41,7 @@
     <label>Actor (Username)
       <input type="text" id="audit-actor" placeholder="mis. admin, satpam1">
     </label>
-    <label>Batas Baris (Limit)
+    <label>Batas Baris
       <select id="audit-limit">
         <option value="50">50</option>
         <option value="100" selected>100</option>
@@ -47,9 +49,9 @@
         <option value="500">500</option>
       </select>
     </label>
-    <div class="filter-actions">
-      <button type="submit">Terapkan Filter</button>
-      <button type="button" id="audit-reset">Reset</button>
+    <div class="filter-actions--inline">
+      <button type="submit" class="btn btn-primary">Terapkan Filter</button>
+      <button type="button" id="audit-reset" class="btn btn-secondary">Reset</button>
     </div>
   </form>
 
@@ -69,7 +71,7 @@
         </tr>
       </thead>
       <tbody id="audit-table-body">
-        <tr><td colspan="7" class="muted">Memuat data…</td></tr>
+        <tr><td colspan="7" class="empty-state">Memuat data…</td></tr>
       </tbody>
     </table>
   </div>

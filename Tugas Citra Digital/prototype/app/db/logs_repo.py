@@ -176,7 +176,7 @@ def _build_gate_log_where(
     params: list[Any] = []
 
     if status == "UNCLOSED_IN":
-        clauses.append(f"{p}direction = 'IN' AND {p}paired_log_id IS NULL")
+        clauses.append(f"{p}direction = 'IN' AND {p}paired_log_id IS NULL AND {p}decision <> 'REJECTED'")
     elif status and not decision:
         decision = status
 
@@ -344,10 +344,10 @@ def stats() -> dict[str, int]:
         rows = conn.execute("SELECT decision, COUNT(*) AS n FROM gate_logs GROUP BY decision").fetchall()
         agg = conn.execute(
             "SELECT COUNT(*) AS total, "
-            "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL THEN 1 ELSE 0 END), 0) AS unclosed_in, "
-            "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL AND visit_category = 'CARGO_LOGISTIC' THEN 1 ELSE 0 END), 0) AS unclosed_cargo_in, "
+            "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL AND decision <> 'REJECTED' THEN 1 ELSE 0 END), 0) AS unclosed_in, "
+            "COALESCE(SUM(CASE WHEN direction = 'IN' AND paired_log_id IS NULL AND decision <> 'REJECTED' AND visit_category = 'CARGO_LOGISTIC' THEN 1 ELSE 0 END), 0) AS unclosed_cargo_in, "
             f"COALESCE(SUM(CASE WHEN visit_category = 'CARGO_LOGISTIC' AND date(created_at) = {SQL_TODAY_WIB} THEN 1 ELSE 0 END), 0) AS cargo_today, "
-            "COALESCE(SUM(CASE WHEN visit_category IN ('GUEST', 'COMPANY_CAR') AND direction = 'IN' AND paired_log_id IS NULL THEN 1 ELSE 0 END), 0) AS active_guest_company "
+            "COALESCE(SUM(CASE WHEN visit_category IN ('GUEST', 'COMPANY_CAR') AND direction = 'IN' AND paired_log_id IS NULL AND decision <> 'REJECTED' THEN 1 ELSE 0 END), 0) AS active_guest_company "
             "FROM gate_logs"
         ).fetchone()
         vehicles = conn.execute("SELECT COUNT(*) FROM master_vehicles WHERE is_active = 1").fetchone()[0]

@@ -1,4 +1,4 @@
-/* Halaman Audit Logs Operator (/audit-logs, khusus admin). */
+/* Halaman Audit Logs Operator (/audit-logs, khusus admin): filter, smart deep-link target, & JSON preview. */
 
 (() => {
   const { $, esc } = window.SGS;
@@ -35,6 +35,28 @@
     return 'GREEN';
   }
 
+  function renderTargetCell(targetType, targetId) {
+    if (!targetType) return '<span class="muted">—</span>';
+    const type = String(targetType);
+    const id = targetId !== undefined && targetId !== null ? String(targetId).trim() : '';
+    const isNumeric = /^\d+$/.test(id);
+    const labelHtml = `<code>${esc(type)}</code>${id ? ` #${esc(id)}` : ''}`;
+
+    if (type === 'gate_log' && isNumeric) {
+      return `<a class="target-link" href="/logs/${esc(id)}">${labelHtml} ↗</a>`;
+    }
+    if (type === 'master_vehicle' && isNumeric) {
+      return `<a class="target-link" href="/vehicles?edit=${esc(id)}">${labelHtml} ↗</a>`;
+    }
+    if (type === 'vehicle_booking' && isNumeric) {
+      return `<a class="target-link" href="/bookings?edit=${esc(id)}">${labelHtml} ↗</a>`;
+    }
+    if (type === 'gate_device' || type === 'camera_global') {
+      return `<a class="target-link" href="/cameras/settings">${labelHtml} ↗</a>`;
+    }
+    return labelHtml;
+  }
+
   async function loadAuditLogs() {
     statusEl.textContent = 'Memuat jejak audit…';
     const params = new URLSearchParams();
@@ -49,15 +71,13 @@
       const rows = data.audit_logs || [];
       if (countEl) countEl.textContent = String(rows.length);
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="muted">Tidak ada entri audit yang cocok dengan filter.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Tidak ada entri audit yang cocok dengan filter.</td></tr>';
         statusEl.textContent = '0 entri ditemukan.';
         return;
       }
       tbody.innerHTML = rows
         .map((row) => {
-          const target = row.target_type
-            ? `<code>${esc(row.target_type)}</code>${row.target_id ? ` #${esc(row.target_id)}` : ''}`
-            : '—';
+          const targetHtml = renderTargetCell(row.target_type, row.target_id);
           const pretty = formatAuditJson(row.details_json);
           const detailsHtml = pretty
             ? `<details class="audit-details"><summary>Lihat JSON</summary><pre class="audit-json">${esc(pretty)}</pre></details>`
@@ -70,7 +90,7 @@
             <td><code>${esc(row.actor)}</code></td>
             <td>${roleHtml}</td>
             <td><span class="badge ${actionBadgeClass(String(row.action || ''))}">${esc(row.action)}</span></td>
-            <td class="small">${target}</td>
+            <td class="small">${targetHtml}</td>
             <td class="muted small"><code>${esc(row.ip_address || '—')}</code></td>
             <td>${detailsHtml}</td>
           </tr>`;

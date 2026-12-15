@@ -3,12 +3,17 @@
 {% block title %}Log #{{ log.id }} — Smart Gate{% endblock %}
 
 {% block content %}
-<div class="breadcrumb-bar">
-  <a class="btn small" href="{{ url_for('logs.logs_page') }}">← Kembali ke {{ 'Log Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan' }}</a>
+<div class="breadcrumb-bar no-print">
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('logs.logs_page') }}">← Kembali ke {{ 'Log Bea Cukai' if auth.current_role() == 'beacukai' else 'Log Kendaraan' }}</a>
+  <button type="button" id="log-detail-print-btn" class="btn btn-secondary btn-sm">Cetak Detail Log</button>
 </div>
-<section class="grid">
+
+<section class="detail-grid {% if not can_act %}detail-grid--2col{% endif %}">
   <div class="card">
-    <h2>Log #{{ log.id }}</h2>
+    <div class="card-head">
+      <h2>Log #{{ log.id }}</h2>
+      <code class="plate-chip">{{ log.plate_text or '—' }}</code>
+    </div>
     <p class="badge-row">
       <span class="badge {{ alerts[log.decision] }}">{{ labels[log.decision] }}</span>
       <span class="badge dir-{{ log.direction }}">{{ 'MASUK (IN)' if log.direction == 'IN' else 'KELUAR (OUT)' }}</span>
@@ -19,7 +24,7 @@
       <tr><td>Session</td><td><code>{{ log.session_id }}</code></td></tr>
       <tr><td>Waktu</td><td>{{ log.created_at }}</td></tr>
       <tr><td>Jalur / Kamera</td><td><code>{{ log.lane_id or ('LANE_OUT' if log.direction == 'OUT' else 'LANE_IN') }}</code>{% if primary_device %} · {{ primary_device.name }} (<code>{{ primary_device.code }}</code>){% endif %}</td></tr>
-      <tr><td>Plat terbaca</td><td><code>{{ log.plate_text or '—' }}</code></td></tr>
+      <tr><td>Plat terbaca</td><td><code class="plate-chip">{{ log.plate_text or '—' }}</code></td></tr>
       {% if show_sticker_ui %}
       <tr><td>Stiker</td><td><code>{{ log.sticker_code or '—' }}</code></td></tr>
       {% endif %}
@@ -40,46 +45,50 @@
     <h2>Pasangan Log Masuk ↔ Keluar</h2>
     {% if paired_log %}
       <div class="pair-box">
-        <p>
+        <p class="actions">
           <span class="badge dir-{{ log.direction }}">{{ log.direction }} #{{ log.id }}</span>
           <span class="muted">↔</span>
           <span class="badge dir-{{ paired_log.direction }}">{{ paired_log.direction }} #{{ paired_log.id }}</span>
+          <span class="badge GREEN">{{ dwell_label }}</span>
         </p>
-        <p>Durasi Kunjungan: <span class="badge GREEN">{{ dwell_label }}</span></p>
         <table class="kv">
-          <tr><td>Log Pasangan</td><td><a class="btn small" href="{{ url_for('logs.log_detail', log_id=paired_log.id) }}">Lihat Log #{{ paired_log.id }}</a></td></tr>
+          <tr><td>Log Pasangan</td><td><a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=paired_log.id) }}">Lihat Log #{{ paired_log.id }}</a></td></tr>
           <tr><td>Waktu {{ paired_log.direction }}</td><td>{{ paired_log.created_at }}</td></tr>
-          <tr><td>Plat</td><td><code>{{ paired_log.plate_text or '—' }}</code></td></tr>
+          <tr><td>Plat</td><td><code class="plate-chip">{{ paired_log.plate_text or '—' }}</code></td></tr>
         </table>
       </div>
     {% elif log.direction == 'IN' %}
       <p><span class="badge AMBER">Kendaraan Masih di Dalam Area (Unclosed IN)</span></p>
       <p class="muted small">Belum ada log <code>OUT</code> yang terpasang untuk nomor plat ini.</p>
     {% else %}
-      <p class="muted">Tidak ada log <code>IN</code> terbuka yang cocok untuk dipasangkan.</p>
+      <p class="muted small">Tidak ada log <code>IN</code> terbuka yang cocok untuk dipasangkan.</p>
     {% endif %}
 
-    <h2 class="mt">Snapshot Bukti</h2>
-    {% if log.snapshot_url %}
-      <img class="snapshot" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">
-    {% else %}
-      <p class="muted">Belum ada foto bukti tersimpan.</p>
-    {% endif %}
-    {% if can_act %}
-    <div class="mt-sm">
-      <label>Unggah / Ganti Foto Bukti
-        <input type="file" id="log-photo-input" accept="image/*">
-      </label>
-      <div class="actions">
-        <button type="button" id="log-photo-upload-btn" class="small" data-log="{{ log.id }}">Simpan Foto Bukti</button>
+    <div class="section-divider">
+      <h2>Snapshot Bukti</h2>
+      {% if log.snapshot_url %}
+        <img class="snapshot" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">
+      {% else %}
+        <p class="empty-state">Belum ada foto bukti tersimpan.</p>
+      {% endif %}
+      {% if can_act %}
+      <div class="mt-sm no-print">
+        <label class="file-dropzone file-dropzone--compact" for="log-photo-input">
+          <span class="file-dropzone-title">Unggah / Ganti Foto Bukti</span>
+          <span id="log-photo-filename" class="file-dropzone-sub">Klik untuk memilih berkas gambar (JPG/PNG)</span>
+          <input type="file" id="log-photo-input" class="file-input-native" accept="image/*">
+        </label>
+        <div class="actions">
+          <button type="button" id="log-photo-upload-btn" class="btn btn-secondary btn-sm" data-log="{{ log.id }}">Simpan Foto Bukti</button>
+        </div>
+        <p id="log-photo-msg" class="muted small"></p>
       </div>
-      <p id="log-photo-msg" class="muted small"></p>
+      {% endif %}
     </div>
-    {% endif %}
   </div>
 
   {% if can_act %}
-  <div class="card">
+  <div class="card no-print">
     <h2>{{ 'Tindakan Satpam &amp; Pencatatan Log' if pending else 'Lengkapi Metadata Kunjungan' }}</h2>
     {% if pending %}
       <p class="muted small">Bypass wajib disertai catatan (tercatat permanen di log audit). Tolak Akses dapat langsung diklik tanpa wajib mengisi data kunjungan.</p>
@@ -98,7 +107,7 @@
     <div class="cat-switch" role="group" aria-label="Kategori Kunjungan">
       {% for cat in visit_categories %}
         <button type="button"
-                class="cat-btn {% if log.visit_category == cat %}active{% endif %}"
+                class="btn cat-btn {% if log.visit_category == cat %}active{% endif %}"
                 data-cat="{{ cat }}"
                 aria-pressed="{{ 'true' if log.visit_category == cat else 'false' }}">
           {{ visit_category_labels.get(cat, cat) }}
@@ -168,12 +177,12 @@
       <textarea id="guard-note" rows="3" placeholder="mis. Sudah dicek KTP, STNK, dan dokumen BC 4.0 sesuai."></textarea>
     </label>
     <div class="actions">
-      <button class="ok" type="button" data-action="bypass" data-log="{{ log.id }}">Bypass — Buka Pintu Manual</button>
-      <button class="bad" type="button" data-action="reject" data-log="{{ log.id }}">Tolak Akses</button>
+      <button class="btn btn-warning" type="button" data-action="bypass" data-log="{{ log.id }}">Bypass — Buka Pintu Manual</button>
+      <button class="btn btn-danger" type="button" data-action="reject" data-log="{{ log.id }}">Tolak Akses</button>
     </div>
     {% else %}
     <div class="actions">
-      <button type="button" data-action="update" data-log="{{ log.id }}">Simpan Metadata Kunjungan</button>
+      <button class="btn btn-primary" type="button" data-action="update" data-log="{{ log.id }}">Simpan Metadata Kunjungan</button>
     </div>
     {% endif %}
     <p id="guard-msg" class="muted small"></p>
@@ -196,7 +205,7 @@
           {{ e.camera_code or e.cctv_role or e.source }}
           {% if e.is_assist %}<span class="badge ASSIST">ASSIST</span>{% endif %}
         </td>
-        <td><code>{{ e.plate_text or '—' }}</code></td>
+        <td><code class="plate-chip">{{ e.plate_text or '—' }}</code></td>
         <td>{{ '%.2f'|format(e.plate_confidence) }}</td>
         {% if show_sticker_ui %}
         <td><code>{{ e.sticker_code or '—' }}</code></td>
@@ -207,6 +216,8 @@
         <td>{% if e.is_best_frame %}<span class="badge GREEN">BEST</span>{% endif %}</td>
         <td>{% if e.image_path %}<img class="thumb" src="{{ url_for('dashboard.snapshot', relative=e.image_path.replace('snapshots/','')) }}" alt="frame" data-caption="Frame #{{ e.id }} · {{ e.plate_text or '—' }}">{% endif %}</td>
       </tr>
+      {% else %}
+      <tr><td colspan="{{ 10 if show_sticker_ui else 8 }}" class="empty-state">Tidak ada rincian frame deteksi tersimpan untuk entri log ini.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -219,7 +230,7 @@
   <div class="stages">
     {% for s in stages %}
       <figure>
-        <img src="{{ url_for('dashboard.snapshot', relative=s.url.replace('snapshots/','')) }}" alt="{{ s.name }}">
+        <img src="{{ url_for('dashboard.snapshot', relative=s.url.replace('snapshots/','')) }}" alt="{{ s.name }}" data-caption="Tahap Pipeline: {{ s.name }}">
         <figcaption>{{ s.name }}</figcaption>
       </figure>
     {% endfor %}

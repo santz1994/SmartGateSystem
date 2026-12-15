@@ -116,10 +116,10 @@ Pada pengujian mode produksi (`python run.py --prod`) di lingkungan Windows 11 d
 | Batas thread inferensi (`SGS_CPU_THREADS` = setengah core logis) + `OMP_WAIT_POLICY=PASSIVE` | CPU saat scan turun dari ~90% menjadi **±53%** — CPU tidak lagi jenuh oleh pool thread yang saling berebut |
 | Jalur cepat OCR: recognizer `PP-OCRv6_medium_rec` tanpa deteksi teks | Satu pembacaan OCR turun dari ±2,9 detik menjadi **±0,45 detik** |
 
-*Catatan: seluruh perbaikan logika, keamanan, efisiensi, *Vehicle-First Containment Gate*, 2 kamera depan gerbang (Plat Nomor + Jenis Kendaraan & Penguat Plat), modal konfirmasi 3-status ≥ 77% (`/bookings` aktif + foto bukti + Dokumen BC), tata letak logbook `/logs` `Waktu (IN | OUT)`, zona waktu GMT+7 (WIB), dan kompatibilitas runtime
-dijaga oleh test suite otomatis (**512/512 pemeriksaan lulus**, termasuk uji
+*Catatan: seluruh perbaikan logika, keamanan, efisiensi, *Vehicle-First Containment Gate*, 2 kamera depan gerbang (Plat Nomor + Jenis Kendaraan & Penguat Plat), modal konfirmasi 3-status ≥ 77% (`/bookings` aktif + foto bukti + Dokumen BC), tata letak logbook `/logs` `Waktu (IN | OUT)`, zona waktu GMT+7 (WIB), redesign antarmuka operator Clean Cyber-Industrial Dark Theme + 6 modal terpadu, dan kompatibilitas runtime
+dijaga oleh test suite otomatis (**525/525 pemeriksaan lulus**, termasuk uji
 deteksi 6 kelas & OCR pada dataset nyata `plat-nomor/test` dengan bobot default `YOLOv11n` v8 ONNX serta kompatibilitas mundur v7 `nc=1`). Detail audit lengkap
-tersedia di [`AUDIT_FULL_CODE_ML.md`](AUDIT_FULL_CODE_ML.md).*
+tersedia di [`AUDIT_FULL_CODE_ML.md`](AUDIT_FULL_CODE_ML.md) dan [`AUDIT_UI_UX_FRONTEND.md`](AUDIT_UI_UX_FRONTEND.md).*
 
 ---
 

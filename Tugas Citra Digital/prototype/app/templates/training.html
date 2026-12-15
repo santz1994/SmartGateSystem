@@ -2,148 +2,192 @@
 {% block title %}Training {{ status.active_variant|upper }} — Smart Gate{% endblock %}
 
 {% block content %}
+{% set mi = status.model_info|default({}, true) %}
+{% set sum = status.summary|default({}, true) %}
+{% set cpu_b = sum.onnx_cpu_benchmark|default({}, true) %}
+{% set ocr_b = sum.ocr_and_gate_benchmark|default({}, true) %}
+{% set gate_b = sum.vehicle_first_gate_benchmark|default({}, true) %}
+{% set plate_cls = (sum.test_per_class|default({}, true)).get('number-plate', {}) if sum.test_per_class else {} %}
+
+<section class="card card--slim">
+  <div class="card-head">
+    <div class="actions">
+      <h2>Proses Training {{ status.active_variant|upper }} — <code>{{ status.run_name }}</code></h2>
+      {% if mi.multi_class %}
+      <span class="badge GREEN">{{ (mi.generation or 'v8')|upper }} Multi-Class · {{ mi.num_classes }} kelas</span>
+      {% elif mi.ready %}
+      <span class="badge AMBER">{{ (mi.generation or 'v7')|upper }} Legacy · {{ mi.num_classes or 1 }} kelas</span>
+      {% else %}
+      <span class="badge AMBER">Fallback OpenCV</span>
+      {% endif %}
+    </div>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('admin.training_page') }}">Refresh Status</a>
+  </div>
+</section>
+
+<section class="kpi-grid" aria-label="Ringkasan Metrik Model Aktif">
+  <div class="kpi-card kpi-card--info">
+    <span class="kpi-label">Test mAP@50 (6 Kelas)</span>
+    <strong class="kpi-value accent">{{ '%.2f'|format((sum.test|default({}, true)).mAP50|default(0, true)|float * 100) }}%</strong>
+    <span class="muted small">mAP@50-95: {{ '%.2f'|format((sum.test|default({}, true)).mAP50_95|default(0, true)|float * 100) }}%</span>
+  </div>
+  <div class="kpi-card kpi-card--ok">
+    <span class="kpi-label">Plat mAP@50 (number-plate)</span>
+    <strong class="kpi-value ok">{% if plate_cls and plate_cls.mAP50 is not none %}{{ '%.2f'|format(plate_cls.mAP50|float * 100) }}%{% else %}—{% endif %}</strong>
+    <span class="muted small">Epoch tercapai: {{ status.epochs|length }}</span>
+  </div>
+  <div class="kpi-card kpi-card--warn">
+    <span class="kpi-label">ONNX CPU 1-Thread (Avg)</span>
+    <strong class="kpi-value warn">{% if cpu_b %}{{ cpu_b.avg_ms|default(cpu_b.avg_latency_ms, true)|default(0) }} ms{% else %}—{% endif %}</strong>
+    <span class="muted small">P95: {% if cpu_b %}{{ cpu_b.p95_ms|default(cpu_b.p95_latency_ms, true)|default(0) }} ms{% else %}—{% endif %}</span>
+  </div>
+  <div class="kpi-card kpi-card--ok">
+    <span class="kpi-label">Vehicle-First Gate Skip</span>
+    <strong class="kpi-value ok">{% if gate_b %}{{ gate_b.unseen_fast_exit_count|default(0) }}/{{ gate_b.unseen_hard_negative_count|default(0) }}{% else %}—{% endif %}</strong>
+    <span class="muted small">{% if gate_b %}{{ gate_b.hard_negative_ocr_calls|default(0) }} panggilan OCR hard-neg{% else %}Belum ada benchmark{% endif %}</span>
+  </div>
+</section>
+
+<section class="training-top-grid">
+  <div class="card">
+    <h2>Detail Benchmark &amp; Runtime</h2>
+    <p class="muted small">
+      Dataset bersih <strong>v8 Multi-Class (6 kelas)</strong>: 2.646 train / 294 val / 328 hold-out test
+      (3.268 foto nyata, <em>Vehicle-First</em>, Perpol No. 7 Tahun 2021).
+      Bobot produksi utama memakai <code>best.onnx</code> (CPU-only ONNX Runtime).
+    </p>
+    <table class="kv">
+      <tr><td>Generasi &amp; Mode Gate</td>
+          <td>
+            {% if mi.multi_class %}
+            <span class="badge GREEN">{{ (mi.generation or 'v8')|upper }} Multi-Class · {{ mi.num_classes }} kelas · Vehicle-First Gate Aktif</span>
+            {% elif mi.ready %}
+            <span class="badge AMBER">{{ (mi.generation or 'v7')|upper }} Legacy · {{ mi.num_classes or 1 }} kelas</span>
+            {% else %}
+            <span class="badge AMBER">belum aktif (fallback OpenCV)</span>
+            {% endif %}
+          </td></tr>
+      <tr><td>Epoch tercapai</td><td>{{ status.epochs|length }}</td></tr>
+      <tr><td>Bobot produksi <code>best.onnx</code></td>
+          <td>{% if status.onnx_ready %}<span class="badge GREEN">siap ({{ status.onnx_size_mb }} MB)</span>{% else %}<span class="badge AMBER">belum ada</span>{% endif %}</td></tr>
+      <tr><td>Bobot fallback <code>best.pt</code></td>
+          <td>{% if status.weights_ready %}<span class="badge GREEN">siap ({{ status.weights_size_mb }} MB)</span>{% else %}<span class="badge AMBER">belum ada</span>{% endif %}</td></tr>
+      {% if status.latest %}
+      <tr><td>Val mAP@50 terakhir</td><td><strong>{{ '%.2f'|format(status.latest['metrics/mAP50(B)']|default(0, true)|float * 100) }}%</strong></td></tr>
+      <tr><td>Precision / Recall</td>
+          <td>{{ '%.2f'|format(status.latest['metrics/precision(B)']|default(0, true)|float) }} / {{ '%.2f'|format(status.latest['metrics/recall(B)']|default(0, true)|float) }}</td></tr>
+      {% endif %}
+      {% if sum %}
+      {% if gate_b %}
+      <tr><td>Vehicle-First Gate (Test)</td>
+          <td>Skip fast-exit: <strong>{{ gate_b.test_fast_exit_skipped|default(0) }}/{{ gate_b.test_images|default(0) }}</strong> frame test</td></tr>
+      {% endif %}
+      <tr><td>Valid format OCR (Colab EasyOCR)</td>
+          <td>{{ '%.2f'|format(ocr_b.valid_format_rate|default(0, true)|float * 100) }}% ({{ ocr_b.valid_indonesian_format_count|default(0) }}/{{ ocr_b.total_detected_plates|default(0) }} plat)</td></tr>
+      <tr><td>Latency E2E (PyTorch+EasyOCR)</td>
+          <td>{{ ocr_b.avg_end_to_end_latency_ms|default(0) }} ms / P95 {{ ocr_b.p95_end_to_end_latency_ms|default(0) }} ms</td></tr>
+      {% endif %}
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Pilih Model Deteksi Aktif</h2>
+    <p class="muted small">
+      Bandingkan hasil training (YOLOv11n vs YOLOv8n) tanpa ganti kode. Bobot dimuat ulang otomatis untuk seluruh kamera.
+    </p>
+    <form id="model-form">
+      {% for name, info in status.variants.items() %}
+      <label class="model-choice">
+        <span class="model-choice-head">
+          <input type="radio" name="yolo_variant" value="{{ name }}"
+                 {% if name == status.active_variant %}checked{% endif %}
+                 {% if not info.ready %}disabled{% endif %}>
+          <strong>{{ name }}</strong>
+          {% if name == status.active_variant %}<span class="badge GREEN">Aktif</span>{% endif %}
+          {% if info.ready %}
+          <span class="badge">
+            {{ (info.generation or 'v8')|upper }} · {{ info.num_classes|default(6) }} kelas ·
+            {% if info.onnx_ready %}ONNX {{ info.onnx_size_mb }} MB{% else %}{{ info.size_mb }} MB{% endif %}
+          </span>
+          {% else %}
+          <span class="badge AMBER">bobot belum ada</span>
+          {% endif %}
+        </span>
+        {% if info.metrics %}
+        <span class="muted small">
+          Test mAP50 {{ '%.2f'|format(info.metrics.test_map50|default(0, true)|float * 100) }}%
+          {% if info.metrics.plate_test_map50 is not none %}(plat {{ '%.2f'|format(info.metrics.plate_test_map50|float * 100) }}%){% endif %} ·
+          {% if info.metrics.onnx_cpu_avg_ms %}ONNX {{ info.metrics.onnx_cpu_avg_ms }} ms (P95 {{ info.metrics.onnx_cpu_p95_ms|default(0) }} ms) · {% endif %}
+          OCR valid {{ '%.1f'|format(info.metrics.valid_format_rate|default(0, true)|float * 100) }}%
+        </span>
+        {% endif %}
+      </label>
+      {% endfor %}
+      <button type="submit" class="btn btn-primary block mt-sm">Aktifkan</button>
+    </form>
+    <p class="muted small mt-sm">
+      Backend aktif: <strong>{{ status.plate_backend.backend }}</strong>
+      {% if status.plate_backend.runtime %} ({{ status.plate_backend.runtime }}, {{ status.plate_backend.generation|default('v8') }}, nc={{ status.plate_backend.num_classes|default(0) }}){% endif %}
+      {% if status.plate_backend.weights %}
+        · <code title="{{ status.plate_backend.weights }}">…/{{ status.plate_backend.weights.replace('\\', '/').split('/')[-3:]|join('/') }}</code>
+      {% endif %}
+    </p>
+  </div>
+</section>
 
 <section class="card">
   <div class="card-head">
-    <h2>Proses Training {{ status.active_variant|upper }} — <code>{{ status.run_name }}</code></h2>
-    <a class="btn small" href="{{ url_for('admin.training_page') }}">Refresh Status</a>
+    <h2>Riwayat Epoch ({{ status.epochs|length }})</h2>
+    <span class="muted small">Urutan terbaru di atas · Header terkunci saat scroll</span>
   </div>
-  <p class="muted">
-    Halaman ini memantau metrik training dan model deteksi aktif.
-    Dataset bersih <strong>v8 Multi-Class (6 kelas)</strong>: 2.646 train / 294 val / 328 hold-out test
-    (3.268 foto nyata, 8 kategori fisik, <em>Vehicle-First</em>, Perpol No. 7 Tahun 2021).
-    Bobot produksi utama memakai <code>best.onnx</code> (CPU-only ONNX Runtime) via <code>SGS_YOLO_WEIGHTS</code>.
-  </p>
-  {% set mi = status.model_info|default({}, true) %}
-  {% set sum = status.summary|default({}, true) %}
-  {% set cpu_b = sum.onnx_cpu_benchmark|default({}, true) %}
-  {% set ocr_b = sum.ocr_and_gate_benchmark|default({}, true) %}
-  {% set gate_b = sum.vehicle_first_gate_benchmark|default({}, true) %}
-  {% set plate_cls = (sum.test_per_class|default({}, true)).get('number-plate', {}) if sum.test_per_class else {} %}
-  <table class="kv">
-    <tr><td>Generasi &amp; Mode Gate</td>
-        <td>
-          {% if mi.multi_class %}
-          <span class="badge GREEN">{{ (mi.generation or 'v8')|upper }} Multi-Class · {{ mi.num_classes }} kelas · Vehicle-First Gate Aktif</span>
-          {% elif mi.ready %}
-          <span class="badge AMBER">{{ (mi.generation or 'v7')|upper }} Legacy · {{ mi.num_classes or 1 }} kelas</span>
-          {% else %}
-          <span class="badge AMBER">belum aktif (fallback OpenCV)</span>
-          {% endif %}
-        </td></tr>
-    <tr><td>Epoch tercapai</td><td>{{ status.epochs|length }}</td></tr>
-    <tr><td>Bobot produksi <code>best.onnx</code></td>
-        <td>{% if status.onnx_ready %}<span class="badge GREEN">siap ({{ status.onnx_size_mb }} MB)</span>{% else %}<span class="badge AMBER">belum ada</span>{% endif %}</td></tr>
-    <tr><td>Bobot fallback <code>best.pt</code></td>
-        <td>{% if status.weights_ready %}<span class="badge GREEN">siap ({{ status.weights_size_mb }} MB)</span>{% else %}<span class="badge AMBER">belum ada</span>{% endif %}</td></tr>
-    {% if status.latest %}
-    <tr><td>Val mAP@50 terakhir</td><td><strong>{{ '%.2f'|format(status.latest['metrics/mAP50(B)']|default(0, true)|float * 100) }}%</strong></td></tr>
-    <tr><td>Precision / Recall</td>
-        <td>{{ '%.2f'|format(status.latest['metrics/precision(B)']|default(0, true)|float) }} / {{ '%.2f'|format(status.latest['metrics/recall(B)']|default(0, true)|float) }}</td></tr>
-    {% endif %}
-    {% if sum %}
-    <tr><td>Test mAP@50 (6 kelas) / mAP@50-95</td>
-        <td><strong>{{ '%.2f'|format((sum.test|default({}, true)).mAP50|default(0, true)|float * 100) }}%</strong> / {{ '%.2f'|format((sum.test|default({}, true)).mAP50_95|default(0, true)|float * 100) }}%</td></tr>
-    {% if plate_cls and plate_cls.mAP50 is not none %}
-    <tr><td>Test <code>number-plate</code> mAP@50 / mAP@50-95</td>
-        <td><strong>{{ '%.2f'|format(plate_cls.mAP50|float * 100) }}%</strong> / {{ '%.2f'|format(plate_cls.mAP50_95|default(0, true)|float * 100) }}%</td></tr>
-    {% endif %}
-    {% if cpu_b %}
-    <tr><td>ONNX CPU 1-Thread Avg / P95</td>
-        <td><strong>{{ cpu_b.avg_ms|default(cpu_b.avg_latency_ms, true)|default(0) }} ms</strong> / {{ cpu_b.p95_ms|default(cpu_b.p95_latency_ms, true)|default(0) }} ms</td></tr>
-    {% endif %}
-    {% if gate_b %}
-    <tr><td>Vehicle-First Gate</td>
-        <td>
-          Skip fast-exit: <strong>{{ gate_b.test_fast_exit_skipped|default(0) }}/{{ gate_b.test_images|default(0) }}</strong> frame test ·
-          Unseen hard-negative: <strong>{{ gate_b.unseen_fast_exit_count|default(0) }}/{{ gate_b.unseen_hard_negative_count|default(0) }}</strong> fast-exit
-          ({{ gate_b.hard_negative_ocr_calls|default(0) }} panggilan OCR)
-        </td></tr>
-    {% endif %}
-    <tr><td>Valid format OCR (Colab EasyOCR)</td>
-        <td>{{ '%.2f'|format(ocr_b.valid_format_rate|default(0, true)|float * 100) }}% ({{ ocr_b.valid_indonesian_format_count|default(0) }}/{{ ocr_b.total_detected_plates|default(0) }} plat)</td></tr>
-    <tr><td>Latency E2E (PyTorch+EasyOCR) Avg / P95</td>
-        <td>{{ ocr_b.avg_end_to_end_latency_ms|default(0) }} ms / {{ ocr_b.p95_end_to_end_latency_ms|default(0) }} ms</td></tr>
-    {% endif %}
-  </table>
-</section>
-
-<section class="card">
-  <h3>Pilih Model Deteksi Aktif</h3>
-  <p class="muted">
-    Bandingkan hasil training (YOLOv11n vs YOLOv8n) tanpa ganti kode:
-    pilih model lalu klik Aktifkan. Bobot dimuat ulang otomatis.
-  </p>
-  <form id="model-form">
-    {% for name, info in status.variants.items() %}
-    <label class="model-choice">
-      <input type="radio" name="yolo_variant" value="{{ name }}"
-             {% if name == status.active_variant %}checked{% endif %}
-             {% if not info.ready %}disabled{% endif %}>
-      <strong>{{ name }}</strong>
-      {% if info.ready %}
-      <span class="badge GREEN">
-        {{ (info.generation or 'v8')|upper }} · {{ info.num_classes|default(6) }} kelas ·
-        {% if info.onnx_ready %}ONNX {{ info.onnx_size_mb }} MB{% else %}{{ info.size_mb }} MB{% endif %}
-      </span>
-      {% else %}
-      <span class="badge AMBER">bobot belum ada</span>
-      {% endif %}
-      {% if info.metrics %}
-      <span class="muted small">
-        Test mAP50 {{ '%.2f'|format(info.metrics.test_map50|default(0, true)|float * 100) }}%
-        {% if info.metrics.plate_test_map50 is not none %}(plat {{ '%.2f'|format(info.metrics.plate_test_map50|float * 100) }}%){% endif %} ·
-        {% if info.metrics.onnx_cpu_avg_ms %}ONNX {{ info.metrics.onnx_cpu_avg_ms }} ms (P95 {{ info.metrics.onnx_cpu_p95_ms|default(0) }} ms) · {% endif %}
-        OCR valid {{ '%.1f'|format(info.metrics.valid_format_rate|default(0, true)|float * 100) }}%
-      </span>
-      {% endif %}
-    </label>
-    {% endfor %}
-    <button type="submit">Aktifkan</button>
-  </form>
-  <p class="muted small">
-    Backend aktif: <strong>{{ status.plate_backend.backend }}</strong>
-    {% if status.plate_backend.runtime %} ({{ status.plate_backend.runtime }}, {{ status.plate_backend.generation|default('v8') }}, nc={{ status.plate_backend.num_classes|default(0) }}){% endif %}
-    {% if status.plate_backend.weights %} — {{ status.plate_backend.weights }}{% endif %}
-  </p>
-</section>
-
-<section class="card">
-  <h3>Riwayat Epoch</h3>
-  <div class="table-scroll">
-  <table class="data">
-    <thead>
-      <tr><th>Epoch</th><th>Waktu (s)</th><th>box_loss</th><th>cls_loss</th><th>Precision</th><th>Recall</th><th>mAP50</th><th>mAP50-95</th><th></th></tr>
-    </thead>
-    <tbody>
-      {% for e in status.epochs|reverse %}
-      <tr>
-        <td>{{ e.epoch }}</td>
-        <td class="muted small">{{ '%.0f'|format(e.time|default(0, true)|float) }}</td>
-        <td>{{ '%.3f'|format(e['train/box_loss']|default(0, true)|float) }}</td>
-        <td>{{ '%.3f'|format(e['train/cls_loss']|default(0, true)|float) }}</td>
-        <td>{{ '%.2f'|format(e['metrics/precision(B)']|default(0, true)|float) }}</td>
-        <td>{{ '%.2f'|format(e['metrics/recall(B)']|default(0, true)|float) }}</td>
-        <td><strong>{{ '%.3f'|format(e['metrics/mAP50(B)']|default(0, true)|float) }}</strong></td>
-        <td>{{ '%.3f'|format(e['metrics/mAP50-95(B)']|default(0, true)|float) }}</td>
-        <td><progress class="map-progress" max="100" value="{{ (e['metrics/mAP50(B)']|default(0, true)|float * 100)|round|int }}"></progress></td>
-      </tr>
-      {% else %}
-      <tr><td colspan="9" class="muted">Training belum dimulai / results.csv belum ada.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="table-scroll table-scroll--bounded">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Epoch</th>
+          <th>Waktu (s)</th>
+          <th>box_loss</th>
+          <th>cls_loss</th>
+          <th>Precision</th>
+          <th>Recall</th>
+          <th>mAP50</th>
+          <th>mAP50-95</th>
+          <th>Visual mAP50</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in status.epochs|reverse %}
+        <tr>
+          <td><strong>{{ e.epoch }}</strong></td>
+          <td class="muted small">{{ '%.0f'|format(e.time|default(0, true)|float) }}</td>
+          <td>{{ '%.3f'|format(e['train/box_loss']|default(0, true)|float) }}</td>
+          <td>{{ '%.3f'|format(e['train/cls_loss']|default(0, true)|float) }}</td>
+          <td>{{ '%.2f'|format(e['metrics/precision(B)']|default(0, true)|float) }}</td>
+          <td>{{ '%.2f'|format(e['metrics/recall(B)']|default(0, true)|float) }}</td>
+          <td><strong>{{ '%.3f'|format(e['metrics/mAP50(B)']|default(0, true)|float) }}</strong></td>
+          <td>{{ '%.3f'|format(e['metrics/mAP50-95(B)']|default(0, true)|float) }}</td>
+          <td><progress class="map-progress" max="100" value="{{ (e['metrics/mAP50(B)']|default(0, true)|float * 100)|round|int }}"></progress></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="empty-state">Training belum dimulai / results.csv belum ada.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </section>
 
-<section class="grid">
+{% if status.plots %}
+<section class="plots-grid">
   {% for plot in status.plots %}
   <div class="card">
-    <h3>{{ plot }}</h3>
-    <img class="snapshot" src="{{ url_for('admin.training_plot', name=plot) }}" alt="{{ plot }}">
+    <div class="card-head">
+      <h3>{{ plot }}</h3>
+      <span class="muted small">Klik untuk zoom 1:1</span>
+    </div>
+    <img class="snapshot training-plot-img" src="{{ url_for('admin.training_plot', name=plot) }}" alt="{{ plot }}" data-caption="Plot Evaluasi: {{ plot }}">
   </div>
   {% endfor %}
 </section>
-
+{% endif %}
 {% endblock %}
 {% block scripts %}<script src="{{ url_for('static', filename='js/training.js', v=app_version) }}"></script>{% endblock %}

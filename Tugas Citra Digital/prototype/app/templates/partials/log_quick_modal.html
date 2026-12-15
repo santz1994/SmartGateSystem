@@ -1,0 +1,57 @@
+<dialog id="log-quick-modal" class="sgs-modal sgs-modal--lg" aria-labelledby="qm-title">
+  <div class="sgs-modal-header">
+    <div class="actions">
+      <code id="qm-plate" class="plate-chip">—</code>
+      <span id="qm-decision-badge" class="badge">—</span>
+      <span id="qm-dir-badge" class="badge">—</span>
+    </div>
+    <button type="button" class="btn-icon btn-ghost" data-modal-close aria-label="Tutup pratinjau log">✕</button>
+  </div>
+  <div class="sgs-modal-body">
+    <p id="qm-title" class="muted small"></p>
+    <div class="quick-log-grid">
+      <div>
+        <img id="qm-snapshot" class="snapshot is-hidden" src="" alt="Snapshot bukti log">
+        <p id="qm-no-snapshot" class="empty-state is-hidden">Tidak ada foto bukti tersimpan.</p>
+        <table class="kv mt-sm">
+          <tr><td>Skor Fusi</td><td id="qm-score">—</td></tr>
+          <tr><td>Alasan</td><td id="qm-reason">—</td></tr>
+          <tr><td>Pasangan &amp; Durasi</td><td id="qm-pair-info">—</td></tr>
+        </table>
+      </div>
+      <div>
+        <table class="kv">
+          <tr><td>Kategori</td><td id="qm-category">—</td></tr>
+          <tr><td>Pengemudi / Tamu</td><td id="qm-driver-val">—</td></tr>
+          <tr><td>Vendor / Instansi</td><td id="qm-vendor-val">—</td></tr>
+          <tr><td>Tujuan / PIC</td><td id="qm-purpose-val">—</td></tr>
+          <tr><td>Dokumen BC</td><td id="qm-bc-val">—</td></tr>
+          <tr><td>No. Segel</td><td id="qm-seal-val">—</td></tr>
+        </table>
+        <div id="qm-guard-box" class="quick-log-guard is-hidden">
+          <div class="form-grid-2">
+            <label>Nama Pengemudi (opsional)
+              <input type="text" id="qm-driver-input" maxlength="120" placeholder="Nama pengemudi / tamu">
+            </label>
+            <label>Vendor / Instansi (opsional)
+              <input type="text" id="qm-vendor-input" maxlength="120" placeholder="Perusahaan / ekspedisi">
+            </label>
+            <label class="field-full">Catatan Audit (wajib untuk Bypass)
+              <input type="text" id="qm-note" maxlength="200" placeholder="mis. KTP &amp; surat jalan terverifikasi">
+            </label>
+          </div>
+          <p id="qm-error" class="form-alert form-alert--danger mt-sm is-hidden" role="alert"></p>
+          <div class="actions mt-sm">
+            <button type="button" id="qm-reject-btn" class="btn btn-danger btn-sm">Tolak Akses</button>
+            <button type="button" id="qm-bypass-btn" class="btn btn-warning btn-sm">Bypass — Buka Manual</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="sgs-modal-footer">
+    <button type="button" class="btn btn-ghost" data-modal-close>Tutup</button>
+    <a id="qm-pair-link" class="btn btn-secondary is-hidden" href="#">Lihat Pasangan</a>
+    <a id="qm-detail-link" class="btn btn-primary" href="#">Buka Detail Lengkap →</a>
+  </div>
+</dialog>
