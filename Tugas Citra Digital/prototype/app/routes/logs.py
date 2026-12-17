@@ -143,6 +143,10 @@ def _group_log_entries(rows: list[Any], *, single_direction_filter: bool = False
         bc_num = (r.get("bc_doc_number") or "").strip() or (r.get("paired_bc_doc_number") or "").strip()
         seal_num = (r.get("seal_number") or "").strip() or (r.get("paired_seal_number") or "").strip()
 
+        plate_crop = service.find_plate_crop_url(r.get("session_id"))
+        if not plate_crop and pid and pid in row_by_id:
+            plate_crop = service.find_plate_crop_url(row_by_id[pid].get("session_id"))
+
         entries.append(
             {
                 "id": rid,
@@ -161,6 +165,7 @@ def _group_log_entries(rows: list[Any], *, single_direction_filter: bool = False
                 "visit_category": r.get("visit_category") or "GUEST",
                 "dwell_minutes": r.get("dwell_minutes"),
                 "photos": photos,
+                "plate_crop_url": plate_crop,
                 "bc_doc_type": bc_type,
                 "bc_doc_number": bc_num,
                 "seal_number": seal_num,
@@ -248,6 +253,7 @@ def log_detail(log_id: int) -> str:
         can_act=role in ("admin", "satpam"),
         visit_categories=db.VISIT_CATEGORIES,
         bc_doc_types=db.BC_DOC_TYPES,
+        plate_crop_url=service.find_plate_crop_url(log_dict.get("session_id")),
         stages=_stage_files(row["session_id"]),
         backend=ocr.active_backend(),
     )

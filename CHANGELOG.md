@@ -3,6 +3,22 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-17 (Vehicle + Plate Crop Evidence & Laptop 1280–1366px Layout Polish)] — Foto Kendaraan & Crop Plat di Log, Dashboard Full-Width, & Perbaikan Clipping Layar Laptop (`APP_VERSION = "2026.12.17a"`)
+
+### Added
+- **Bukti Foto Kendaraan + Crop Plat Nomor Terpadu (`app/service.py`, `app/routes/dashboard.py`, `app/routes/logs.py`, `app/templates/dashboard.html`, `logs.html`, `log_detail.html`, `app/static/js/core.js`, `style.css`)**:
+  - Menambahkan helper `service.find_plate_crop_url(session_id)` serta penyimpanan otomatis crop plat (`stages/confirm_plate_crop.png`) saat konfirmasi modal `/camera` (`_save_preview_snapshot()`).
+  - Kolom foto pada Dashboard (`LOG TERBARU`), `/logs`, `/logs/<id>` (`Snapshot Bukti (Kendaraan & Plat)`), dan hasil evaluasi `/upload` kini menampilkan **foto kendaraan beranotasi** sekaligus **crop plat nomor** (`.thumb-plate` / `.snapshot-plate`) yang dapat diperbesar `1:1` lewat Lightbox.
+- **Uji Regresi (`tests/test_pipeline.py`)**: Pembaruan `APP_VERSION == "2026.12.17a"` dan verifikasi `service.find_plate_crop_url` — total **527/527 pemeriksaan lulus (0 failed, 0 errors)**.
+
+### Fixed
+- **Perbaikan Clipping Layar Laptop `1366×768` & `1280×720` (`dashboard.html`, `logs.html`, `audit_logs.html`, `camera.html`, `log_detail.html`, `style.css`)**:
+  - Memindahkan kartu `LOG TERBARU` di Dashboard menjadi **full-width** di bawah `.dash-workspace` agar tombol `Ringkas` & `Detail` tidak terpotong (`0px` horizontal scroll).
+  - Mengubah `.cam-health-card strong` agar wrap rapi 2 baris (`white-space: normal`) tanpa pemotongan `...`.
+  - Menambahkan header kolom `Aksi` pada tabel `/logs` dengan padding lebih ringkas (`8px 9px`), menghapus *nested vertical scroll* sempit pada `/audit-logs` & melonggarkan `.audit-json` (`max-height: 360px`), menambahkan atribut `name="device_<code >"` pada `<select class="slot-device">` di `/camera` (0 peringatan DevTools), serta memperbaiki *double-escape* `&amp;` pada judul panel tindakan di `/logs/<id>`.
+
+---
+
 ## [2026-12-15 (Post-Redesign Polish Phase A & B — Desktop/Mobile, Modal Data Parity & WCAG A11y)] — Perbaikan Cascade Topbar, Overflow Mobile 375px, Sticky Table Header, Macro DRY, & Aksesibilitas (`APP_VERSION = "2026.12.15b"`)
 
 ### Added

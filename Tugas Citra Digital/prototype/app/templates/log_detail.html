@@ -65,11 +65,17 @@
     {% endif %}
 
     <div class="section-divider">
-      <h2>Snapshot Bukti</h2>
+      <h2>Snapshot Bukti (Kendaraan &amp; Plat)</h2>
       {% if log.snapshot_url %}
-        <img class="snapshot" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">
+        <img class="snapshot" src="{{ url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) }}" alt="Foto kendaraan {{ log.plate_text or '' }}" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · Foto Kendaraan ({{ log.created_at }})">
       {% else %}
-        <p class="empty-state">Belum ada foto bukti tersimpan.</p>
+        <p class="empty-state">Belum ada foto kendaraan tersimpan.</p>
+      {% endif %}
+      {% if plate_crop_url %}
+        <div class="plate-evidence-box mt-sm">
+          <span class="muted small"><strong>Crop Plat Nomor Terdeteksi</strong> (klik untuk perbesar 1:1)</span>
+          <img class="snapshot snapshot-plate" src="{{ url_for('dashboard.snapshot', relative=plate_crop_url.replace('snapshots/','')) }}" alt="Crop plat {{ log.plate_text or '' }}" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · Crop Plat Nomor">
+        </div>
       {% endif %}
       {% if can_act %}
       <div class="mt-sm no-print">
@@ -89,7 +95,7 @@
 
   {% if can_act %}
   <div class="card no-print">
-    <h2>{{ 'Tindakan Satpam &amp; Pencatatan Log' if pending else 'Lengkapi Metadata Kunjungan' }}</h2>
+    <h2>{{ 'Tindakan Satpam & Pencatatan Log' if pending else 'Lengkapi Metadata Kunjungan' }}</h2>
     {% if pending %}
       <p class="muted small">Bypass wajib disertai catatan (tercatat permanen di log audit). Tolak Akses dapat langsung diklik tanpa wajib mengisi data kunjungan.</p>
     {% else %}

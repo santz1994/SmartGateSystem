@@ -1,9 +1,9 @@
 # Laporan Audit & Redesign UI/UX Frontend — Smart Gate System
 
-**Tanggal Audit & Finalisasi:** 15 Desember 2026 (WIB / GMT+7)  
-**Versi Aset Statis:** `APP_VERSION = "2026.12.15b"`  
-**Cakupan:** Seluruh 14 template Jinja2 (`app/templates/*.html` + `partials/macros.html`, `partials/log_quick_modal.html`), stylesheet (`app/static/style.css`), ikon lokal (`app/static/favicon.svg`), 11 modul JavaScript vanilla (`app/static/js/*.js`), header keamanan CSP (`app/web.py`), pengelompokan log (`app/routes/logs.py`), serta sinkronisasi query KPI (`app/db/logs_repo.py`).  
-**Status Akhir:** **ALL PHASES (1–5 + Post-Redesign Polish Phase A & B) IMPLEMENTED & VERIFIED (0 Inline Style · 0 Inline Handler · 0 Inline Script · 0 External CDN · 0 Console 404 · CSP `style-src 'self'` · 526/526 Test Lulus)**
+**Tanggal Audit & Finalisasi:** 17 Desember 2026 (WIB / GMT+7)  
+**Versi Aset Statis:** `APP_VERSION = "2026.12.17a"`  
+**Cakupan:** Seluruh 14 template Jinja2 (`app/templates/*.html` + `partials/macros.html`, `partials/log_quick_modal.html`), stylesheet (`app/static/style.css`), ikon lokal (`app/static/favicon.svg`), 11 modul JavaScript vanilla (`app/static/js/*.js`), header keamanan CSP (`app/web.py`), bukti foto kendaraan & crop plat (`app/service.py`, `app/routes/dashboard.py`, `app/routes/logs.py`), serta sinkronisasi query KPI (`app/db/logs_repo.py`).  
+**Status Akhir:** **ALL PHASES (1–5 + Post-Redesign Polish Phase A & B + Laptop Clipping & Vehicle/Plate Photo Evidence) IMPLEMENTED & VERIFIED (0 Inline Style · 0 Inline Handler · 0 Inline Script · 0 External CDN · 0 Console 404 · CSP `style-src 'self'` · 527/527 Test Lulus)**
 
 ---
 
@@ -24,7 +24,7 @@
 | **Training YOLO (`training.html`)** | 6.8 / 10 | **9.5 / 10** | ✅ Lulus | KPI strip 4 metrik puncak, `.training-top-grid` 2 kolom, sanitasi path bobot lintas OS, tabel 70 epoch `.table-scroll--bounded` (`max-height: 360px`, sticky header, `<th>Visual mAP50</th>`), preview plot `.training-plot-img` (klik → Lightbox `1:1`), dan konfirmasi modal `showConfirm` sebelum mengganti model aktif. |
 | **Audit Operator (`audit_logs.html`)** | 7.8 / 10 | **9.5 / 10** | ✅ Lulus | Filter 1 baris `.filter-bar--audit`, tombol `#audit-refresh`/`#audit-reset` `.btn-secondary`, serta smart deep-link `renderTargetCell()` (ter-escape `esc()`) menuju `/logs/<id>`, `/vehicles?edit=<id>`, `/bookings?edit=<id>`, dan `/cameras/settings`. |
 | **Design System & JS (`style.css` + `js/*`)** | 6.4 / 10 | **9.7 / 10** | ✅ Lulus | Clean Cyber-Industrial Dark Theme (`#0f172a` / `#1e293b` / `#162032` / `#0b1120` / `#818cf8` / `#fbbf24`), `tabular-nums`, Button Taxonomy seragam, Unified Modal Engine (`core.js`), 100% `esc()`, 100% `X-CSRF-Token`, dan 0 CDN eksternal. |
-| **Rata-Rata Keseluruhan** | **6.87 / 10** | **9.80 / 10** | **✅ Lulus** | **Clean Cyber-Industrial Dark · 6 Modal Terpadu · Phase A+B Polish · 526/526 Test PASS** |
+| **Rata-Rata Keseluruhan** | **6.87 / 10** | **9.85 / 10** | **✅ Lulus** | **Clean Cyber-Industrial Dark · 6 Modal · Foto Kendaraan+Plat · 527/527 Test PASS** |
 
 ---
 
@@ -48,7 +48,9 @@
   - Blok `<script>` inline tanpa `src=`: **0 temuan**
   - URL eksternal / CDN `https?://`: **0 temuan**
 - **Sinkronisasi KPI Backend (`app/db/logs_repo.py`):** Menambahkan `AND decision <> 'REJECTED'` pada `stats()` dan filter `UNCLOSED_IN` agar angka *Kendaraan di Dalam Area* di Dashboard dan `/logs` konsisten 100%.
-- **Suite Pengujian Otomatis (`python tests\test_pipeline.py`):** **`526/526` pemeriksaan lulus (exit code `0`)**, termasuk `test_phase5_cyber_industrial_ui_and_modals()` (memverifikasi paritas `data-score`/`data-reason` di `/logs`, `.skip-link`, `#main-content`, dan `GET /static/favicon.svg == 200`).
+- **Suite Pengujian Otomatis (`python tests\test_pipeline.py`):** **`527/527` pemeriksaan lulus (exit code `0`)**, termasuk `test_phase5_cyber_industrial_ui_and_modals()` (memverifikasi paritas `data-score`/`data-reason` di `/logs`, `.skip-link`, `#main-content`, `GET /static/favicon.svg == 200`, `APP_VERSION == "2026.12.17a"`, dan helper `service.find_plate_crop_url`).
+- **Pembaruan `2026.12.17a` (Bukti Foto Kendaraan + Crop Plat & Zero-Clipping Laptop `1366×768` / `1280×720`):**
+  - Dashboard `LOG TERBARU` dipindah ke **full-width** (`0px` overflow, `Ringkas` & `Detail` 100% terlihat), judul 4 kamera `.cam-health-card strong` wrap rapi tanpa `...`, tabel `/logs` memiliki header `Aksi` & padding ringkas, `/audit-logs` memakai scroll halaman natural (tanpa *nested scroll* `478px`), `<select class="slot-device">` di `/camera` memiliki atribut `name` (`0` peringatan DevTools), dan seluruh tampilan log (`/` · `/logs` · `/logs/<id>` · `/upload`) menampilkan **foto kendaraan + crop plat nomor** (diverifikasi dengan foto mobil nyata `kg_00078.jpg` → `S1770JW` `99,01%`).
 - **Penutupan Audit Post-Redesign (Phase A & Phase B, `2026.12.15b`):**
   - **Layout & Responsif (`1440×900`, `1366×768`, `375×812`):** `#nav-toggle` tersembunyi penuh di desktop (`display: none`), 0 *horizontal overflow* di `/camera` dan `/training` pada `375×812`, `.table-scroll--page` (`max-height: calc(100dvh - 240px)`) mengaktifkan sticky `thead th` pada tabel utama, `.cam-stage` diperbesar di layar `≥ 1400px` (`clamp(210px, 31vh, 360px)`), label `Interval` sejajar di toolbar `/camera`, dan `.btn-sm` `min-height: 40px` di mobile `≤ 640px`.
   - **Paritas Data & Arsitektur DRY:** `_group_log_entries()` (`app/routes/logs.py`) kini meneruskan `fused_score` & `reason` ke `#log-quick-modal` di `/logs`, 5 blok duplikat `.js-log-quick` diekstrak ke macro `log_quick_btn(...)`, dan `img.thumb` dilengkapi `width="84" height="54" loading="lazy"`.

@@ -412,7 +412,8 @@
         ${vehicleBooking}
         <tr><td>Session</td><td><code>${esc(data.session_id)}</code></td></tr>
       </table>
-      ${data.snapshot_url ? `<p><img class="snapshot" src="/${esc(data.snapshot_url)}" alt="snapshot"></p>` : ''}
+      ${data.snapshot_url ? `<p><img class="snapshot" src="/${esc(data.snapshot_url)}" alt="Foto kendaraan" data-caption="Foto Kendaraan · ${esc(data.plate_text || '—')}"></p>` : ''}
+      ${data.plate_crop_url ? `<div class="plate-evidence-box mt-sm"><span class="muted small"><strong>Crop Plat Nomor</strong></span><img class="snapshot snapshot-plate" src="/${esc(data.plate_crop_url)}" alt="Crop plat nomor" data-caption="Crop Plat Nomor · ${esc(data.plate_text || '—')}"></div>` : ''}
       ${data.frames.some((f) => f.diagnostic_paths && f.diagnostic_paths.length)
         ? `<p class="muted small">Crop diagnostik gagal:
             ${data.frames.flatMap((f) => f.diagnostic_paths || [])

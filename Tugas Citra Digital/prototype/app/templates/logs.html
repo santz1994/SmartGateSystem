@@ -203,7 +203,7 @@
         <th colspan="2" class="th-waktu">Waktu</th>
         <th rowspan="2">Foto</th>
         <th rowspan="2">Dokumen</th>
-        <th rowspan="2" class="no-print"></th>
+        <th rowspan="2" class="no-print col-actions">Aksi</th>
       </tr>
       <tr>
         <th class="th-sub">IN</th>
@@ -233,11 +233,14 @@
         <td class="small log-cell-in log-time-cell"><strong>{{ entry.in_time }}</strong></td>
         <td class="log-cell-blank" aria-label="Kosong"></td>
         <td rowspan="2" class="log-cell-merged">
-          {% if entry.photos %}
+          {% if entry.photos or entry.plate_crop_url %}
           <div class="log-photo-stack">
             {% for ph in entry.photos %}
               <img class="thumb" width="84" height="54" loading="lazy" src="{{ url_for('dashboard.snapshot', relative=ph.url.replace('snapshots/','')) }}" alt="Foto {{ ph.tag }} {{ entry.plate_text or '' }}" data-caption="Log #{{ entry.id }} · {{ entry.plate_text or '—' }} · {{ ph.tag }} {{ ph.time }}">
             {% endfor %}
+            {% if entry.plate_crop_url %}
+              <img class="thumb thumb-plate" width="84" height="32" loading="lazy" src="{{ url_for('dashboard.snapshot', relative=entry.plate_crop_url.replace('snapshots/','')) }}" alt="Crop plat {{ entry.plate_text or '' }}" data-caption="Log #{{ entry.id }} · {{ entry.plate_text or '—' }} · Crop Plat Nomor">
+            {% endif %}
           </div>
           {% else %}
             <span class="muted">—</span>
@@ -308,11 +311,14 @@
           <td class="small {{ time_cls }} log-time-cell"><strong>{{ entry.out_time }}</strong></td>
         {% endif %}
         <td class="log-cell-merged">
-          {% if entry.photos %}
+          {% if entry.photos or entry.plate_crop_url %}
           <div class="log-photo-stack">
             {% for ph in entry.photos %}
               <img class="thumb" width="84" height="54" loading="lazy" src="{{ url_for('dashboard.snapshot', relative=ph.url.replace('snapshots/','')) }}" alt="Foto {{ ph.tag }} {{ entry.plate_text or '' }}" data-caption="Log #{{ entry.id }} · {{ entry.plate_text or '—' }} · {{ ph.tag }} {{ ph.time }}">
             {% endfor %}
+            {% if entry.plate_crop_url %}
+              <img class="thumb thumb-plate" width="84" height="32" loading="lazy" src="{{ url_for('dashboard.snapshot', relative=entry.plate_crop_url.replace('snapshots/','')) }}" alt="Crop plat {{ entry.plate_text or '' }}" data-caption="Log #{{ entry.id }} · {{ entry.plate_text or '—' }} · Crop Plat Nomor">
+            {% endif %}
           </div>
           {% else %}
             <span class="muted">—</span>

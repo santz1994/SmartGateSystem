@@ -23,7 +23,7 @@ os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Versi statis untuk cache-busting app.js/style.css (L5).
-APP_VERSION = "2026.12.15b"
+APP_VERSION = "2026.12.17a"
 DATA_DIR = Path(os.getenv("SGS_DATA_DIR", BASE_DIR / "data"))
 LOG_DIR = Path(os.getenv("SGS_LOG_DIR", DATA_DIR / "logs"))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"

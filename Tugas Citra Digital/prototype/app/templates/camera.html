@@ -76,7 +76,7 @@
 
     <div class="slot-control-bar">
       {% if cam.source_type == 'webcam' %}
-        <select class="slot-device" aria-label="Perangkat Kamera {{ cam.code }}">
+        <select class="slot-device" name="device_{{ cam.code }}" aria-label="Perangkat Kamera {{ cam.code }}">
           <option value="">Otomatis</option>
         </select>
         <button type="button" class="btn btn-primary btn-sm slot-start">Aktifkan</button>

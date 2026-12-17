@@ -285,8 +285,23 @@ def _cache_preview_frame(
                 _PREVIEW_SNAPSHOT_CACHE.pop(k, None)
 
 
+def find_plate_crop_url(session_id: str | None) -> str | None:
+    """Cari berkas crop plat nomor (*_plate_crop.png / *_plate_raw.png) untuk satu sesi."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return None
+    stages_dir = config.SNAPSHOT_DIR / sid / "stages"
+    if not stages_dir.is_dir():
+        return None
+    for pattern in ("*_plate_crop.png", "*_plate_raw.png"):
+        matches = sorted(stages_dir.glob(pattern))
+        if matches:
+            return f"snapshots/{sid}/stages/{matches[0].name}"
+    return None
+
+
 def _save_preview_snapshot(session_id: str, device_id: int | None = None) -> str | None:
-    """Simpan frame preview terbaru dari cache RAM (atau ring buffer kamera) ke disk."""
+    """Simpan frame preview terbaru (kendaraan beranotasi + crop plat) ke disk."""
     now = time.monotonic()
     cached: tuple[float, Any, list[Any], str] | None = None
     with _PREVIEW_SNAPSHOT_LOCK:
@@ -301,6 +316,15 @@ def _save_preview_snapshot(session_id: str, device_id: int | None = None) -> str
         _, orig_img, dets, lbl = cached
         annotated = pipeline.annotate(orig_img, dets, f"{lbl} [CONFIRM]")
         rel = _save(annotated, f"{session_id}/confirm.jpg")
+        plate_dets = [d for d in dets if getattr(d, "kind", "") == "plate"]
+        if plate_dets:
+            best_det = max(plate_dets, key=lambda d: float(getattr(d, "confidence", 0.0)))
+            crop = getattr(best_det, "crop", None)
+            if crop is None or getattr(crop, "size", 0) == 0:
+                meta = getattr(best_det, "meta", None) or {}
+                crop = meta.get("raw_crop")
+            if crop is not None and getattr(crop, "size", 0) > 0:
+                _save(crop, f"{session_id}/stages/confirm_plate_crop.png")
         _prune_snapshots()
         return rel
     if device_id is not None:

@@ -3686,7 +3686,9 @@ def test_phase5_cyber_industrial_ui_and_modals() -> None:
             check("Fase 5 Statis: 0 inline event handler on*= di seluruh template & JS", not bad_handler, f"({bad_handler})")
             check("Fase 5 Statis: 0 blok <script> inline tanpa src= di seluruh template", not bad_script, f"({bad_script})")
             check("Fase 5 Statis: 0 URL eksternal/CDN https?:// di template & style.css", not bad_cdn, f"({bad_cdn})")
-            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.15b'", config.APP_VERSION == "2026.12.15b")
+            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.17a'", config.APP_VERSION == "2026.12.17a")
+            from app import service as _service
+            check("Plate Crop Helper: find_plate_crop_url(None) -> None", _service.find_plate_crop_url(None) is None)
 
             camera_manager.manager.stop_all()
     finally:

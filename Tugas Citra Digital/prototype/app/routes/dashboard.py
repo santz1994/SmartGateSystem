@@ -24,11 +24,16 @@ def _active_vehicles() -> list[dict[str, Any]]:
 @auth.login_required
 def dashboard() -> Any:
     role = auth.current_role()
-    recent_logs = (
+    raw_logs = (
         db.list_gate_logs(limit=12, visit_category="CARGO_LOGISTIC")
         if role == "beacukai"
         else db.list_gate_logs(limit=12)
     )
+    recent_logs: list[dict[str, Any]] = []
+    for row in raw_logs:
+        item = dict(row)
+        item["plate_crop_url"] = service.find_plate_crop_url(item.get("session_id"))
+        recent_logs.append(item)
     return render_template(
         "dashboard.html",
         stats=db.stats(),

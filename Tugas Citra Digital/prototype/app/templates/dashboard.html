@@ -81,70 +81,6 @@
       </div>
     </div>
     {% endif %}
-
-    <div class="card">
-      <div class="card-head">
-        <h2>Log Terbaru</h2>
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('logs.logs_page') }}">Semua Log →</a>
-      </div>
-      <div class="table-scroll">
-        <table class="data">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Waktu</th>
-              <th>Arah &amp; Kategori</th>
-              <th>Plat</th>
-              <th>Dokumen BC</th>
-              <th>Keputusan &amp; Durasi</th>
-              <th>Foto</th>
-              <th class="col-actions">Aksi</th>
-            </tr>
-          </thead>
-          <tbody id="log-table-body">
-            {% for log in logs %}
-            {% set snap_href = url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) if log.snapshot_url else '' %}
-            <tr>
-              <td class="muted small">{{ log.id }}</td>
-              <td class="muted small">{{ log.created_at }}</td>
-              <td>
-                <div class="cell-stack">
-                  <span class="badge dir-{{ log.direction }}">{{ log.direction }}</span>
-                  <span class="badge cat-{{ log.visit_category }}">{{ visit_category_labels.get(log.visit_category, log.visit_category) }}</span>
-                </div>
-              </td>
-              <td><code class="plate-chip">{{ log.plate_text or '—' }}</code></td>
-              <td class="small">
-                {% if (log.bc_doc_type and log.bc_doc_type != 'NONE') or log.bc_doc_number %}
-                  {{ log.bc_doc_type if (log.bc_doc_type and log.bc_doc_type != 'NONE') else 'Dokumen' }}
-                  {% if log.bc_doc_number %}<div class="muted"><code>{{ log.bc_doc_number }}</code></div>{% endif %}
-                {% else %}—{% endif %}
-              </td>
-              <td>
-                <div class="cell-stack">
-                  <span class="badge {{ alerts[log.decision] }}">{{ labels[log.decision] }}</span>
-                  <span class="muted small">{{ format_dwell(log.dwell_minutes) }}</span>
-                </div>
-              </td>
-              <td>
-                {% if snap_href %}
-                  <img class="thumb" width="84" height="54" loading="lazy" src="{{ snap_href }}" alt="snapshot" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · {{ log.created_at }}">
-                {% else %}—{% endif %}
-              </td>
-              <td class="col-actions">
-                <div class="row-actions">
-                  {{ log_quick_btn(log.id, log.plate_text, log.direction, log.decision, labels[log.decision], alerts[log.decision], log.visit_category, visit_category_labels.get(log.visit_category, log.visit_category), log.driver_or_guest_name, log.company_or_vendor, log.visit_purpose_or_host, log.bc_doc_type, log.bc_doc_number, log.seal_number, '%.2f'|format(log.fused_score), log.reason, snap_href, log.created_at, log.paired_log_id, format_dwell(log.dwell_minutes) if log.dwell_minutes is not none else '', can_operate) }}
-                  <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=log.id) }}">Detail</a>
-                </div>
-              </td>
-            </tr>
-            {% else %}
-            <tr><td colspan="8" class="empty-state">{{ 'Belum ada log. Jalankan simulasi atau unggah foto.' if can_operate else 'Belum ada log kendaraan yang tercatat.' }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
   </div>
 
   <div class="dash-col-side">
@@ -198,6 +134,78 @@
       </details>
     </div>
     {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Log Terbaru</h2>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('logs.logs_page') }}">Semua Log →</a>
+  </div>
+  <div class="table-scroll">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Waktu</th>
+          <th>Arah &amp; Kategori</th>
+          <th>Plat</th>
+          <th>Dokumen BC</th>
+          <th>Keputusan &amp; Durasi</th>
+          <th>Foto (Kendaraan &amp; Plat)</th>
+          <th class="col-actions">Aksi</th>
+        </tr>
+      </thead>
+      <tbody id="log-table-body">
+        {% for log in logs %}
+        {% set snap_href = url_for('dashboard.snapshot', relative=log.snapshot_url.replace('snapshots/','')) if log.snapshot_url else '' %}
+        {% set plate_href = url_for('dashboard.snapshot', relative=log.plate_crop_url.replace('snapshots/','')) if log.plate_crop_url else '' %}
+        <tr>
+          <td class="muted small">{{ log.id }}</td>
+          <td class="muted small">{{ log.created_at }}</td>
+          <td>
+            <div class="cell-stack">
+              <span class="badge dir-{{ log.direction }}">{{ log.direction }}</span>
+              <span class="badge cat-{{ log.visit_category }}">{{ visit_category_labels.get(log.visit_category, log.visit_category) }}</span>
+            </div>
+          </td>
+          <td><code class="plate-chip">{{ log.plate_text or '—' }}</code></td>
+          <td class="small">
+            {% if (log.bc_doc_type and log.bc_doc_type != 'NONE') or log.bc_doc_number %}
+              {{ log.bc_doc_type if (log.bc_doc_type and log.bc_doc_type != 'NONE') else 'Dokumen' }}
+              {% if log.bc_doc_number %}<div class="muted"><code>{{ log.bc_doc_number }}</code></div>{% endif %}
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            <div class="cell-stack">
+              <span class="badge {{ alerts[log.decision] }}">{{ labels[log.decision] }}</span>
+              <span class="muted small">{{ format_dwell(log.dwell_minutes) }}</span>
+            </div>
+          </td>
+          <td>
+            {% if snap_href or plate_href %}
+              <div class="log-photo-stack">
+                {% if snap_href %}
+                  <img class="thumb" width="84" height="54" loading="lazy" src="{{ snap_href }}" alt="Foto kendaraan {{ log.plate_text or '' }}" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · Foto Kendaraan ({{ log.created_at }})">
+                {% endif %}
+                {% if plate_href %}
+                  <img class="thumb thumb-plate" width="84" height="32" loading="lazy" src="{{ plate_href }}" alt="Crop plat {{ log.plate_text or '' }}" data-caption="Log #{{ log.id }} · {{ log.plate_text or '—' }} · Crop Plat Nomor">
+                {% endif %}
+              </div>
+            {% else %}—{% endif %}
+          </td>
+          <td class="col-actions">
+            <div class="row-actions">
+              {{ log_quick_btn(log.id, log.plate_text, log.direction, log.decision, labels[log.decision], alerts[log.decision], log.visit_category, visit_category_labels.get(log.visit_category, log.visit_category), log.driver_or_guest_name, log.company_or_vendor, log.visit_purpose_or_host, log.bc_doc_type, log.bc_doc_number, log.seal_number, '%.2f'|format(log.fused_score), log.reason, snap_href, log.created_at, log.paired_log_id, format_dwell(log.dwell_minutes) if log.dwell_minutes is not none else '', can_operate) }}
+              <a class="btn btn-secondary btn-sm" href="{{ url_for('logs.log_detail', log_id=log.id) }}">Detail</a>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="empty-state">{{ 'Belum ada log. Jalankan simulasi atau unggah foto.' if can_operate else 'Belum ada log kendaraan yang tercatat.' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </section>
 
