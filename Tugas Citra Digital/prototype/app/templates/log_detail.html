@@ -232,12 +232,22 @@
 
 {% if stages %}
 <section class="card">
-  <h2>Tahap Pipeline Pengolahan Citra</h2>
-  <div class="stages">
+  <div class="card-head">
+    <h2>Tahap Pipeline Pelacakan &amp; Pembacaan Plat Nomor</h2>
+    <span class="badge">{{ stages|length }} Tahap</span>
+  </div>
+  <p class="muted small">Alur pengolahan citra mulai dari pelacakan/deteksi YOLO, konversi RGB &amp; Grayscale, peningkatan kontras (Enhanced), hingga citra akhir yang disuapkan ke mesin OCR. Klik gambar mana saja untuk memperbesar 1:1.</p>
+  <div class="stages stages--pipeline">
     {% for s in stages %}
-      <figure>
-        <img src="{{ url_for('dashboard.snapshot', relative=s.url.replace('snapshots/','')) }}" alt="{{ s.name }}" data-caption="Tahap Pipeline: {{ s.name }}">
-        <figcaption>{{ s.name }}</figcaption>
+      <figure class="stage-card">
+        <div class="stage-card-head">
+          <span class="badge stage-step">{{ s.step }}</span>
+          <strong class="stage-title">{{ s.title }}</strong>
+        </div>
+        <div class="stage-img-wrap">
+          <img src="{{ url_for('dashboard.snapshot', relative=s.url.replace('snapshots/','')) }}" alt="{{ s.title }}" loading="lazy" data-caption="{{ s.step }} · {{ s.title }} — {{ s.desc }}">
+        </div>
+        <figcaption>{{ s.desc }}</figcaption>
       </figure>
     {% endfor %}
   </div>

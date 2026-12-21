@@ -286,22 +286,192 @@ def _cache_preview_frame(
 
 
 def find_plate_crop_url(session_id: str | None) -> str | None:
-    """Cari berkas crop plat nomor (*_plate_crop.png / *_plate_raw.png) untuk satu sesi."""
+    """Cari berkas crop plat nomor untuk satu sesi."""
     sid = (session_id or "").strip()
     if not sid:
         return None
     stages_dir = config.SNAPSHOT_DIR / sid / "stages"
     if not stages_dir.is_dir():
         return None
-    for pattern in ("*_plate_crop.png", "*_plate_raw.png"):
+    for pattern in ("*_04_plate_rgb.png", "*_plate_crop.png", "*_plate_raw.png"):
         matches = sorted(stages_dir.glob(pattern))
         if matches:
             return f"snapshots/{sid}/stages/{matches[0].name}"
     return None
 
 
-def _save_preview_snapshot(session_id: str, device_id: int | None = None) -> str | None:
-    """Simpan frame preview terbaru (kendaraan beranotasi + crop plat) ke disk."""
+def _resize_stage_preview(image: Any, max_width: int = 720) -> Any:
+    """Kecilkan pratinjau frame penuh agar ukuran berkas stage tetap ringan."""
+    if image is None or getattr(image, "size", 0) == 0:
+        return image
+    h, w = image.shape[:2]
+    if w <= max_width or w <= 0 or h <= 0:
+        return image
+    cv2 = pipeline._cv2()
+    scale = max_width / float(w)
+    return cv2.resize(image, (max_width, max(1, int(round(h * scale)))), interpolation=cv2.INTER_AREA)
+
+
+def _build_ocr_ready_preview(
+    plate_img: Any,
+    *,
+    plate_text: str | None = None,
+    plate_confidence: float = 0.0,
+) -> Any:
+    """Bangun citra crop plat siap baca OCR (deglare + Lanczos4 >= 64px) + label hasil baca."""
+    if plate_img is None or getattr(plate_img, "size", 0) == 0:
+        return None
+    cv2, np = pipeline._cv2(), pipeline._np()
+    proc = pipeline.deglare(plate_img)
+    h, w = proc.shape[:2]
+    target_h = max(h, 64)
+    if h > 0 and w > 0 and h < target_h:
+        scale = target_h / float(h)
+        proc = cv2.resize(
+            proc,
+            (max(1, int(round(w * scale))), target_h),
+            interpolation=cv2.INTER_LANCZOS4,
+        )
+    if len(proc.shape) == 2:
+        proc = cv2.cvtColor(proc, cv2.COLOR_GRAY2BGR)
+    ph, pw = proc.shape[:2]
+    bar_w = max(pw, 220)
+    if bar_w > pw:
+        pad_left = (bar_w - pw) // 2
+        pad_right = bar_w - pw - pad_left
+        proc = cv2.copyMakeBorder(proc, 0, 0, pad_left, pad_right, cv2.BORDER_CONSTANT, value=(15, 23, 42))
+        ph, pw = proc.shape[:2]
+    bar_h = 26
+    canvas = np.full((ph + bar_h, pw, 3), (15, 23, 42), dtype=np.uint8)
+    canvas[:ph, :pw] = proc
+    label = f"OCR: {plate_text} ({int(round(plate_confidence * 100))}%)" if plate_text else "OCR Input (PaddleOCR)"
+    cv2.putText(canvas, label, (8, ph + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (52, 211, 153), 1, cv2.LINE_AA)
+    return canvas
+
+
+def save_plate_pipeline_stages(
+    session_id: str,
+    *,
+    prefix: str,
+    original_img: Any = None,
+    annotated_img: Any = None,
+    plate_raw: Any = None,
+    plate_crop: Any = None,
+    plate_enhanced: Any = None,
+    plate_text: str | None = None,
+    plate_confidence: float = 0.0,
+) -> dict[str, str]:
+    """Simpan 7 tahap pipeline pelacakan & pembacaan plat nomor (YOLO -> RGB -> Gray -> Enhanced -> OCR)."""
+    cv2 = pipeline._cv2()
+    saved: dict[str, str] = {}
+    safe_prefix = "".join(ch for ch in (prefix or "frame") if ch.isalnum() or ch in ("-", "_")) or "frame"
+
+    def _put(key: str, img: Any) -> None:
+        if img is None or getattr(img, "size", 0) == 0:
+            return
+        saved[key] = _save(img, f"{session_id}/stages/{safe_prefix}_{key}.png")
+
+    # 1) Pelacakan & deteksi YOLO (bounding box kendaraan + plat)
+    if annotated_img is not None and getattr(annotated_img, "size", 0) > 0:
+        _put("01_yolo_detect", _resize_stage_preview(annotated_img))
+
+    # 2) Frame RGB asli & 3) Frame Grayscale
+    base_frame = original_img if (original_img is not None and getattr(original_img, "size", 0) > 0) else annotated_img
+    if base_frame is not None and getattr(base_frame, "size", 0) > 0:
+        preview_rgb = _resize_stage_preview(base_frame)
+        _put("02_frame_rgb", preview_rgb)
+        frame_gray = cv2.cvtColor(preview_rgb, cv2.COLOR_BGR2GRAY) if len(preview_rgb.shape) == 3 else preview_rgb
+        _put("03_frame_gray", frame_gray)
+
+    # 4) Crop plat hasil YOLO (RGB) -> 5) Grayscale -> 6) Enhanced -> 7) Citra siap baca OCR
+    crop_src = plate_crop if (plate_crop is not None and getattr(plate_crop, "size", 0) > 0) else plate_raw
+    rgb_src = plate_raw if (plate_raw is not None and getattr(plate_raw, "size", 0) > 0) else crop_src
+    if rgb_src is not None and getattr(rgb_src, "size", 0) > 0:
+        _put("04_plate_rgb", rgb_src)
+    if crop_src is not None and getattr(crop_src, "size", 0) > 0:
+        plate_gray = cv2.cvtColor(crop_src, cv2.COLOR_BGR2GRAY) if len(crop_src.shape) == 3 else crop_src
+        _put("05_plate_gray", plate_gray)
+        enh = plate_enhanced if (plate_enhanced is not None and getattr(plate_enhanced, "size", 0) > 0) else pipeline.enhance_plate(crop_src)
+        _put("06_plate_enhanced", enh)
+        ocr_ready = _build_ocr_ready_preview(crop_src, plate_text=plate_text, plate_confidence=plate_confidence)
+        _put("07_plate_ocr_input", ocr_ready)
+    return saved
+
+
+def ensure_log_pipeline_stages(log_dict: dict[str, Any]) -> None:
+    """Bangun tahap pipeline lengkap secara on-demand untuk log lama (mis. /logs/10) bila belum tersimpan."""
+    sid = (log_dict.get("session_id") or "").strip()
+    if not sid:
+        return
+    stages_dir = config.SNAPSHOT_DIR / sid / "stages"
+    has_yolo = stages_dir.is_dir() and bool(list(stages_dir.glob("*_01_yolo_detect.png")))
+    has_ocr = stages_dir.is_dir() and bool(list(stages_dir.glob("*_07_plate_ocr_input.png")))
+    if has_yolo and has_ocr:
+        return
+
+    snap_rel = (log_dict.get("snapshot_url") or "").strip()
+    if not snap_rel:
+        return
+    snap_path = config.SNAPSHOT_DIR / snap_rel.replace("snapshots/", "", 1)
+    if not snap_path.is_file():
+        return
+
+    cv2 = pipeline._cv2()
+    snap_img = cv2.imread(str(snap_path))
+    if snap_img is None or getattr(snap_img, "size", 0) == 0:
+        return
+
+    plate_img = None
+    existing_crop_rel = find_plate_crop_url(sid)
+    if existing_crop_rel:
+        crop_path = config.SNAPSHOT_DIR / existing_crop_rel.replace("snapshots/", "", 1)
+        if crop_path.is_file():
+            plate_img = cv2.imread(str(crop_path))
+
+    annotated_img = snap_img
+    if plate_img is None:
+        try:
+            from . import detect_yolo
+
+            scene = detect_yolo.detect_scene(snap_img)
+            if scene.plates:
+                best = max(scene.plates, key=lambda d: float(getattr(d, "confidence", 0.0)))
+                plate_img = getattr(best, "crop", None)
+                if plate_img is None or getattr(plate_img, "size", 0) == 0:
+                    x1, y1, x2, y2 = best.bbox
+                    h, w = snap_img.shape[:2]
+                    x1, y1 = max(0, x1), max(0, y1)
+                    x2, y2 = min(w, x2), min(h, y2)
+                    if x2 > x1 and y2 > y1:
+                        plate_img = snap_img[y1:y2, x1:x2].copy()
+                if scene.all_detections:
+                    annotated_img = pipeline.annotate(snap_img, scene.all_detections, "YOLO [TRACK]")
+        except Exception:  # noqa: BLE001 - fallback tetap aman tanpa memutus render detail log
+            LOGGER.debug("On-demand YOLO stage extraction dilewati untuk sesi %s", sid)
+
+    # Jika sudah ada frame stage lengkap tapi tanpa plate_img, tetap simpan 01..03 agar tidak berulang
+    if has_yolo and plate_img is None:
+        return
+
+    save_plate_pipeline_stages(
+        sid,
+        prefix="log",
+        original_img=snap_img,
+        annotated_img=annotated_img,
+        plate_crop=plate_img,
+        plate_text=log_dict.get("plate_text"),
+        plate_confidence=float(log_dict.get("fused_score") or 0.0),
+    )
+
+
+def _save_preview_snapshot(
+    session_id: str,
+    device_id: int | None = None,
+    *,
+    plate_text: str | None = None,
+    plate_confidence: float = 0.0,
+) -> str | None:
+    """Simpan frame preview terbaru (kendaraan beranotasi + 7 tahap pipeline plat) ke disk."""
     now = time.monotonic()
     cached: tuple[float, Any, list[Any], str] | None = None
     with _PREVIEW_SNAPSHOT_LOCK:
@@ -317,14 +487,27 @@ def _save_preview_snapshot(session_id: str, device_id: int | None = None) -> str
         annotated = pipeline.annotate(orig_img, dets, f"{lbl} [CONFIRM]")
         rel = _save(annotated, f"{session_id}/confirm.jpg")
         plate_dets = [d for d in dets if getattr(d, "kind", "") == "plate"]
+        best_crop = None
+        best_raw = None
         if plate_dets:
             best_det = max(plate_dets, key=lambda d: float(getattr(d, "confidence", 0.0)))
-            crop = getattr(best_det, "crop", None)
-            if crop is None or getattr(crop, "size", 0) == 0:
-                meta = getattr(best_det, "meta", None) or {}
-                crop = meta.get("raw_crop")
-            if crop is not None and getattr(crop, "size", 0) > 0:
-                _save(crop, f"{session_id}/stages/confirm_plate_crop.png")
+            best_crop = getattr(best_det, "crop", None)
+            meta = getattr(best_det, "meta", None) or {}
+            best_raw = meta.get("raw_crop")
+            if best_crop is None or getattr(best_crop, "size", 0) == 0:
+                best_crop = best_raw
+            if best_crop is not None and getattr(best_crop, "size", 0) > 0:
+                _save(best_crop, f"{session_id}/stages/confirm_plate_crop.png")
+        save_plate_pipeline_stages(
+            session_id,
+            prefix="confirm",
+            original_img=orig_img,
+            annotated_img=annotated,
+            plate_raw=best_raw,
+            plate_crop=best_crop,
+            plate_text=plate_text,
+            plate_confidence=plate_confidence,
+        )
         _prune_snapshots()
         return rel
     if device_id is not None:
@@ -1296,9 +1479,9 @@ def evaluate(
             frame.image_path = _save(annotated, f"{session_id}/{frame.label}.jpg")
             if frame.is_best_frame and snapshot_url is None and not frame.is_assist:
                 snapshot_url = frame.image_path
-            saved_stages = _save_stages(frame, session_id)
-            if frame.is_best_frame and plate_crop_url is None and "plate_crop" in saved_stages:
-                plate_crop_url = saved_stages["plate_crop"]
+            saved_stages = _save_stages(frame, session_id, annotated_img=annotated)
+            if frame.is_best_frame and plate_crop_url is None:
+                plate_crop_url = saved_stages.get("04_plate_rgb") or saved_stages.get("plate_crop")
             db.insert_detection_event(
                 session_id=session_id,
                 source=source,
@@ -1425,20 +1608,31 @@ def evaluate(
     )
 
 
-def _save_stages(frame: FrameResult, session_id: str) -> dict[str, str]:
-    """Simpan tahap pipeline — untuk efisiensi I/O (PERF-4), pada mode default
-    hanya ``is_best_frame`` yang menyimpan crop bukti, kecuali
-    ``SGS_SAVE_PIPELINE_STAGES=1`` diaktifkan untuk laporan akademik penuh.
-    """
+def _save_stages(frame: FrameResult, session_id: str, *, annotated_img: Any = None) -> dict[str, str]:
+    """Simpan tahap pipeline pelacakan & pembacaan plat untuk best frame (atau seluruh frame bila SAVE_PIPELINE_STAGES=1)."""
     saved: dict[str, str] = {}
     if not config.SAVE_PIPELINE_STAGES and not frame.is_best_frame:
         return saved
-    names = (
+    if frame.is_best_frame:
+        saved.update(
+            save_plate_pipeline_stages(
+                session_id,
+                prefix=frame.label,
+                original_img=frame.stages.get("original"),
+                annotated_img=annotated_img,
+                plate_raw=frame.stages.get("plate_raw"),
+                plate_crop=frame.stages.get("plate_crop"),
+                plate_enhanced=frame.stages.get("plate_enhanced"),
+                plate_text=frame.plate_text,
+                plate_confidence=frame.plate_confidence,
+            )
+        )
+    extra_names = (
         ("original", "clahe", "denoise", "gray", "plate_raw", "plate_crop", "plate_enhanced", "sticker_crop")
         if config.SAVE_PIPELINE_STAGES
-        else ("plate_raw", "plate_crop", "plate_enhanced", "sticker_crop")
+        else ("plate_crop", "sticker_crop")
     )
-    for name in names:
+    for name in extra_names:
         image = frame.stages.get(name)
         if image is None or getattr(image, "size", 0) == 0:
             continue
@@ -1568,8 +1762,13 @@ def confirm_gate_modal(
     score = max(float(fused_score or 0.0), float(plate_confidence or 0.0))
     sid = (session_id or "").strip() or uuid.uuid4().hex[:12]
 
-    # Simpan foto bukti dari frame preview RAM (atau ring buffer kamera) bila belum tersimpan.
-    saved_snapshot_url = _save_preview_snapshot(sid, device_id)
+    # Simpan foto bukti + 7 tahap pipeline dari frame preview RAM (atau ring buffer kamera) bila belum tersimpan.
+    saved_snapshot_url = _save_preview_snapshot(
+        sid,
+        device_id,
+        plate_text=norm_plate or None,
+        plate_confidence=float(score or 0.0),
+    )
 
     # Jika kendaraan tidak ada di master/booking dan kategori belum dipilih manual,
     # gunakan deteksi jenis kendaraan (mis. truk -> kargo/logistik) untuk membantu klasifikasi.

@@ -3686,9 +3686,42 @@ def test_phase5_cyber_industrial_ui_and_modals() -> None:
             check("Fase 5 Statis: 0 inline event handler on*= di seluruh template & JS", not bad_handler, f"({bad_handler})")
             check("Fase 5 Statis: 0 blok <script> inline tanpa src= di seluruh template", not bad_script, f"({bad_script})")
             check("Fase 5 Statis: 0 URL eksternal/CDN https?:// di template & style.css", not bad_cdn, f"({bad_cdn})")
-            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.17a'", config.APP_VERSION == "2026.12.17a")
+            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.21a'", config.APP_VERSION == "2026.12.21a")
             from app import service as _service
+            import shutil as _shutil
+            import time as _time
+            import numpy as _np
             check("Plate Crop Helper: find_plate_crop_url(None) -> None", _service.find_plate_crop_url(None) is None)
+            _dummy_frame = _np.full((180, 320, 3), 120, dtype=_np.uint8)
+            _dummy_plate = _np.full((40, 140, 3), 210, dtype=_np.uint8)
+            _stage_sid = f"test_stages_{int(_time.time() * 1000)}"
+            try:
+                _saved_st = _service.save_plate_pipeline_stages(
+                    _stage_sid,
+                    prefix="unit",
+                    original_img=_dummy_frame,
+                    annotated_img=_dummy_frame,
+                    plate_crop=_dummy_plate,
+                    plate_text="B1234XYZ",
+                    plate_confidence=0.95,
+                )
+                check(
+                    "Pipeline Stages: 7 tahap (YOLO -> RGB -> Gray -> Enhanced -> OCR) tersimpan",
+                    all(
+                        k in _saved_st
+                        for k in (
+                            "01_yolo_detect",
+                            "02_frame_rgb",
+                            "03_frame_gray",
+                            "04_plate_rgb",
+                            "05_plate_gray",
+                            "06_plate_enhanced",
+                            "07_plate_ocr_input",
+                        )
+                    ),
+                )
+            finally:
+                _shutil.rmtree(config.SNAPSHOT_DIR / _stage_sid, ignore_errors=True)
 
             camera_manager.manager.stop_all()
     finally:

@@ -77,15 +77,57 @@ def _summarize_logs_from_filters(filters: dict[str, str]) -> dict[str, Any]:
     )
 
 
+_PIPELINE_STAGE_META: tuple[tuple[str, str, str, str], ...] = (
+    ("01_yolo_detect", "Tahap 1", "Pelacakan & Deteksi YOLO", "Deteksi kotak kendaraan & papan plat (YOLOv11n ONNX)"),
+    ("02_frame_rgb", "Tahap 2", "Citra Frame RGB", "Citra warna asli (BGR/RGB) dari kamera atau unggahan"),
+    ("03_frame_gray", "Tahap 3", "Citra Frame Grayscale", "Konversi skala abu-abu untuk analisis kontras & ketajaman"),
+    ("04_plate_rgb", "Tahap 4", "Crop Plat YOLO (RGB)", "Potongan papan plat nomor RGB hasil deteksi YOLO"),
+    ("05_plate_gray", "Tahap 5", "Crop Plat Grayscale", "Skala abu-abu area karakter plat nomor"),
+    ("06_plate_enhanced", "Tahap 6", "Crop Plat Enhanced", "Upscale + CLAHE + penajaman kontras karakter"),
+    ("07_plate_ocr_input", "Tahap 7", "Siap Baca OCR", "Pra-proses akhir (Deglare + Lanczos4) & hasil baca PaddleOCR"),
+)
+
+
 def _stage_files(session_id: str) -> list[dict[str, str]]:
-    """Daftar gambar tahap pipeline untuk halaman detail log."""
+    """Daftar gambar tahap pipeline berurutan untuk halaman detail log."""
     folder = config.SNAPSHOT_DIR / session_id / "stages"
     if not folder.is_dir():
         return []
-    order = ["original", "clahe", "denoise", "gray", "plate_raw", "plate_crop", "plate_enhanced", "sticker_crop"]
     files = sorted(folder.glob("*.png"))
+    if not files:
+        return []
+
+    numbered: list[dict[str, str]] = []
+    used_names: set[str] = set()
+    for suffix, step, title, desc in _PIPELINE_STAGE_META:
+        match = next((p for p in files if p.stem.endswith(suffix)), None)
+        if match is not None:
+            numbered.append(
+                {
+                    "step": step,
+                    "title": title,
+                    "desc": desc,
+                    "name": match.stem,
+                    "url": f"snapshots/{session_id}/stages/{match.name}",
+                }
+            )
+            used_names.add(match.name)
+
+    if numbered:
+        return numbered
+
+    order = ["original", "clahe", "denoise", "gray", "plate_raw", "plate_crop", "plate_enhanced", "sticker_crop"]
     files.sort(key=lambda p: (order.index(p.stem.split("_")[-1]) if p.stem.split("_")[-1] in order else 99, p.name))
-    return [{"name": p.stem, "url": f"snapshots/{session_id}/stages/{p.name}"} for p in files]
+    return [
+        {
+            "step": f"Tahap {idx}",
+            "title": p.stem.replace("_", " ").title(),
+            "desc": "Citra tahap pengolahan",
+            "name": p.stem,
+            "url": f"snapshots/{session_id}/stages/{p.name}",
+        }
+        for idx, p in enumerate(files, start=1)
+    ]
 
 
 def _split_dmy_hhmm(ts: str | None) -> tuple[str, str]:
@@ -233,6 +275,7 @@ def log_detail(log_id: int) -> str:
     if row is None:
         abort(404)
     log_dict = dict(row)
+    service.ensure_log_pipeline_stages(log_dict)
     paired_row = db.get_gate_log(log_dict["paired_log_id"]) if log_dict.get("paired_log_id") else None
     primary_device = (
         db.serialize_device(dev_row, mask_credentials=True)

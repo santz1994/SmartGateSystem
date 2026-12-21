@@ -3,6 +3,17 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-12-21 (7-Stage YOLO-to-OCR Plate Reading Pipeline Visualization)] — Galeri 7 Tahap Pengolahan Citra di Detail Log (`/logs/<id>`) & On-Demand Backfill (`APP_VERSION = "2026.12.21a"`)
+
+### Added
+- **Visualisasi 7 Tahap Pipeline Pelacakan & Pembacaan Plat Nomor (`app/service.py`, `app/routes/logs.py`, `app/templates/log_detail.html`, `app/static/style.css`)**:
+  - Menambahkan `service.save_plate_pipeline_stages()` untuk menyimpan 7 tahap berurutan pada setiap deteksi baru (`/upload`, `/camera`, dan konfirmasi modal `/api/gate/confirm`): **Tahap 1 Pelacakan & Deteksi YOLO** → **Tahap 2 Citra Frame RGB** → **Tahap 3 Citra Frame Grayscale** → **Tahap 4 Crop Plat YOLO (RGB)** → **Tahap 5 Crop Plat Grayscale** → **Tahap 6 Crop Plat Enhanced** → **Tahap 7 Siap Baca OCR** (`deglare()` + `INTER_LANCZOS4` ≥ 64px + label hasil baca PaddleOCR).
+  - Menambahkan `service.ensure_log_pipeline_stages()` untuk menghasilkan & men-cache ke-7 tahap secara *on-demand* saat halaman `/logs/<id>` dibuka pada log lama.
+  - Memperbarui galeri `.stages--pipeline` pada `log_detail.html` dengan badge `Tahap 1`–`Tahap 7`, judul, deskripsi teknis, dan dukungan klik Lightbox zoom `1:1` (tetap 0 inline style & CSP ketat).
+- **Uji Regresi (`tests/test_pipeline.py`)**: Pembaruan `APP_VERSION == "2026.12.21a"` dan verifikasi penyimpanan 7 tahap pipeline — total **528/528 pemeriksaan lulus (0 failed, 0 errors)**.
+
+---
+
 ## [2026-12-17 (Vehicle + Plate Crop Evidence & Laptop 1280–1366px Layout Polish)] — Foto Kendaraan & Crop Plat di Log, Dashboard Full-Width, & Perbaikan Clipping Layar Laptop (`APP_VERSION = "2026.12.17a"`)
 
 ### Added
