@@ -342,19 +342,19 @@ Tabel dan aturan di bawah ini merupakan acuan resmi yang wajib ditegakkan oleh p
 
 ## 4. Audit Khusus III: Degradasi Model Training, Generalisasi & Cross-Validation
 
-Pertanyaan kunci: **Mengapa model hasil training (`YOLOv8n`, `YOLOv11n`) sering mengalami degradasi performa saat dihadapkan pada kamera nyata atau seiring berjalannya epoch, dan apakah *Generalization* serta *Cross-Validation* dapat diterapkan?**
+Pertanyaan kunci: **Mengapa model hasil training (`YOLOv8n`, `YOLO11n`) sering mengalami degradasi performa saat dihadapkan pada kamera nyata atau seiring berjalannya epoch, dan apakah *Generalization* serta *Cross-Validation* dapat diterapkan?**
 
 **Jawaban singkat: SANGAT BISA dan TELAH DITERAPKAN DENGAN HASIL TERVERIFIKASI (Eksperimen v6 Multi-Domain Fold 0).** Audit terhadap [`tools/merge_datasets.py`](Tugas%20Citra%20Digital/prototype/tools/merge_datasets.py), [`train_yolo.py`](Tugas%20Citra%20Digital/prototype/train_yolo.py), [`plat-nomor/a_YOLOv11n.ipynb`](Tugas%20Citra%20Digital/prototype/plat-nomor/a_YOLOv11n.ipynb), [`plat-nomor/a_YOLOv8n.ipynb`](Tugas%20Citra%20Digital/prototype/plat-nomor/a_YOLOv8n.ipynb), serta kurva epoch di [`smartgate-artifacts-Y8N/results.csv`](smartgate-artifacts-Y8N/results.csv) dan [`smartgate-artifacts-Y11N/results.csv`](smartgate-artifacts-Y11N/results.csv) menemukan **4 akar penyebab utama terjadinya degradasi model** dan membuktikan efektivitas perbaikannya:
 
 ### Hasil Eksperimen Terverifikasi Pasca-Remediasi (v6 Multi-Domain Fold 0)
 
-| Metrik Evaluasi | YOLOv8n (`smartgate-colab-v6-yolov8n`) | YOLOv11n (`smartgate-colab-v6-yolo11n`) | Analisis & Perbandingan |
+| Metrik Evaluasi | YOLOv8n (`smartgate-colab-v6-yolov8n`) | YOLO11n (`smartgate-colab-v6-yolo11n`) | Analisis & Perbandingan |
 | :--- | ---: | ---: | :--- |
-| **Bobot `.pt` / `.onnx`** | `6,48 MB` / `12,77 MB` | **`5,48 MB` / `10,66 MB`** | YOLOv11n 15,4% lebih ringan. |
+| **Bobot `.pt` / `.onnx`** | `6,48 MB` / `12,77 MB` | **`5,48 MB` / `10,66 MB`** | YOLO11n 15,4% lebih ringan. |
 | **Validation Fold 0 mAP50** *(multi-domain ~813 citra)* | **`0,8488`** | `0,8464` | Evaluasi jujur lintas 5 domain (`orig`, `rf`, `kg`, `mg`, `bg`) dengan anti-leakage `dHash` 64-bit. |
 | **Validation Fold 0 mAP50-95** *(multi-domain)* | `0,5669` | **`0,5686`** | Naik dibanding validasi split lama (`0,5536–0,5635`) meskipun diuji pada multi-domain yang jauh lebih sulit. |
 | **Test Hold-out mAP50** *(84 citra)* | `0,9617` *(naik dari 0,9564)* | **`0,9693`** *(naik dari 0,9683)* | **Tertinggi**: generalisasi hold-out meningkat berkat checkpoint multi-domain + regularisasi anti-degradasi. |
-| **Test Hold-out mAP50-95** *(84 citra)* | `0,5931` | **`0,6150`** | YOLOv11n memiliki ketepatan regresi kotak (IoU ketat) terbaik pada set uji. |
+| **Test Hold-out mAP50-95** *(84 citra)* | `0,5931` | **`0,6150`** | YOLO11n memiliki ketepatan regresi kotak (IoU ketat) terbaik pada set uji. |
 | **End-to-End OCR Valid Format Rate** | **`75,96%` (`79/104`)** | `74,07%` (`80/108`) | YOLOv8n naik signifikan dari `72,03%` ke **`75,96%`** berkat parser Perpol 7/2021 (`005877US -> DD 5877 US`, `IDD14070M -> DD 1407 OM`). |
 | **Latency End-to-End Rata-rata / P95** | **`76,50 ms` / `157,19 ms`** | `87,43 ms` / `161,03 ms` | Latensi turun ±12–20 ms karena berkurangnya deteksi fragmen palsu. |
 
@@ -376,7 +376,7 @@ Pertanyaan kunci: **Mengapa model hasil training (`YOLOv8n`, `YOLOv11n`) sering 
   - Pada **YOLOv8x** (68,2 juta parameter):
     - `val/box_loss` mencapai titik terendah (terbaik) pada **Epoch 30 (`1.31881`)** dengan `val mAP50-95 = 0.55768`.
     - Dari **Epoch 31 hingga Epoch 50**, meskipun `train/box_loss` terus turun tajam dari `0.915` ke `0.700`, **`val/box_loss` justru mengalami degradasi (naik kembali) ke `1.39457–1.42527`**, dan `val mAP50` turun dari puncak `0.93883` (Epoch 32) ke `0.92832` (Epoch 50).
-    - Pada saat `close_mosaic=10` mematikan augmentasi Mosaic di **Epoch 41**, `train/cls_loss` anjlok drastis (`0.478 -> 0.411 -> 0.355`), pertanda model mulai menghafal (*memorizing*) piksel gambar utuh dan kehilangan generalisasi batas kotak (terbukti di benchmark OCR: YOLOv8x punya valid format OCR terendah **67,52%**, kalah jauh dari YOLOv11n **75,00%**).
+    - Pada saat `close_mosaic=10` mematikan augmentasi Mosaic di **Epoch 41**, `train/cls_loss` anjlok drastis (`0.478 -> 0.411 -> 0.355`), pertanda model mulai menghafal (*memorizing*) piksel gambar utuh dan kehilangan generalisasi batas kotak (terbukti di benchmark OCR: YOLOv8x punya valid format OCR terendah **67,52%**, kalah jauh dari YOLO11n **75,00%**).
   - Pada `train_yolo.py:76-88` (skrip CLI lokal): parameter generalisasi yang ada di notebook Colab (`cos_lr`, `hsv_*`, `degrees`, `scale`, `mosaic`, `mixup`, `close_mosaic`, `weight_decay`, `dropout`) **sama sekali belum dipasang** — `train_yolo.py` hanya memanggil `model.train()` dengan argumen minimal default.
 
 ### 🟡 `TRAIN-3` [Medium — Tidak Ada Cross-Validation & Kebocoran Seri/Video]: Anti-Leakage Saat Ini Hanya Berbasis Hash File Identik (SHA-256)
@@ -409,7 +409,7 @@ Alih-alih menggunakan split statis `3.982 / 84 / 84`, gabungkan pool data berlab
    - Dengan `StratifiedGroupKFold(n_splits=5)`, setiap fold validasi (~830 gambar) dijamin mewakili seluruh sumber dataset, kondisi pencahayaan, ukuran plat, dan proporsi background negatif secara seimbang.
 3. **Alur Eksekusi 5-Fold di Colab/Kaggle & Ensembling / Pemilihan Model**:
    - Skrip membuat `data_fold_0.yaml` s.d. `data_fold_4.yaml` (cukup berisi daftar path file `.txt` untuk `train_fold_k.txt` dan `val_fold_k.txt` — **tanpa menduplikasi file gambar di disk!**).
-   - Latih `YOLOv11n` pada masing-masing fold, lalu evaluasi rata-rata dan standar deviasi:
+   - Latih `YOLO11n` pada masing-masing fold, lalu evaluasi rata-rata dan standar deviasi:
      $$\text{CV mAP50} = \frac{1}{K}\sum_{k=1}^{K} \text{mAP50}_k \pm \sigma_{\text{mAP50}}$$
    - **Cara Memakai Hasil $K$-Fold di Produksi (Tanpa Menambah Beban CPU)**:
      - *Opsi 1 (Weight Averaging / Model Soup)*: Rata-ratakan bobot state_dict dari $K$ checkpoint terbaik yang berkonvergensi ke basin yang sama, atau gunakan bobot dari fold dengan skor *Out-of-Fold End-to-End OCR Valid Rate* tertinggi, lalu latih ulang final (*refit*) dengan *Cosine Annealing + EMA* menggunakan hiperparameter terbaik hasil CV.

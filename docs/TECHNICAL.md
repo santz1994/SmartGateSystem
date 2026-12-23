@@ -1,6 +1,6 @@
 # Technical Document — Smart Gate System
 
-> **Cakupan KP:** pembacaan plat dan digitalisasi pencatatan kendaraan. Prototipe aktual menggunakan **Python + Flask + Waitress (opsi `--prod`) + SQLite WAL + YOLOv11n v8 Multi-Class ONNX + PaddleOCR**.
+> **Cakupan KP:** pembacaan plat dan digitalisasi pencatatan kendaraan. Prototipe aktual menggunakan **Python + Flask + Waitress (opsi `--prod`) + SQLite WAL + YOLO11n (dataset v8, multi-class) ONNX + PaddleOCR**.
 >
 > Bagian yang menyebut FastAPI, PostgreSQL, Redis, MQTT, ESP32/relay, RFID, atau aktuasi palang adalah **arsitektur target**, bukan implementasi yang dijalankan oleh prototipe. `AUTO_OPEN` merupakan nilai keputusan aplikasi saja. Booking saat ini berada di database lokal dan belum terhubung ke HRApp.
 
@@ -26,7 +26,7 @@ flowchart LR
     end
 
     subgraph SRV["Server Lokal (Proxmox - Docker)"]
-        AI["AI Inference Container\nYOLOv8 + OCR + Sticker Decoder"]
+        AI["AI Inference Container\nYOLO detector (prototype default: YOLO11n, dataset v8) + OCR + Sticker Decoder"]
         BE["Backend FastAPI"]
         MQ["MQTT Broker (Mosquitto)"]
         RDIS["Redis (state sesi)"]
@@ -71,7 +71,7 @@ menjelaskan desain yang diusulkan, bukan hasil uji operasi gerbang.
 
 | Lapisan | Teknologi | Alasan |
 | :--- | :--- | :--- |
-| Deteksi objek | **YOLOv11n v8 Multi-Class** (default prototipe, 6 kelas, `best.onnx` 10,67 MB) / YOLOv8n v8 (`12,78 MB`, runtime-switchable) | *Vehicle-First Containment Gate* pada pipeline perangkat lunak via ONNX tanpa PyTorch |
+| Deteksi objek | **YOLO11n pada dataset v8** (default prototipe, 6 kelas, `best.onnx` 10,67 MB) / **YOLOv8n pada dataset v8** (`12,78 MB`, runtime-switchable) | *Vehicle-First Containment Gate* pada pipeline perangkat lunak via ONNX tanpa PyTorch |
 | OCR plat | **PaddleOCR (`PP-OCRv6_medium_rec`)** / EasyOCR (benchmark Colab & fallback opsional) | Pengenalan recognizer-only + parser Perpol No. 7 Tahun 2021 |
 | Dekode stiker | Detektor QR/AprilTag + klasifikasi warna/pola *(rencana lanjut)* | Tahan kompresi CCTV, cepat |
 | Inference runtime | **ONNX Runtime (`ORT_ENABLE_ALL`, `SGS_USE_ONNX=1`)** / OpenCV DNN ONNX fallback | Latensi rendah (`99,74 ms` avg / `114,19 ms` P95 di CPU 1-thread, ~10,03 FPS), deterministik |
@@ -86,9 +86,9 @@ menjelaskan desain yang diusulkan, bukan hasil uji operasi gerbang.
 | Reverse proxy | Nginx / Caddy *(opsi blueprint)* | TLS internal, sertifikat self-signed |
 | Monitoring | Prometheus + Grafana + Loki *(blueprint)* | Latensi, akurasi, status perangkat |
 
-### 2.1 Ringkasan Benchmark Model v8 Multi-Class (6 Kelas, 70 Epoch)
+### 2.1 Ringkasan Benchmark Model pada Dataset v8 (Multi-Class, 6 Kelas, 70 Epoch)
 
-| Metrik Evaluasi | YOLOv8n v8 (`v8-yolov8n`) | YOLOv11n v8 (`v8-yolo11n`, **Default**) | Selisih / Keterangan |
+| Metrik Evaluasi | YOLOv8n (dataset v8) (`v8-yolov8n`) | YOLO11n (dataset v8) (`v8-yolo11n`, **Default**) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
 | **Ukuran Bobot (`best.pt` / `best.onnx`)** | 6,50 MB / 12,78 MB | **5,50 MB / 10,67 MB** | **Y11n 16,5% lebih kecil (ONNX)** |
 | **Validation mAP@50 (6 kelas / `number-plate`)** | 79,06% / 92,30% | **78,72% / 92,86%** | mAP50-95 Val: **57,31%** (`number-plate` 64,96%) |
@@ -99,7 +99,7 @@ menjelaskan desain yang diusulkan, bukan hasil uji operasi gerbang.
 | **OCR Valid Rate (EasyOCR Colab, lolos Gate)** | 50,19% (132/263) | **51,17% (131/256)** | E2E `56,07 ms` avg / `149,25 ms` P95 *(produksi web memakai PaddleOCR)* |
 | **Status Target KPI (0.98)** | `false` (`NOT_CLAIMED`) | `false` (`NOT_CLAIMED`) | Pelaporan transparan tanpa klaim prematur |
 
-> *Baseline historis v7 (1 kelas `number-plate`, 84 citra test):* `YOLOv11n v7` (`best.onnx` 10,17 MB) mencatat Test mAP@50 `96,47%`, Val mAP@50 `86,11%`, ONNX CPU `91,57 ms` avg / `105,84 ms` P95 (tanpa deteksi kendaraan/gate).
+> *Baseline historis v7 (1 kelas `number-plate`, 84 citra test):* `YOLO11n (dataset v7)` (`best.onnx` 10,17 MB) mencatat Test mAP@50 `96,47%`, Val mAP@50 `86,11%`, ONNX CPU `91,57 ms` avg / `105,84 ms` P95 (tanpa deteksi kendaraan/gate).
 
 ---
 
@@ -185,7 +185,7 @@ secara bersamaan atau integrasi kamera di lokasi KP.
 3. Pilih *frame* dengan skor `sharpness × detect_conf` tertinggi.
 4. Crop ROI deteksi **sebelum** pemrosesan berat; gamma + CLAHE hanya pada kotak
    ROI/plat, tidak pernah pada seluruh frame CCTV (kunci latensi rendah).
-5. Deteksi plat (YOLOv11n / YOLOv8n ONNX, fallback klasik) → penyempitan ke pita teks →
+5. Deteksi plat (YOLO11n / YOLOv8n ONNX, fallback klasik) → penyempitan ke pita teks →
    **kembalikan margin** (`pad_crop`) agar lengan huruf tepi tidak terpotong →
    koreksi perspektif (4 *point transform*) → *resize* tinggi tetap.
 6. Enhancement crop plat: deglare → CLAHE kanal L → median blur 3×3
@@ -233,7 +233,7 @@ Hasil akhir yang tetap melanggar struktur NRKB (bagian depan wajib kode wilayah 
 
 ### 5.5 Pemilihan Varian Model Deteksi
 
-Dua bobot custom **v8 Multi-Class (6 kelas, 70 epoch)** tersedia dan dapat ditukar saat runtime (model dimuat ulang
+Dua bobot custom **YOLO11n dan YOLOv8n yang dilatih pada dataset v8 (multi-class, 6 kelas, 70 epoch)** tersedia dan dapat ditukar saat runtime (model dimuat ulang
 otomatis): **`yolo11n` (default runtime prototipe, prioritas `best.onnx` 10,67 MB)** dan `yolov8n` (`12,78 MB`) — dipetakan di
 `app/detect_yolo.py::ONNX_VARIANTS` / `VARIANTS` (dan `app/config.py::YOLO_ONNX_CANDIDATES` / `YOLO_MODEL_CANDIDATES`) ke
 `runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx` (`best.pt`) dan
@@ -270,7 +270,7 @@ Konstanta: `PLATE_CLASS_ID = 0`, `VEHICLE_CLASS_IDS = {1, 2, 3, 4}`,
 baik dari bentuk keluaran ONNX `(1, 4 + nc, anchors)`, metadata `names`
 Ultralytics, maupun `model.names` untuk bobot `.pt`:
 
-- `nc >= 6` (model **v8 Multi-Class**) → *Vehicle-First Containment Gate* **aktif**.
+- `nc >= 6` (model multi-class yang dilatih pada dataset v8) → *Vehicle-First Containment Gate* **aktif**.
 - `nc == 1` (model **v7 Legacy** `number-plate`) → gate **dilewat**, perilaku
   identik dengan sebelumnya (kompatibilitas mundur, tanpa regresi).
 

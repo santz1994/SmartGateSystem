@@ -22,10 +22,10 @@ beserta foto bukti. `AUTO_OPEN`, `NO_MATCH`, atau `OCR_FAILED` adalah label
 keputusan aplikasi; prototipe tidak mengirim perintah untuk membuka palang.
 Operator dapat meninjau dan mencatat tindak lanjut sesuai hak akses.
 
-Ringkasan eksperimen terbaru (**v8 Multi-Class 6 Kelas — 5-Fold Stratified Group CV Fold 0, 70 Epoch, 3.268 foto hasil clean rebuild + Teacher Audit `yolo11l.pt`**):
-- **YOLOv11n v8 (`smartgate-colab-v8-yolo11n` — default runtime prototipe)**: Bobot `5,50 MB` (`.pt`) / `10,67 MB` (`.onnx`), **Validation mAP@50 (6 kelas) = `78,72%`** (`mAP@50-95 = 57,31%`, Val `number-plate = 92,86%`), **Test Hold-out mAP@50 (6 kelas, 328 citra) = `77,53%`** (`mAP@50-95 = 56,40%`), **Test `number-plate` mAP@50 = `93,54%`** (`mAP@50-95 = 63,90%`; 5 kelas utama tanpa `bus`: `84,81%`; 4 kelas inti: `88,28%`), **ONNX CPU 1-thread = `99,74 ms` avg (`~10,03 FPS`) / `114,19 ms` P95**, paritas PyTorch ↔ ONNX `5/5 exact match` (`[1, 10, 8400]`), *Vehicle-First Gate* (`5/5` unit PASS, `2/2` / `100%` *unseen hard-negative fast-exit* dengan `0` OCR, `119/328` / `36,28%` test frame di-skip fast-exit), dan EasyOCR Colab pasca-gate `51,17%` (`131/256`, E2E avg `56,07 ms`).
-- **YOLOv8n v8 (`smartgate-colab-v8-yolov8n` — Pembanding)**: Bobot `6,50 MB` (`.pt`) / `12,78 MB` (`.onnx`), Validation mAP@50 (6 kelas) = `79,06%` (Val `number-plate = 92,30%`), Test Hold-out mAP@50 (6 kelas, 328 citra) = `74,90%` (`mAP@50-95 = 53,89%`), Test `number-plate` mAP@50 = `93,12%`, ONNX CPU 1-thread = `143,86 ms` avg (`~6,95 FPS`) / `171,60 ms` P95, paritas PyTorch ↔ ONNX `5/5 exact match`, *Vehicle-First Gate* (`120/328` / `36,59%` test fast-exit, `2/2` unseen hard-negative `0` OCR), dan EasyOCR Colab pasca-gate `50,19%` (`132/263`, E2E avg `54,29 ms`).
-- Pipeline prototipe (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLOv11n v8 Multi-Class ONNX + PaddleOCR**) divalidasi dengan pemeriksaan regresi di `tests/test_pipeline.py` (jumlah pemeriksaan mengikuti revisi suite; cakupan mencakup *Vehicle-First Containment Gate*, class-aware NMS ONNX, kompatibilitas mundur v7 `nc=1`, uji dataset `plat-nomor/test`, dan perlindungan `deglare()` TNKB putih). `--prod` adalah opsi mode server aplikasi, bukan klaim deployment di lokasi.
+Ringkasan eksperimen terbaru (**dataset v8 (multi-class, 6 kelas), 5-Fold Stratified Group CV Fold 0, 70 epoch, 3.268 foto hasil clean rebuild + Teacher Audit `yolo11l.pt`**):
+- **YOLO11n (dataset v8) (`smartgate-colab-v8-yolo11n` — default runtime prototipe)**: Bobot `5,50 MB` (`.pt`) / `10,67 MB` (`.onnx`), **Validation mAP@50 (6 kelas) = `78,72%`** (`mAP@50-95 = 57,31%`, Val `number-plate = 92,86%`), **Test Hold-out mAP@50 (6 kelas, 328 citra) = `77,53%`** (`mAP@50-95 = 56,40%`), **Test `number-plate` mAP@50 = `93,54%`** (`mAP@50-95 = 63,90%`; 5 kelas utama tanpa `bus`: `84,81%`; 4 kelas inti: `88,28%`), **ONNX CPU 1-thread = `99,74 ms` avg (`~10,03 FPS`) / `114,19 ms` P95**, paritas PyTorch ↔ ONNX `5/5 exact match` (`[1, 10, 8400]`), *Vehicle-First Gate* (`5/5` unit PASS, `2/2` / `100%` *unseen hard-negative fast-exit* dengan `0` OCR, `119/328` / `36,28%` test frame di-skip fast-exit), dan EasyOCR Colab pasca-gate `51,17%` (`131/256`, E2E avg `56,07 ms`).
+- **YOLOv8n (dataset v8) (`smartgate-colab-v8-yolov8n` — Pembanding)**: Bobot `6,50 MB` (`.pt`) / `12,78 MB` (`.onnx`), Validation mAP@50 (6 kelas) = `79,06%` (Val `number-plate = 92,30%`), Test Hold-out mAP@50 (6 kelas, 328 citra) = `74,90%` (`mAP@50-95 = 53,89%`), Test `number-plate` mAP@50 = `93,12%`, ONNX CPU 1-thread = `143,86 ms` avg (`~6,95 FPS`) / `171,60 ms` P95, paritas PyTorch ↔ ONNX `5/5 exact match`, *Vehicle-First Gate* (`120/328` / `36,59%` test fast-exit, `2/2` unseen hard-negative `0` OCR), dan EasyOCR Colab pasca-gate `50,19%` (`132/263`, E2E avg `54,29 ms`).
+- Pipeline prototipe (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLO11n (dataset v8, multi-class) ONNX + PaddleOCR**) divalidasi dengan pemeriksaan regresi di `tests/test_pipeline.py` (jumlah pemeriksaan mengikuti revisi suite; cakupan mencakup *Vehicle-First Containment Gate*, class-aware NMS ONNX, kompatibilitas mundur v7 `nc=1`, uji dataset `plat-nomor/test`, dan perlindungan `deglare()` TNKB putih). `--prod` adalah opsi mode server aplikasi, bukan klaim deployment di lokasi.
 
 ## 2. Tujuan
 
@@ -171,11 +171,11 @@ Alokasi nomor urut kendaraan berdasarkan **Perpol Nomor 7 Tahun 2021**:
 Komponen stiker yang tersedia di kode bukan bagian dari tujuan KP dan tidak
 mengubah batas bahwa keluaran KP berakhir pada pencatatan digital.
 
-### 5.5 Perbandingan Arsitektur Detektor (Eksperimen v8 Multi-Class 6 Kelas — Fold 0, 70 Epoch)
+### 5.5 Perbandingan Arsitektur Detektor (Eksperimen Dataset v8, Multi-Class 6 Kelas — Fold 0, 70 Epoch)
 
-Dua arsitektur ringan (*nano*) generasi berurutan (**YOLOv8n** vs **YOLOv11n**) dilatih pada dataset bersih v8 **6 kelas** yang identik (`smartgate-dataset-v8-audited.zip`, 2.646 train / 294 val / 328 test) menggunakan **5-Fold Stratified Group Cross-Validation (Fold 0)** dan regularisasi anti-degradasi (`epochs=70`, `imgsz=640`, `batch=16`, `fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, GPU Tesla T4, `seed=42`). Keduanya dapat diuji dan diganti langsung saat runtime prototipe lewat pemilih model di halaman `/training` (default runtime: **`YOLOv11n v8` `best.onnx`**):
+Dua arsitektur ringan (*nano*) generasi berurutan (**YOLOv8n** vs **YOLO11n**) dilatih pada dataset bersih v8 **6 kelas** yang identik (`smartgate-dataset-v8-audited.zip`, 2.646 train / 294 val / 328 test) menggunakan **5-Fold Stratified Group Cross-Validation (Fold 0)** dan regularisasi anti-degradasi (`epochs=70`, `imgsz=640`, `batch=16`, `fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, GPU Tesla T4, `seed=42`). Keduanya dapat diuji dan diganti langsung saat runtime prototipe lewat pemilih model di halaman `/training` (default runtime: **`YOLO11n (dataset v8)` `best.onnx`**):
 
-| Metrik Evaluasi | YOLOv8n (`smartgate-colab-v8-yolov8n`) | YOLOv11n (`smartgate-colab-v8-yolo11n`) | Selisih / Keterangan |
+| Metrik Evaluasi | YOLOv8n (`smartgate-colab-v8-yolov8n`) | YOLO11n (`smartgate-colab-v8-yolo11n`) | Selisih / Keterangan |
 | --- | ---: | ---: | --- |
 | **Skema Kelas & Gate** | 6 kelas (`nc=6`, Vehicle-First) | **6 kelas (`nc=6`, Vehicle-First)** | Single-Pass ONNX (`0..5`) |
 | **Ukuran Bobot (`best.pt` / `best.onnx`)** | 6,50 MB / 12,78 MB | **5,50 MB / 10,67 MB** | **Y11n 16,5% lebih kecil (ONNX)** |
@@ -191,17 +191,17 @@ Dua arsitektur ringan (*nano*) generasi berurutan (**YOLOv8n** vs **YOLOv11n**) 
 | **End-to-End Latency (EasyOCR Colab)** | 54,29 ms (P95: 148,69 ms) | 56,07 ms (P95: 149,25 ms) | Cepat berkat Fast-Exit frame non-kendaraan |
 | **Status Target KPI (0.98)** | `detector_target_met: false` | `detector_target_met: false` | `production_kpi_status: NOT_CLAIMED` |
 
-*(Baseline historis v7 1-kelas `number-plate` pada 84 citra test: YOLOv11n v7 `Val mAP@50 86,11%`, `Test mAP@50 96,47%`, `10,17 MB` ONNX, `91,57 ms` avg; YOLOv8n v7 `Test mAP@50 93,69%`, `12,18 MB` ONNX, `113,14 ms` avg.)*
+*(Baseline historis v7 1-kelas `number-plate` pada 84 citra test: YOLO11n (dataset v7) `Val mAP@50 86,11%`, `Test mAP@50 96,47%`, `10,17 MB` ONNX, `91,57 ms` avg; YOLOv8n (dataset v7) `Test mAP@50 93,69%`, `12,18 MB` ONNX, `113,14 ms` avg.)*
 
 #### Analisis Ilmiah Hasil Eksperimen v8 (6 Kelas, 70 Epoch, Hold-out 328 Citra):
-1. **Keunggulan Menyeluruh `YOLOv11n` v8 pada Generalisasi Hold-out Test**:
-   - Pada hold-out `Test` (328 citra bebas kebocoran `dHash`), **YOLOv11n v8** mencapai **`Test mAP@50 = 77,53%`** (+2,63 pp di atas YOLOv8n `74,90%`) dan **`Test number-plate mAP@50 = 93,54%`** (+0,42 pp di atas YOLOv8n `93,12%`), dengan performa kelas minoritas `bus` yang jauh lebih baik (`41,12%` vs `23,12%`).
+1. **Keunggulan Generalisasi Hold-out Test `YOLO11n` pada dataset v8**:
+   - Pada hold-out `Test` (328 citra bebas kebocoran `dHash`), **YOLO11n (dataset v8)** mencapai **`Test mAP@50 = 77,53%`** (+2,63 pp di atas YOLOv8n `74,90%`) dan **`Test number-plate mAP@50 = 93,54%`** (+0,42 pp di atas YOLOv8n `93,12%`), dengan performa kelas minoritas `bus` yang jauh lebih baik (`41,12%` vs `23,12%`).
    - Rata-rata 5 kelas utama tanpa `bus` mencapai **`84,81%`** dan 4 kelas inti (`number-plate`, `car`, `motorcycle`, `person`) mencapai **`88,28%`**; nilai rata-rata 6 kelas tertahan terutama oleh kelangkaan data `bus` (`16` foto latih).
 2. **Keunggulan Efisiensi Inferensi CPU-Only (`ONNX`) & Paritas Penuh**:
-   - Di CPU 1-thread (`ORT_ENABLE_ALL`), `YOLOv11n` v8 `best.onnx` (`10,67 MB`, 16,5% lebih kecil) mencatat latensi rata-rata **`99,74 ms`** (~10,03 FPS, **30,7% lebih cepat** dibanding YOLOv8n v8 `143,86 ms`) dan **P95 `114,19 ms`** (33,5% lebih cepat dibanding `171,60 ms`), serta lolos **ONNX Parity Check `5/5 exact match`**.
+   - Di CPU 1-thread (`ORT_ENABLE_ALL`), `YOLO11n` pada dataset v8 `best.onnx` (`10,67 MB`, 16,5% lebih kecil) mencatat latensi rata-rata **`99,74 ms`** (~10,03 FPS, **30,7% lebih cepat** dibanding YOLOv8n (dataset v8) `143,86 ms`) dan **P95 `114,19 ms`** (33,5% lebih cepat dibanding `171,60 ms`), serta lolos **ONNX Parity Check `5/5 exact match`**.
 3. **Efektivitas *Vehicle-First Containment Gate* & Catatan EasyOCR Colab vs PaddleOCR Web**:
    - Pada hold-out `Test` (328 citra), *Containment Gate* menyaring **119 frame (`36,28%`)** lewat *Fast-Exit* tanpa memanggil OCR dan menolak **`2/2` (`100%`)** *unseen hard-negative* dengan `0` panggilan OCR.
-   - Angka *OCR Valid Format Rate* (`51,17%` vs `50,19%`) pada `evaluation_summary.json` berasal dari **EasyOCR di Colab** pada plat yang lolos Gate (termasuk banyak foto resolusi kecil & sudut miring di test set 328 citra). Konfigurasi prototipe web menjalankan **PaddleOCR (`PP-OCRv6_medium_rec`) + parser Perpol No. 7 Tahun 2021** bersama `YOLOv11n v8` `best.onnx` tanpa memuat PyTorch.
+   - Angka *OCR Valid Format Rate* (`51,17%` vs `50,19%`) pada `evaluation_summary.json` berasal dari **EasyOCR di Colab** pada plat yang lolos Gate (termasuk banyak foto resolusi kecil & sudut miring di test set 328 citra). Konfigurasi prototipe web menjalankan **PaddleOCR (`PP-OCRv6_medium_rec`) + parser Perpol No. 7 Tahun 2021** bersama `YOLO11n (dataset v8)` `best.onnx` tanpa memuat PyTorch.
 
 Arsip artefak eksperimen: `smartgate-artifacts-Y8N/` dan `smartgate-artifacts-Y11N/` di root repositori (berisi `best.pt`, `best.onnx`, `evaluation_summary.json`, `teacher_audit_report.json`, `results.csv`, `confusion_matrix.png`, dan `visual_samples/sample_vis_*.jpg`).
 
@@ -221,7 +221,7 @@ Pencatatan audit aplikasi bukan kendali gerbang fisik.
 
 ## 7. Training Model
 
-Training utama menggunakan dataset v8 Multi-Class dan notebook Colab
+Training utama menggunakan dataset v8 (multi-class) dan notebook Colab
 `a_YOLOv11n.ipynb` / `a_YOLOv8n.ipynb`. Panduan, perintah aktif, dan evaluasi
 terbaru tersedia di [TRAINING_GUIDE.md](TRAINING_GUIDE.md). File
 `plat-nomor/data.yaml` adalah skema legacy v7 satu kelas; `dataset_merged/`
@@ -246,9 +246,9 @@ Cross-Validation** (`tools/prepare_kfold.py`) dan regularisasi anti-degradasi
   `perspective=0.0004`, `scale=0.45`, `erasing=0.25`, `close_mosaic=15`, dan
   **`fliplr=0.0`** (wajib `0.0` agar urutan karakter plat tidak terbalik cermin).
 
-Run **v8 Multi-Class Fold 0 (`smartgate-colab-v8-yolo11n` dan `smartgate-colab-v8-yolov8n`)** (Colab T4, **70 epoch**, 6 kelas, 5-Fold Stratified Group CV pada 3.268 foto bersih: 2.646 train / 294 val / 328 test) adalah hasil training yang dipakai sebagai default runtime prototipe (**`YOLOv11n v8` `best.onnx`**):
+Eksperimen **pada dataset v8 (multi-class), Fold 0 (`smartgate-colab-v8-yolo11n` dan `smartgate-colab-v8-yolov8n`)** (Colab T4, **70 epoch**, 6 kelas, 5-Fold Stratified Group CV pada 3.268 foto bersih: 2.646 train / 294 val / 328 test) menghasilkan model yang dipakai sebagai default runtime prototipe (**YOLO11n `best.onnx`**):
 
-| Metrik | YOLOv8n (`v8-yolov8n`) | YOLOv11n (`v8-yolo11n`, **Default**) |
+| Metrik | YOLOv8n (`v8-yolov8n`) | YOLO11n (`v8-yolo11n`, **Default**) |
 | --- | ---: | ---: |
 | Validation Fold 0 mAP@50 *(6 kelas / `number-plate`)* | **79,06%** / 92,30% | 78,72% / **92,86%** |
 | Test Hold-out mAP@50 *(6 kelas, 328 citra)* | 74,90% | **77,53%** |
@@ -267,7 +267,7 @@ $env:SGS_YOLO_VARIANT = "yolo11n"   # default runtime prototipe (atau yolov8n �
 python run.py
 ```
 
-Tanpa `SGS_YOLO_WEIGHTS`, prototype memakai bobot **v8 Multi-Class** terbaru secara otomatis
+Tanpa `SGS_YOLO_WEIGHTS`, prototype memakai bobot model terbaru yang dilatih pada **dataset v8 (multi-class)** secara otomatis
 (`runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx` dan
 `runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx`, atau langsung dari
 folder `smartgate-artifacts-Y11N/best.onnx` dan `smartgate-artifacts-Y8N/best.onnx`
@@ -335,11 +335,11 @@ catatan digital beserta foto bukti. Kombinasi deteksi YOLO, pemrosesan citra,
 OCR, aturan NRKB sesuai **Perpol Nomor 7 Tahun 2021**, dan data lokal membantu
 operator meninjau hasil; prototipe tidak mengendalikan palang fisik.
 Penerapan **5-Fold Stratified Group Cross-Validation (`dHash` 64-bit)**, *Teacher Audit* `yolo11l.pt`, dan
-regularisasi anti-degradasi pada eksperimen **v8 Multi-Class 6 Kelas Fold 0 (70 epoch)** menghasilkan
-**YOLOv11n v8 (`5,50 MB` `.pt` / `10,67 MB` `.onnx`)** sebagai model default runtime prototipe CPU-only
+regularisasi anti-degradasi pada eksperimen **dataset v8 (multi-class, 6 kelas), Fold 0 (70 epoch)** menghasilkan
+**YOLO11n (dataset v8) (`5,50 MB` `.pt` / `10,67 MB` `.onnx`)** sebagai model default runtime prototipe CPU-only
 dengan **`Test number-plate mAP@50 = 93,54%`**, **`Test 6-kelas mAP@50 = 77,53%`** (`84,81%` pada 5 kelas utama tanpa `bus`, `88,28%` pada 4 kelas inti),
 *Vehicle-First Containment Gate* (`100%` *unseen hard-negative fast-exit* dengan `0` OCR), serta latensi **ONNX CPU 1-thread `99,74 ms` avg / `114,19 ms` P95** (`5/5` paritas PyTorch ↔ ONNX),
-didukung oleh suite berisi **530 pemeriksaan regresi otomatis** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + YOLOv11n v8 Multi-Class ONNX + PaddleOCR**. Verifikasi penuh terakhir pada 23 Desember 2026: 40 tes lulus dan 1 gagal pada evaluasi OCR dataset nyata (8/20 hasil NRKB valid, di bawah ambang tes 10); dua tes terfokus untuk perubahan label keputusan dan jadwal/izin lokal lulus. Opsi `--prod` adalah mode server, bukan klaim deployment; evaluasi lapangan tetap memerlukan rekaman kamera nyata yang mencakup
+didukung oleh suite berisi **530 pemeriksaan regresi otomatis** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + YOLO11n (dataset v8, multi-class) ONNX + PaddleOCR**. Verifikasi penuh terakhir pada 23 Desember 2026: 40 tes lulus dan 1 gagal pada evaluasi OCR dataset nyata (8/20 hasil NRKB valid, di bawah ambang tes 10); dua tes terfokus untuk perubahan label keputusan dan jadwal/izin lokal lulus. Opsi `--prod` adalah mode server, bukan klaim deployment; evaluasi lapangan tetap memerlukan rekaman kamera nyata yang mencakup
 siang, malam, hujan, pantulan, dan kendaraan tidak terdaftar.
 
 ## Referensi (Terdaftar di Mendeley / Crossref / Scopus — 5 Tahun Terakhir: 2021–2026)

@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD): Smart Gate System
 
-> **Status dokumen:** Bagian kebutuhan dan arsitektur di bawah adalah **blueprint target**, bukan bukti bahwa seluruh rancangan sudah berjalan. Semua kata kerja persyaratan seperti "harus", "membuka", dan "terintegrasi" mengacu pada target rancangan. Prototipe yang ada menggunakan Flask, SQLite, YOLOv11n v8 ONNX, dan PaddleOCR untuk membaca plat serta membuat catatan digital. Status implementasi aktual diringkas terpisah di [README.md](../README.md).
+> **Status dokumen:** Bagian kebutuhan dan arsitektur di bawah adalah **blueprint target**, bukan bukti bahwa seluruh rancangan sudah berjalan. Semua kata kerja persyaratan seperti "harus", "membuka", dan "terintegrasi" mengacu pada target rancangan. Prototipe yang ada menggunakan Flask, SQLite, YOLO11n (dataset v8) ONNX, dan PaddleOCR untuk membaca plat serta membuat catatan digital. Status implementasi aktual diringkas terpisah di [README.md](../README.md).
 >
 > **KP:** dibatasi pada pembacaan plat dan digitalisasi pencatatan kendaraan.
 > **Skripsi (rencana):** dapat mengembangkan integrasi HRApp (HRGA Booking Kendaraan) jika disepakati dan benar-benar diimplementasikan.
@@ -60,7 +60,7 @@ Detail lengkap (diagram *sequence*, *state machine*, tabel keputusan) ada di [SY
 
 1. **Fase Pendekatan (Approach) — CCTV 1:** Kendaraan memasuki radius 5–10 meter dari gerbang. CCTV 1 menangkap *frame* keseluruhan kendaraan dan mencoba membaca **plat nomor** serta **stiker khusus**. Hasil keduanya dipakai sebagai penguat skor keberhasilan.
 2. **Fase Konfirmasi (Gate Zone) — CCTV 2:** CCTV 2 (dekat gate) menangkap gambar tambahan untuk **plat nomor** dan/atau **stiker khusus**. Minimal **2 gambar** dari 2 CCTV yang dikorelasikan dalam satu `session_id` (jendela korelasi ≤ 3 detik).
-3. **Fase Ekstraksi & Pengolahan Citra (Edge Inference):** Seluruh gambar sesi dikirim ke Inference Server lokal (YOLOv8 + OCR + *sticker decoder*). Server melakukan seleksi *best frame*, pre-processing citra, OCR plat, dekode stiker, lalu menghitung **skor fusi** `(plat_confidence, sticker_confidence)`.
+3. **Fase Ekstraksi & Pengolahan Citra (Edge Inference):** Seluruh gambar sesi dikirim ke Inference Server lokal (detektor YOLO ONNX; model default prototipe saat ini **YOLO11n pada dataset v8**, dengan **YOLOv8n** sebagai pembanding + OCR + *sticker decoder*). Server melakukan seleksi *best frame*, pre-processing citra, OCR plat, dekode stiker, lalu menghitung **skor fusi** `(plat_confidence, sticker_confidence)`.
 4. **Fase Evaluasi (Backend FastAPI):** Backend mencocokkan hasil ke PostgreSQL.
    - Plat terbaca dengan akurasi tinggi → cari `master_vehicles.plat_nomor`.
    - Stiker sesuai → cari `master_vehicles.sticker_code`.

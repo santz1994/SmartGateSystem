@@ -21,7 +21,7 @@ rawan salah catat, dan tidak ada jejak audit.
 memeriksa hasil terhadap data kendaraan lokal, dan mencatat hasil serta bukti
 digital agar dapat ditinjau operator.
 
-**Hasil:** Akurasi deteksi **YOLOv11n v8 Multi-Class (6 kelas, 70 epoch)** mencapai **Test Hold-out `number-plate` mAP@50 `93,54%`** (`77,53%` mAP@50 rata-rata 6 kelas pada 328 citra; `84,81%` pada 5 kelas utama tanpa `bus`), bobot ONNX **`10,67 MB`**, inferensi ONNX CPU 1-thread rata-rata **`99,74 ms` (`~10,03 FPS`) / P95 `114,19 ms`**, **Vehicle-First Containment Gate** (`100%` *unseen hard-negative fast-exit* dengan `0` panggilan OCR),
+**Hasil:** Akurasi deteksi **YOLO11n pada dataset v8 (multi-class, 6 kelas, 70 epoch)** mencapai **Test Hold-out `number-plate` mAP@50 `93,54%`** (`77,53%` mAP@50 rata-rata 6 kelas pada 328 citra; `84,81%` pada 5 kelas utama tanpa `bus`), bobot ONNX **`10,67 MB`**, inferensi ONNX CPU 1-thread rata-rata **`99,74 ms` (`~10,03 FPS`) / P95 `114,19 ms`**, **Vehicle-First Containment Gate** (`100%` *unseen hard-negative fast-exit* dengan `0` panggilan OCR),
 validasi format NRKB berdasarkan **Perpol No. 7 Tahun 2021** pada prototipe web (**PaddleOCR** + **Flask/Waitress + SQLite WAL**), serta pencatatan keputusan dan bukti.
 
 **Batas sistem:** hasil yang belum meyakinkan ditandai untuk ditinjau operator; aplikasi ini tidak mengendalikan palang fisik.
@@ -33,7 +33,7 @@ validasi format NRKB berdasarkan **Perpol No. 7 Tahun 2021** pada prototipe web 
 ```mermaid
 flowchart TD
     A["1. Kendaraan mendekati gerbang"] --> B["2. Kamera CCTV mengambil gambar<br/>(3-5 frame per detik, hanya area gerbang)"]
-    B -->     C["3. AI mencari plat nomor di gambar<br/>(YOLOv11n ONNX + fallback)"]
+    B -->     C["3. AI mencari plat nomor di gambar<br/>(YOLO11n ONNX + fallback)"]
     C --> D["4. Gambar plat dipotong & dipoles<br/>(kontras, anti-silau, anti-moiré)"]
     D --> E["5. OCR membaca teks plat<br/>(EasyOCR + koreksi aturan NRKB)"]
     E --> F{"6. Teks sesuai format NRKB?"}
@@ -59,7 +59,7 @@ plat juga dibatasi ke **zona gerbang** (ROI) — langit, pohon, dan layar di
 luar zona tidak ikut diproses.
 
 ### Tahap 3 — Cari Kendaraan & Plat (*Vehicle-First* Multi-Class)
-Model **YOLOv11n v8 Multi-Class (Nano, 6 kelas, ONNX `10,67 MB`)** — default prototipe (dapat ditukar ke YOLOv8n v8 di `/training`) — mendeteksi kendaraan (`car`, `motorcycle`, `bus`, `truck`), manusia (`person`), dan plat (`number-plate`) dalam **satu kali inferensi**. *Vehicle-First Containment Gate* memastikan hanya plat di dalam kotak kendaraan yang diteruskan ke OCR (manusia/pohon langsung *Fast-Exit* dengan `0` panggilan OCR). Bila model
+Model **YOLO11n (Nano) pada dataset v8 (multi-class, 6 kelas, ONNX `10,67 MB`)** — default prototipe (dapat ditukar ke YOLOv8n pada dataset v8 di `/training`) — mendeteksi kendaraan (`car`, `motorcycle`, `bus`, `truck`), manusia (`person`), dan plat (`number-plate`) dalam **satu kali inferensi**. *Vehicle-First Containment Gate* memastikan hanya plat di dalam kotak kendaraan yang diteruskan ke OCR (manusia/pohon langsung *Fast-Exit* dengan `0` panggilan OCR). Bila model
 ragu, detektor klasik OpenCV menjadi cadangan. Kandidat dinilai dari
 **kemiripannya dengan papan plat** (ada bingkai gelap, struktur huruf/angka),
 bukan sekadar "objek yang mirip teks". Inilah yang menahan distraktor seperti
@@ -111,7 +111,7 @@ serta bukti. Label tersebut tidak mengaktifkan palang fisik.
 | --- | --- |
 | CLAHE hanya pada **crop plat**, bukan frame penuh | Ratusan ms → 1–2 ms |
 | **Frame skipping** 3–5 fps + batasi zona ROI | CPU tidak memproses 30 fps |
-| YOLOv11n** / YOLOv8n** + ekspor **ONNX** | Model ringan untuk inferensi CPU |
+| YOLO11n** / YOLOv8n** + ekspor **ONNX** | Model ringan untuk inferensi CPU |
 | **Early stopping** (`patience` + callback target 98%) | Training berhenti saat cukup — hemat GPU |
 | Cache hasil baca per frame sama | Auto scan tidak mengulang OCR |
 | Retry berat hanya saat gagal | Jalur normal tetap cepat |
@@ -120,9 +120,9 @@ serta bukti. Label tersebut tidak mengaktifkan palang fisik.
 
 ---
 
-## 6. Hasil & Kejujuran Angka (Eksperimen v8 Multi-Class 6 Kelas — 70 Epoch, 3.268 Foto Nyata)
+## 6. Hasil & Kejujuran Angka (Eksperimen Dataset v8, Multi-Class 6 Kelas — 70 Epoch, 3.268 Foto Nyata)
 
-| Metrik | YOLOv8n (`v8-yolov8n`) | YOLOv11n (`v8-yolo11n`, **Default**) |
+| Metrik | YOLOv8n (`v8-yolov8n`) | YOLO11n (`v8-yolo11n`, **Default**) |
 | --- | ---: | ---: |
 | Validation Fold 0 mAP@50 *(6 kelas / `number-plate`)* | **79,06%** / 92,30% | 78,72% / **92,86%** |
 | **Test Hold-out mAP@50 *(6 kelas, 328 citra)*** | 74,90% | **77,53%** |
@@ -135,9 +135,9 @@ serta bukti. Label tersebut tidak mengaktifkan palang fisik.
 | OCR Valid Format Rate *(EasyOCR Colab, pasca-gate)* | 50,19% (132/263) | **51,17% (131/256)** |
 | Ukuran Bobot `.pt` / `.onnx` | 6,50 MB / 12,78 MB | **5,50 MB / 10,67 MB** |
 
-*(Catatan: benchmark OCR di Colab menggunakan EasyOCR hanya pada plat lolos Gate; produksi web memakai **PaddleOCR `PP-OCRv6_medium_rec` + parser Perpol No. 7 Tahun 2021**. Baseline historis v7 1-kelas pada 84 citra test: YOLOv11n v7 `Test mAP@50 96,47%`, `10,17 MB` ONNX, `91,57 ms`.)*
+*(Catatan: benchmark OCR di Colab menggunakan EasyOCR hanya pada plat lolos Gate; produksi web memakai **PaddleOCR `PP-OCRv6_medium_rec` + parser Perpol No. 7 Tahun 2021**. Baseline historis v7 1-kelas pada 84 citra test: YOLO11n (dataset v7) `Test mAP@50 96,47%`, `10,17 MB` ONNX, `91,57 ms`.)*
 
-**Target 98% belum tercapai (`detector_target_met: false`, `production_kpi_status: NOT_CLAIMED`) — dan itu disampaikan apa adanya.** Pelatihan v8 (6 kelas, 70 epoch, clean rebuild + Teacher Audit `yolo11l.pt`) mengonfirmasi **YOLOv11n v8** unggul di akurasi hold-out test (`77,53%` 6 kelas / `93,54%` plat), **30,7% lebih cepat di ONNX CPU (`99,74 ms`)**, dan **16,5% lebih kecil (`10,67 MB`)**; penurunan rata-rata 6 kelas terutama dipengaruhi kelangkaan sampel kelas `bus` (`16` foto latih, mAP@50 `41,12%`), sedangkan 5 kelas utama tanpa `bus` mencapai **`84,81%`** dan 4 kelas inti **`88,28%`**. Solusinya bersifat **data-centric**: menambah sampel nyata `bus`/`truk` dan *hard-negative* background lapangan.
+**Target 98% belum tercapai (`detector_target_met: false`, `production_kpi_status: NOT_CLAIMED`) — dan itu disampaikan apa adanya.** Pelatihan v8 (6 kelas, 70 epoch, clean rebuild + Teacher Audit `yolo11l.pt`) mengonfirmasi **YOLO11n (dataset v8)** unggul di akurasi hold-out test (`77,53%` 6 kelas / `93,54%` plat), **30,7% lebih cepat di ONNX CPU (`99,74 ms`)**, dan **16,5% lebih kecil (`10,67 MB`)**; penurunan rata-rata 6 kelas terutama dipengaruhi kelangkaan sampel kelas `bus` (`16` foto latih, mAP@50 `41,12%`), sedangkan 5 kelas utama tanpa `bus` mencapai **`84,81%`** dan 4 kelas inti **`88,28%`**. Solusinya bersifat **data-centric**: menambah sampel nyata `bus`/`truk` dan *hard-negative* background lapangan.
 
 ---
 
@@ -184,8 +184,8 @@ plat penuh (YOLO + OCR) ±1,4 detik. Optimasi crop-only CLAHE, frame skipping,
 pembatasan thread CPU, dan jalur cepat OCR (recognizer tanpa deteksi teks)
 menjaga scan tetap di bawah 2 detik.
 
-**Q: Kenapa memilih model ringan (YOLOv11n & YOLOv8n), bukan model besar?**
-Model *nano* generasi baru (**YOLOv11n v8 Multi-Class**, `5,50 MB` `.pt` / `10,67 MB` `.onnx`, 6 kelas) mencapai **Test `number-plate` mAP@50 `93,54%`** (`77,53%` 6 kelas / `88,28%` 4 kelas inti) dengan inferensi ONNX CPU 1-thread rata-rata **`99,74 ms` (`~10,03 FPS`, P95 `114,19 ms`)** — **30,7% lebih cepat** dan **16,5% lebih kecil** dibanding YOLOv8n v8 (`12,78 MB` ONNX, `143,86 ms`), sekaligus menjalankan *Vehicle-First Containment Gate* dalam satu kali inferensi tanpa GPU. Keduanya tetap dapat dibandingkan langsung di aplikasi lewat pemilih model di `/training`.
+**Q: Kenapa memilih model ringan (YOLO11n & YOLOv8n), bukan model besar?**
+Model *nano* generasi baru **YOLO11n**, yang dilatih pada **dataset v8 (multi-class, 6 kelas)** dengan bobot `5,50 MB` (`.pt`) / `10,67 MB` (`.onnx`), mencapai **Test `number-plate` mAP@50 `93,54%`** (`77,53%` 6 kelas / `88,28%` 4 kelas inti) dengan inferensi ONNX CPU 1-thread rata-rata **`99,74 ms` (`~10,03 FPS`, P95 `114,19 ms`)** — **30,7% lebih cepat** dan **16,5% lebih kecil** dibanding YOLOv8n pada dataset yang sama (`12,78 MB` ONNX, `143,86 ms`), sekaligus menjalankan *Vehicle-First Containment Gate* dalam satu kali inferensi tanpa GPU. Keduanya tetap dapat dibandingkan langsung di aplikasi lewat pemilih model di `/training`.
 
 ---
 

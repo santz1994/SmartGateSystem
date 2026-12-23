@@ -127,16 +127,16 @@ Sumber: `smartgate-artifacts-Y8N/results.csv` & `smartgate-artifacts-Y11N/result
 | **YOLOv8n** | 36 *(mosaic off)* | 1,1235 | 1,0757 | 1,0260 | 0,9002 | 0,7476 | 0,8379 | 0,5548 |
 | **YOLOv8n** | **47 (Best)** | 1,0398 | 1,0533 | 0,9978 | 0,9170 | 0,7571 | **0,8485** | **0,5686** |
 | **YOLOv8n** | 50 (Final) | 1,0217 | 1,0600 | 0,9994 | 0,9122 | 0,7540 | 0,8464 | 0,5649 |
-| **YOLOv11n** | 1 | 1,9675 | 1,8705 | 1,5554 | 0,6609 | 0,4048 | 0,4512 | 0,2065 |
-| **YOLOv11n** | 30 | 1,2912 | 1,1562 | 1,0678 | 0,8798 | 0,7472 | 0,8250 | 0,5221 |
-| **YOLOv11n** | 36 *(mosaic off)* | 1,1346 | 1,1110 | 1,0399 | 0,8968 | 0,7588 | 0,8392 | 0,5458 |
-| **YOLOv11n** | **44–45 (Best)** | 1,0596 | **1,0562** | 1,0017 | 0,9168 | 0,7626 | **0,8546** | **0,5707** |
-| **YOLOv11n** | 50 (Final) | 1,0404 | 1,0599 | 1,0006 | 0,9108 | 0,7621 | 0,8510 | 0,5686 |
+| **YOLO11n** | 1 | 1,9675 | 1,8705 | 1,5554 | 0,6609 | 0,4048 | 0,4512 | 0,2065 |
+| **YOLO11n** | 30 | 1,2912 | 1,1562 | 1,0678 | 0,8798 | 0,7472 | 0,8250 | 0,5221 |
+| **YOLO11n** | 36 *(mosaic off)* | 1,1346 | 1,1110 | 1,0399 | 0,8968 | 0,7588 | 0,8392 | 0,5458 |
+| **YOLO11n** | **44–45 (Best)** | 1,0596 | **1,0562** | 1,0017 | 0,9168 | 0,7626 | **0,8546** | **0,5707** |
+| **YOLO11n** | 50 (Final) | 1,0404 | 1,0599 | 1,0006 | 0,9108 | 0,7621 | 0,8510 | 0,5686 |
 
 **Temuan Utama Kurva Training:**
 - Penutupan mosaic di Epoch 36 (`close_mosaic=15`) menurunkan `val/box_loss` secara tajam dan menaikkan `mAP50-95` sebesar `+0,04` hingga `+0,05`.
 - **Nol *overfitting* akhir epoch:** `val/box_loss` dan `val/dfl_loss` stabil hingga Epoch 50 (`Δ < 0,007` dari titik minimum).
-- **YOLOv11n** unggul konsisten atas YOLOv8n di validasi Fold 0 (`mAP50 0,8546` vs `0,8485`), Test Hold-out (`mAP50 0,9693` vs `0,9617`), dan ukuran ONNX lebih ringkas (`10,66 MB` vs `12,77 MB`).
+- **YOLO11n** unggul konsisten atas YOLOv8n di validasi Fold 0 (`mAP50 0,8546` vs `0,8485`), Test Hold-out (`mAP50 0,9693` vs `0,9617`), dan ukuran ONNX lebih ringkas (`10,66 MB` vs `12,77 MB`).
 
 ### 5.2 Analisis Sampel Kegagalan OCR (`evaluation_summary.json`)
 

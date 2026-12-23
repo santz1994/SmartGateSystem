@@ -4,6 +4,8 @@ Dokumen ini menjelaskan dataset, training detektor plat nomor, evaluasi OCR, dan
 cara memasang model ke prototype Flask. Perintah pada contoh dijalankan dari
 folder `prototype/`.
 
+> **Penamaan:** YOLO11n dan YOLOv8n adalah dua arsitektur berbeda. “Dataset v8” pada nama eksperimen `smartgate-colab-v8-*` adalah versi dataset multi-kelas, bukan nama atau versi model YOLO11n.
+
 ## 1. Komponen Dataset
 
 > **Kebijakan foto: HANYA foto nyata.** Seluruh citra sintetis/render/demo sudah
@@ -16,16 +18,16 @@ folder `prototype/`.
 
 | Folder | Format | Isi | Kegunaan |
 | --- | --- | --- | --- |
-| `plat-nomor/categorized/` | YOLO v8 (6 kelas) | 2.940 foto nyata terverifikasi dalam 8 kategori fisik (`kendaraan/{mobil,motor,truk,bus,campuran}`, `plat_nomor`, `non_kendaraan/{manusia,pohon_dinding}`) | Pool training/validasi 5-Fold CV (`train.txt` 2.646, `val.txt` 294) |
-| `plat-nomor/test/` | YOLO v8 (6 kelas) | 328 foto nyata (10% stratified, anti-leakage `dHash`) | Hold-out test terpisah (tidak pernah masuk pool training) |
+| `plat-nomor/categorized/` | Format anotasi YOLO (6 kelas) | 2.940 foto nyata terverifikasi dalam 8 kategori fisik (`kendaraan/{mobil,motor,truk,bus,campuran}`, `plat_nomor`, `non_kendaraan/{manusia,pohon_dinding}`) | Pool training/validasi 5-Fold CV (`train.txt` 2.646, `val.txt` 294) |
+| `plat-nomor/test/` | Format anotasi YOLO (6 kelas) | 328 foto nyata (10% stratified, anti-leakage `dHash`) | Hold-out test terpisah (tidak pernah masuk pool training) |
 | `plat-nomor/folds/` | Manifest 5-Fold CV | `fold_{0..4}_{train,val}.txt` + `data_fold_{0..4}.yaml` (`nc: 6`) | 5-Fold Stratified Group Cross-Validation |
 | `dataset_extra/ocr_reference/` | CSV + crop | 1.767 crop plat nyata dengan `label.csv` | Ground-truth teks evaluasi/pengembangan OCR (dilindungi penuh) |
 | `dataset_extra/{plates,no_plates}` | Foto Wikimedia | 26 positif + 9 negatif (atribusi di `SOURCES.md`) | Sumber foto nyata tambahan |
-> `plat-nomor/data.yaml` hanya dipertahankan untuk membaca/model legacy v7 (`nc: 1`) dan **tidak digunakan untuk training baru**. Training utama v8 memakai `plat-nomor/data_v8_multiclass.yaml` (`nc: 6`). Direktori lama `dataset_merged/` dan alur `tools/merge_datasets.py` bukan bagian dari dataset aktif. Stiker belum menjadi kelas YOLO terpisah.
+> `plat-nomor/data.yaml` hanya dipertahankan untuk membaca/model legacy v7 (`nc: 1`) dan **tidak digunakan untuk training baru**. Training utama memakai `plat-nomor/data_v8_multiclass.yaml` (`nc: 6`, dataset v8). Direktori lama `dataset_merged/` dan alur `tools/merge_datasets.py` bukan bagian dari dataset aktif. Stiker belum menjadi kelas YOLO terpisah.
 
-### Skema 6 Kelas v8 (Multi-Class — Vehicle-First)
+### Skema 6 Kelas Dataset v8 (Multi-Class — Vehicle-First)
 
-Untuk model **v8 Multi-Class**, dataset memakai `plat-nomor/data_v8_multiclass.yaml`:
+Untuk training pada **dataset v8 (multi-class)**, gunakan `plat-nomor/data_v8_multiclass.yaml`:
 
 ```yaml
 nc: 6
@@ -110,7 +112,7 @@ tetap lokal di `.gitignore`) menerapkan protokol training terstandar untuk GPU T
 
 1. **Persistensi Dataset Ter-Audit (`smartgate-dataset-v8-audited.zip`):**
    - Sel 1 memprioritaskan mount Google Drive langsung (`/content/drive/MyDrive/SmartGateSystem/smartgate-dataset-v8-audited.zip`, dikontrol `USE_AUDITED_ZIP_IF_AVAILABLE = True`) sebelum `smartgate-dataset-merged.zip`, dengan fallback `gdown` berperingatan tegas bila File ID masih default lama.
-   - Saat notebook pertama (mis. `YOLOv11n`) menyelesaikan *Teacher Audit* `yolo11l.pt`, hasilnya (`categorized/`, `test/`, `data_v8_multiclass.yaml`, `data.yaml`, `teacher_audit_report.json`) otomatis dikemas ke `smartgate-dataset-v8-audited.zip` dan disalin ke Google Drive.
+   - Saat notebook pertama (mis. `YOLO11n`) menyelesaikan *Teacher Audit* `yolo11l.pt`, hasilnya (`categorized/`, `test/`, `data_v8_multiclass.yaml`, `data.yaml`, `teacher_audit_report.json`) otomatis dikemas ke `smartgate-dataset-v8-audited.zip` dan disalin ke Google Drive.
    - Notebook kedua (`YOLOv8n`) otomatis memuat `smartgate-dataset-v8-audited.zip` dengan `RUN_TEACHER_AUDIT = False`, sehingga kedua model dilatih pada **dataset, label 6 kelas, dan 5-Fold split yang 100% identik**.
 2. **Checkpoint Berkala ke Drive & Opsi Resume (`RESUME_TRAINING`):**
    - Callback `on_fit_epoch_end` menyalin `last.pt`, `best.pt`, dan `results.csv` ke `/content/drive/MyDrive/SmartGateSystem/checkpoints/<EXPERIMENT_NAME>/` setiap `CHECKPOINT_EVERY_N_EPOCHS = 10` epoch (dan pada epoch terakhir) secara non-blocking.
@@ -240,7 +242,7 @@ model.train(
 
 Selain itu, pastikan minimal **5–10% gambar di split `train` dan `val`** adalah *hard-negative background* (gambar tanpa plat: gril mobil, bumper, layar/subtitle, marka jalan) dan pilih checkpoint terbaik yang memaksimalkan kombinasi **`val mAP50` + `End-to-End Valid Format OCR Rate`**.
 
-## 3. Training YOLO v8 Multi-Class
+## 3. Training YOLO11n dan YOLOv8n pada Dataset v8
 
 Untuk mereproduksi training utama, gunakan notebook yang saat ini tersedia:
 [`plat-nomor/a_YOLOv11n.ipynb`](../Tugas%20Citra%20Digital/prototype/plat-nomor/a_YOLOv11n.ipynb)
@@ -273,15 +275,15 @@ callback `on_fit_epoch_end`).
 
 ### Hasil yang sudah tercatat
 
-> Run training terbaru (**v8 Multi-Class 6 kelas, 70 epoch**) bernama `smartgate-colab-v8-yolo11n`
+> Run training terbaru pada **dataset v8 (multi-class, 6 kelas, 70 epoch)** bernama `smartgate-colab-v8-yolo11n`
 > (**default runtime prototipe**) dan `smartgate-colab-v8-yolov8n`. Salin `best.onnx`, `best.pt`, serta metadata evaluasi
 > ke `runs/detect/smartgate-colab-v8-<varian>/` memakai `python tools/fetch_weights.py --force` — model aktif bisa
 > dipilih langsung dari halaman **/training** (bagian "Pilih Model Deteksi Aktif"), tersimpan di
 > `system_settings` (`yolo_variant`, default `yolo11n`).
 
-**Perbandingan 2 arsitektur detektor utama (v8 Multi-Class 6 Kelas — 70 Epoch, 5-Fold Stratified Group CV Fold 0, 2.646 train / 294 val / 328 test, T4, `seed=42`)**:
+**Perbandingan dua arsitektur detektor pada dataset v8 (multi-class, 6 kelas; 70 epoch; 5-Fold Stratified Group CV Fold 0; 2.646 train / 294 val / 328 test; T4; `seed=42`)**:
 
-| Metrik Evaluasi | YOLOv8n (`smartgate-colab-v8-yolov8n`) | YOLOv11n (`smartgate-colab-v8-yolo11n`) | Selisih / Keterangan |
+| Metrik Evaluasi | YOLOv8n (`smartgate-colab-v8-yolov8n`) | YOLO11n (`smartgate-colab-v8-yolo11n`) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
 | Kelas & Mode Gate | 6 kelas (`nc=6`, Vehicle-First) | **6 kelas (`nc=6`, Vehicle-First)** | Single-Pass ONNX (`0..5`, Perpol 7/2021) |
 | Ukuran Bobot (`best.pt` / `best.onnx`) | 6,50 MB / 12,78 MB | **5,50 MB / 10,67 MB** | **Y11n 16,5% lebih kecil (ONNX)** |
@@ -297,24 +299,24 @@ callback `on_fit_epoch_end`).
 | End-to-End Latency (EasyOCR Colab) | 54,29 ms (P95: 148,69 ms) | 56,07 ms (P95: 149,25 ms) | Cepat berkat Fast-Exit pada frame non-kendaraan |
 | Status Target KPI (0.98) | `detector_target_met: false` | `detector_target_met: false` | `production_kpi_status: NOT_CLAIMED` |
 
-*(Baseline historis v7 1-kelas `number-plate` pada 84 citra test: YOLOv11n v7 `Test mAP@50 96,47%`, `Val mAP@50 86,11%`, `10,17 MB` ONNX, `91,57 ms` avg; YOLOv8n v7 `Test mAP@50 93,69%`, `12,18 MB` ONNX, `113,14 ms` avg. Kompatibilitas mundur v7 `nc=1` tetap dijaga otomatis oleh loader.)*
+*(Baseline historis v7 1-kelas `number-plate` pada 84 citra test: YOLO11n (dataset v7) `Test mAP@50 96,47%`, `Val mAP@50 86,11%`, `10,17 MB` ONNX, `91,57 ms` avg; YOLOv8n (dataset v7) `Test mAP@50 93,69%`, `12,18 MB` ONNX, `113,14 ms` avg. Kompatibilitas mundur v7 `nc=1` tetap dijaga otomatis oleh loader.)*
 
 Kesimpulan:
-1. **YOLOv11n v8 Multi-Class unggul menyeluruh untuk produksi CPU-only** — lebih akurat di hold-out test (`Test mAP@50 77,53%` 6 kelas / `93,54%` `number-plate`, `bus` jauh lebih tinggi `41,12%` vs `23,12%`), **30,7% lebih cepat di ONNX CPU (`99,74 ms` avg / `114,19 ms` P95)**, dan **16,5% lebih kecil (`10,67 MB` ONNX)** dengan paritas PyTorch ↔ ONNX `5/5 exact match`.
+1. **YOLO11n (dataset v8, multi-class) unggul menyeluruh untuk produksi CPU-only** — lebih akurat di hold-out test (`Test mAP@50 77,53%` 6 kelas / `93,54%` `number-plate`, `bus` jauh lebih tinggi `41,12%` vs `23,12%`), **30,7% lebih cepat di ONNX CPU (`99,74 ms` avg / `114,19 ms` P95)**, dan **16,5% lebih kecil (`10,67 MB` ONNX)** dengan paritas PyTorch ↔ ONNX `5/5 exact match`.
 2. **Benchmark OCR di Colab memakai EasyOCR**, sedangkan aplikasi web produksi memakai **PaddleOCR (`PP-OCRv6_medium_rec`) + parser Perpol No. 7 Tahun 2021** setelah *Vehicle-First Containment Gate*.
 3. Keduanya dapat diuji dan ditukar langsung di aplikasi lewat **/training → Pilih Model Deteksi Aktif** (`runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx` dan `runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx`).
 
-Artefak training terbaru (**v8 Multi-Class 6 Kelas Fold 0, 70 Epoch**):
+Artefak training terbaru (**dataset v8 (multi-class, 6 kelas), Fold 0, 70 epoch**):
 
 ```text
-runs/detect/smartgate-colab-v8-yolo11n/   # YOLOv11n v8 — Default Produksi (sumber: smartgate-artifacts-Y11N/)
+runs/detect/smartgate-colab-v8-yolo11n/   # YOLO11n (dataset v8) — Default Produksi (sumber: smartgate-artifacts-Y11N/)
 ├── results.csv
 ├── evaluation_summary.json
 ├── teacher_audit_report.json
 ├── confusion_matrix.png
 ├── visual_samples/sample_vis_*.jpg
 └── weights/best.pt, best.onnx
-runs/detect/smartgate-colab-v8-yolov8n/   # YOLOv8n v8 — Pembanding (sumber: smartgate-artifacts-Y8N/)
+runs/detect/smartgate-colab-v8-yolov8n/   # YOLOv8n (dataset v8) — Pembanding (sumber: smartgate-artifacts-Y8N/)
 ├── results.csv
 ├── evaluation_summary.json
 ├── teacher_audit_report.json
@@ -358,10 +360,10 @@ Jika `SGS_YOLO_WEIGHTS` tidak diisi, prototype memakai bobot varian aktif (defau
 `runs/detect/smartgate-colab-v8-<varian>/weights/best.onnx` atau langsung dari
 folder `smartgate-artifacts-Y11N/best.onnx` dan `smartgate-artifacts-Y8N/best.onnx`
 di root repositori (varian dipilih di **/training**, `yolo11n` atau `yolov8n`; fallback legacy `smartgate-colab-v7-*` tetap didukung bila artefak v8 belum tersedia).
-Hasil YOLO v8 (`nc=6`) langsung melewati **Vehicle-First Containment Gate** (`app/pipeline.py::apply_containment_gate`), diikuti gerbang confidence, rasio plat, tekstur, dan jumlah
+Model multi-class yang dilatih pada dataset v8 (`nc=6`) langsung melewati **Vehicle-First Containment Gate** (`app/pipeline.py::apply_containment_gate`), diikuti gerbang confidence, rasio plat, tekstur, dan jumlah
 glyph; objek tanpa kendaraan langsung **Fast-Exit (`0` panggilan OCR)** dan kotak yang hanya menyerupai gril/emblem tidak diteruskan ke OCR.
 
-Pada model **v8 Multi-Class (`nc=6`)**, satu kali inferensi ONNX mengembalikan kelas `0 number-plate`, `1 car`, `2 motorcycle`, `3 bus`, `4 truck`, dan `5 person` dengan **class-aware NMS** (offset koordinat `class_id * 7680` agar kotak `person` tidak menindih kotak `motorcycle`). Hanya kotak `class_id=0` yang berada di dalam kotak kendaraan (`car`/`motorcycle`/`bus`/`truck`) yang lolos ke OCR. Pada model legacy **v7 (`nc=1`)**, detektor otomatis melewati containment gate dan hanya menerima `class_id=0`. Kandidat plat juga wajib memiliki rasio lebar/tinggi 1,4--5,0
+Pada model multi-class yang dilatih pada **dataset v8 (`nc=6`)**, satu kali inferensi ONNX mengembalikan kelas `0 number-plate`, `1 car`, `2 motorcycle`, `3 bus`, `4 truck`, dan `5 person` dengan **class-aware NMS** (offset koordinat `class_id * 7680` agar kotak `person` tidak menindih kotak `motorcycle`). Hanya kotak `class_id=0` yang berada di dalam kotak kendaraan (`car`/`motorcycle`/`bus`/`truck`) yang lolos ke OCR. Pada model legacy **dataset v7 (`nc=1`)**, detektor otomatis melewati containment gate dan hanya menerima `class_id=0`. Kandidat plat juga wajib memiliki rasio lebar/tinggi 1,4--5,0
 dan luas maksimal 20% frame. Rentang ini menjaga plat motor (sekitar 1,5--3,2)
 tetap diterima, tetapi menolak box bodi motor atau box yang terlalu memanjang.
 NMS YOLO tetap digunakan, lalu kandidat diurutkan berdasarkan confidence

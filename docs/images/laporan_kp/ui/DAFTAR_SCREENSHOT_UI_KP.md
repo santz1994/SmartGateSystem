@@ -27,7 +27,7 @@ halaman terpisah.
 | 6 | [`06_upload_manual.png`](06_upload_manual.png) | Foto Manual (`/upload`) | **Gambar UI-6.** Halaman untuk memilih dan mengevaluasi foto secara manual. |
 | 7 | [`07_logs_terpadu.png`](07_logs_terpadu.png) | Log Kendaraan (`/logs`) | **Gambar UI-7.** Tabel pencatatan digital kendaraan dengan arah, kategori, keputusan aplikasi, filter, dan ringkasan data demo. |
 | 8 | [`08_log_detail_demo.png`](08_log_detail_demo.png) | Detail Log (`/logs/1`) | **Gambar UI-8.** Detail metadata log contoh. Database demo tidak berisi foto bukti, sehingga gambar ini tidak menunjukkan hasil pembacaan visual atau foto kendaraan. |
-| 9 | [`09_log_detail_confirm_modal.png`](09_log_detail_confirm_modal.png) | Dialog Konfirmasi Tolak Akses | **Gambar UI-9.** Dialog konfirmasi sebelum mencatat keputusan penolakan pada prototipe. |
+| 9 | [`09_dashboard_quick_action_modal.png`](09_dashboard_quick_action_modal.png) | Modal tindakan cepat (`/`) | **Gambar UI-9.** Panel tindakan cepat untuk meninjau log dan memilih tindakan aplikasi; tangkapan ini tidak mengonfirmasi aktuasi gerbang. |
 | 10 | [`11_vehicles_table.png`](11_vehicles_table.png) | Master Kendaraan (`/vehicles`) | **Gambar UI-10.** Tabel master kendaraan dengan data contoh yang telah dianonimkan untuk dokumentasi. |
 | 11 | [`12_vehicles_modal.png`](12_vehicles_modal.png) | Modal Kendaraan (`/vehicles`) | **Gambar UI-11.** Modal untuk menambah data kendaraan pada master lokal prototipe. |
 | 12 | [`13_bookings_table.png`](13_bookings_table.png) | Jadwal / Izin Lokal (`/bookings`) | **Gambar UI-12.** Tabel jadwal/izin lokal dengan periode contoh; bukan integrasi atau sinkronisasi HRApp. |
@@ -35,8 +35,8 @@ halaman terpisah.
 | 14 | [`15_training_yolo.png`](15_training_yolo.png) | Training (`/training`) | **Gambar UI-14.** Halaman informasi evaluasi dan model yang tersedia pada prototipe. Metrik pada halaman harus dibaca sebagai hasil evaluasi yang tercantum, bukan jaminan akurasi lapangan. |
 | 15 | [`16_audit_logs.png`](16_audit_logs.png) | Audit Aplikasi (`/audit-logs`) | **Gambar UI-15.** Jejak audit aktivitas aplikasi pada database demonstrasi, bukan log aktuasi gerbang atau aktivitas operasional. |
 | 16 | [`17_rbac_satpam_bookings.png`](17_rbac_satpam_bookings.png) | Jadwal / Izin sebagai Satpam | **Gambar UI-16.** Tampilan baca-saja untuk peran Satpam pada halaman jadwal/izin lokal. |
-| 17 | [`18_rbac_beacukai_logs.png`](18_rbac_beacukai_logs.png) | Log sebagai Bea Cukai (`/logs`) | **Gambar UI-17.** Tampilan pengawasan logistik dengan filter kategori Bea Cukai pada peran baca-saja. |
-| 18 | [`19_mobile_responsive.png`](19_mobile_responsive.png) | Dashboard Mobile (`375×812`) | **Gambar UI-18.** Tampilan responsif dashboard pada viewport ponsel. |
+| 17 | [`18_rbac_beacukai_logs.png`](18_rbac_beacukai_logs.png) | Log sebagai Bea Cukai (`/logs`) | **Gambar UI-17.** Tampilan baca-saja dengan filter kategori Kargo / Bea Cukai; pada database demo saat tangkapan dibuat belum ada log yang cocok. |
+| 18 | [`19_mobile_responsive.png`](19_mobile_responsive.png) | Dashboard Mobile (viewport CSS `375×812 px`) | **Gambar UI-18.** Tampilan responsif dashboard pada viewport CSS ponsel `375×812 px`. |
 
 Lightbox tidak disertakan pada set ini karena database demonstrasi tidak berisi
 foto bukti. Gunakan sumber foto yang memiliki atribusi dan izin distribusi

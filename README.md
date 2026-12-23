@@ -1,6 +1,8 @@
 # Smart Gate System
 
-Prototipe **pembacaan plat nomor kendaraan dan digitalisasi pencatatan kendaraan** untuk satu gerbang. Aplikasi menggunakan **Python + Flask + SQLite**, deteksi plat/kendaraan **YOLOv11n v8 Multi-Class ONNX** dan **PaddleOCR**, lalu menyimpan hasil pembacaan, foto bukti, arah kendaraan, waktu, dan metadata pada log kendaraan. Parser memeriksa struktur TNKB/NRKB berdasarkan Perpol Nomor 7 Tahun 2021. Hasil keputusan seperti `AUTO_OPEN` adalah **status otorisasi di aplikasi**, bukan perintah ke palang atau bukti bahwa gerbang fisik telah terbuka.
+Prototipe **pembacaan plat nomor kendaraan dan digitalisasi pencatatan kendaraan** untuk satu gerbang. Aplikasi menggunakan **Python + Flask + SQLite**, deteksi plat/kendaraan **YOLO11n (dataset v8, multi-class) ONNX** dan **PaddleOCR**, lalu menyimpan hasil pembacaan, foto bukti, arah kendaraan, waktu, dan metadata pada log kendaraan. Parser memeriksa struktur TNKB/NRKB berdasarkan Perpol Nomor 7 Tahun 2021. Hasil keputusan seperti `AUTO_OPEN` adalah **status otorisasi di aplikasi**, bukan perintah ke palang atau bukti bahwa gerbang fisik telah terbuka.
+
+> **Penamaan model:** YOLO11n adalah model default; YOLOv8n adalah model pembanding. “Dataset v8” dan `smartgate-colab-v8-*` menandai versi dataset/eksperimen multi-kelas, bukan versi arsitektur YOLO11n.
 
 ## Batas Lingkup Akademik
 
@@ -20,7 +22,7 @@ Fitur QR bertanda tangan tersedia sebagai komponen opsional di kode, tetapi anta
 | [`docs/`](docs/) | Dokumentasi prototipe, lampiran akademik, audit historis, dan blueprint/rencana. Status implementasi atau rencana dicantumkan pada setiap dokumen. |
 | [Galeri Screenshot UI KP](docs/images/laporan_kp/ui/DAFTAR_SCREENSHOT_UI_KP.md) | Tangkapan layar rute utama aplikasi dari database demonstrasi terisolasi; bukan bukti uji lapangan. |
 | [`Tugas Citra Digital/prototype/`](Tugas%20Citra%20Digital/prototype/) | **Aplikasi prototipe Flask**: pipeline pengolahan citra, detektor YOLO/OpenCV, OCR + normalisasi NRKB, antarmuka pemindaian dan pencatatan, serta test suite |
-| `smartgate-artifacts-*/` | Artefak hasil training Colab/Kaggle (`best.pt`, `best.onnx`, `evaluation_summary.json`, `results.csv`, `confusion_matrix.png`) untuk YOLOv8n dan YOLOv11n |
+| `smartgate-artifacts-*/` | Artefak hasil training Colab/Kaggle (`best.pt`, `best.onnx`, `evaluation_summary.json`, `results.csv`, `confusion_matrix.png`) untuk YOLOv8n dan YOLO11n |
 
 ---
 
@@ -36,7 +38,7 @@ pip install -r requirements.txt
 pip install -r requirements-yolo.txt
 
 # 3. Salin/unduh bobot YOLO (`best.onnx` & `best.pt`) ke runs/detect/
-#    Prioritas otomatis: v8 Multi-Class (smartgate-colab-v8-*) -> fallback v7 (smartgate-colab-v7-*)
+#    Prioritas otomatis: dataset v8 (smartgate-colab-v8-*) -> fallback dataset v7 (smartgate-colab-v7-*)
 python tools\fetch_weights.py
 
 # 4. Jalankan server (development, produksi via Waitress, atau Docker)
@@ -138,7 +140,7 @@ Pipeline pengenalan dirancang berlapis di [`app/pipeline.py`](Tugas%20Citra%20Di
    - Memotong area atas frame kamera lebar (`SGS_DETECTION_ROI=0.05,0.35,0.95,1.0`) sebelum pra-pemrosesan agar wajah/jaket/latar atas tidak memicu false positive dan menghemat komputasi CPU.
    - Menyaring kandidat di luar zona gerbang dan memilih kendaraan terdekat kamera.
 2. **Deteksi Multi-Class Vehicle-First & Gerbang Kualitas Visual (`detect_objects` / `detect_plates`)**:
-   - Menggunakan model YOLO aktif (**default runtime prototipe CPU-only: `yolo11n` v8 Multi-Class 6 kelas via `ONNX Runtime` / `OpenCV DNN ONNX` `SGS_USE_ONNX=1` — `best.onnx` 10,67 MB dengan `ORT_ENABLE_ALL`, `SGS_YOLO_CONF=0.35`, `SGS_YOLO_IOU=0.45`, *class-aware NMS***, dapat diganti runtime ke `yolov8n` v8 `12,78 MB`) dengan fallback otomatis v7 legacy (`nc=1`) dan detektor morfologi-kontur OpenCV klasik.
+   - Menggunakan **YOLO11n pada dataset v8 (multi-class, 6 kelas)** sebagai model default runtime prototipe CPU-only via `ONNX Runtime` / `OpenCV DNN ONNX` (`SGS_USE_ONNX=1`, `best.onnx` 10,67 MB, `ORT_ENABLE_ALL`, `SGS_YOLO_CONF=0.35`, `SGS_YOLO_IOU=0.45`, *class-aware NMS*). Varian **YOLOv8n pada dataset v8** (`12,78 MB`) dapat dipilih; tersedia pula fallback otomatis untuk model legacy dataset v7 (`nc=1`) dan detektor morfologi-kontur OpenCV klasik.
    - Menjalankan **Vehicle-First Containment Gate**: hanya kandidat `0: number-plate` yang berada di dalam kotak kendaraan (`1: car`, `2: motorcycle`, `3: bus`, `4: truck`) yang diteruskan ke OCR; frame tanpa kendaraan (termasuk manusia membawa plat) langsung **Fast-Exit (`0` panggilan OCR)**.
    - Setiap kandidat plat juga lolos *geometry gate* (rasio aspek & proporsi luas), *texture gate* (tepi Canny pada kanal LAB), *plate border score*, serta *glyph plausibility*.
 3. **Penyempitan Pita Teks & Restorasi Crop (`snap_to_text_band`, `pad_crop`, `enhance_plate`, `deglare`)**:
@@ -180,11 +182,11 @@ Sistem menegakkan aturan identifikasi plat nomor kendaraan Indonesia mengacu pad
 
 ---
 
-## Perbandingan Model Detektor (v8 Multi-Class 6 Kelas — 70 Epoch, Runtime-Switchable)
+## Perbandingan Model Detektor (Dataset v8, 6 Kelas — 70 Epoch, Runtime-Switchable)
 
-Kedua model dilatih pada dataset hasil *clean rebuild* + *Teacher Audit* (`yolo11l.pt`, 102,5 dtk): **2.646 train / 294 val / 328 hold-out test** (3.268 foto, 8 kategori fisik, sesuai Perpol No. 7 Tahun 2021) dengan protokol **5-Fold Stratified Group Cross-Validation** (`dHash` 64-bit + profil 6 kelas) dan regularisasi anti-degradasi **70 epoch** (`fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) di Google Colab GPU T4. Default model pada runtime prototipe CPU-only adalah **`YOLOv11n` v8 (`best.onnx`, 10,67 MB)** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + ONNX + PaddleOCR** dan dapat diganti saat runtime dari halaman **`/training`**:
+Kedua model dilatih pada dataset hasil *clean rebuild* + *Teacher Audit* (`yolo11l.pt`, 102,5 dtk): **2.646 train / 294 val / 328 hold-out test** (3.268 foto, 8 kategori fisik, sesuai Perpol No. 7 Tahun 2021) dengan protokol **5-Fold Stratified Group Cross-Validation** (`dHash` 64-bit + profil 6 kelas) dan regularisasi anti-degradasi **70 epoch** (`fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) di Google Colab GPU T4. Default model pada runtime prototipe CPU-only adalah **`YOLO11n` pada dataset v8 (`best.onnx`, 10,67 MB)** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + ONNX + PaddleOCR** dan dapat diganti saat runtime dari halaman **`/training`**:
 
-| Metrik Evaluasi | YOLOv8n v8 (`smartgate-colab-v8-yolov8n`) | YOLOv11n v8 (`smartgate-colab-v8-yolo11n`, **Default**) | Selisih / Keterangan |
+| Metrik Evaluasi | YOLOv8n (dataset v8) (`smartgate-colab-v8-yolov8n`) | YOLO11n (dataset v8) (`smartgate-colab-v8-yolo11n`, **Default**) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
 | **Skema Kelas & Output ONNX** | 6 kelas (`[1, 10, 8400]`) | **6 kelas (`[1, 10, 8400]`)** | Paritas PyTorch ↔ ONNX: **5/5 exact match** |
 | **Ukuran Bobot (`best.pt` / `best.onnx`)** | 6,50 MB / 12,78 MB | **5,50 MB / 10,67 MB** | **Y11n 16,5% lebih kecil (ONNX)** |
@@ -198,9 +200,9 @@ Kedua model dilatih pada dataset hasil *clean rebuild* + *Teacher Audit* (`yolo1
 | **OCR Valid Format Rate (EasyOCR Colab)** | 50,19% (132/263) · E2E 54,29 ms | **51,17% (131/256) · E2E 56,07 ms (P95 149,25 ms)** | Hanya plat lolos Containment Gate *(bukan PaddleOCR produksi)* |
 | **Status Target KPI (0.98)** | `detector_target_met: false` | `detector_target_met: false` | `production_kpi_status: NOT_CLAIMED` |
 
-> **Baseline Historis v7 (1 kelas `number-plate`, 84 citra test):** `YOLOv11n v7` (`best.onnx` 10,17 MB) mencatat Val mAP@50 `86,11%`, Test mAP@50 `96,47%`, ONNX CPU `91,57 ms` avg / `105,84 ms` P95 — namun tanpa deteksi kendaraan sehingga tidak memiliki *Vehicle-First Containment Gate*. Model v8 menjadi default runtime prototipe dengan kompatibilitas mundur v7 (`nc == 1`) tetap terjaga.
+> **Baseline Historis v7 (1 kelas `number-plate`, 84 citra test):** `YOLO11n (dataset v7)` (`best.onnx` 10,17 MB) mencatat Val mAP@50 `86,11%`, Test mAP@50 `96,47%`, ONNX CPU `91,57 ms` avg / `105,84 ms` P95 — namun tanpa deteksi kendaraan sehingga tidak memiliki *Vehicle-First Containment Gate*. Model v8 menjadi default runtime prototipe dengan kompatibilitas mundur v7 (`nc == 1`) tetap terjaga.
 >
-> **Catatan Benchmark OCR:** Angka *OCR Valid Format Rate* pada tabel berasal dari benchmark **EasyOCR di Google Colab**. Pada runtime web prototipe CPU-only, aplikasi menjalankan **PaddleOCR (`PP-OCRv6_medium_rec` recognizer-only) + parser struktur TNKB/NRKB Perpol No. 7 Tahun 2021** bersama runner murni **`YOLOv11n` v8 `best.onnx`** tanpa memuat PyTorch.
+> **Catatan Benchmark OCR:** Angka *OCR Valid Format Rate* pada tabel berasal dari benchmark **EasyOCR di Google Colab**. Pada runtime web prototipe CPU-only, aplikasi menjalankan **PaddleOCR (`PP-OCRv6_medium_rec` recognizer-only) + parser struktur TNKB/NRKB Perpol No. 7 Tahun 2021** bersama runner murni **`YOLO11n` pada dataset v8 `best.onnx`** tanpa memuat PyTorch.
 
 ### Strategi Generalisasi & Cross-Validation (Mitigasi Degradasi Model)
 

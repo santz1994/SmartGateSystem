@@ -142,10 +142,11 @@ GATE_SKIP_REASON = (
 USE_ONNX = os.getenv("SGS_USE_ONNX", "1").strip().lower() not in {"0", "false", "no"}
 
 # Urutan pencarian default bobot detektor YOLO (Single-Pass ONNX, CPU-only):
-#   1. v8 Multi-Class (6 kelas, Vehicle-First, 70 epoch) — pemenang benchmark
-#      YOLOv11n v8 (Test mAP@50 77,53% [number-plate 93,54%], ONNX CPU 1-thread
-#      Avg 99,74 ms / P95 114,19 ms, ukuran 10,67 MB, paritas ONNX 5/5) lalu YOLOv8n v8.
-#   2. Artefak lokal repo (`smartgate-artifacts-Y11N` / `Y8N`, kini berisi v8).
+#   1. Dataset v8 multi-kelas (6 kelas, Vehicle-First, 70 epoch):
+#      YOLO11n adalah model default dan pemenang benchmark (Test mAP@50 77,53%
+#      [number-plate 93,54%], ONNX CPU 1-thread Avg 99,74 ms / P95 114,19 ms,
+#      ukuran 10,67 MB, paritas ONNX 5/5); YOLOv8n adalah model pembanding.
+#   2. Artefak lokal repo (`smartgate-artifacts-Y11N` / `Y8N`) untuk dataset v8.
 #   3. v7 Legacy (1 kelas number-plate) sebagai fallback kompatibilitas mundur.
 YOLO_ONNX_CANDIDATES: tuple[Path, ...] = (
     BASE_DIR / "runs" / "detect" / "smartgate-colab-v8-yolo11n" / "weights" / "best.onnx",

@@ -1,6 +1,8 @@
 # Smart Gate System — Prototype (`Tugas Citra Digital/prototype`)
 
-Prototipe aplikasi **Smart Gate System** berbasis Flask, Ultralytics **YOLOv8n / YOLOv11n**, dan **PaddleOCR / EasyOCR** dengan parser struktur **TNKB & NRKB sesuai Peraturan Kepolisian (Perpol) Nomor 7 Tahun 2021**.
+Prototipe aplikasi **Smart Gate System** berbasis Flask, Ultralytics **YOLOv8n / YOLO11n**, dan **PaddleOCR / EasyOCR** dengan parser struktur **TNKB & NRKB sesuai Peraturan Kepolisian (Perpol) Nomor 7 Tahun 2021**.
+
+> **Penamaan model:** YOLO11n adalah model default; YOLOv8n adalah model pembanding. “Dataset v8” dan `smartgate-colab-v8-*` menandai versi dataset/eksperimen multi-kelas, bukan versi arsitektur YOLO11n.
 
 > **Cakupan KP:** pembacaan plat dan digitalisasi pencatatan kendaraan. `AUTO_OPEN` adalah status keputusan aplikasi, bukan perintah aktuator. Modul `/bookings` adalah data lokal, bukan integrasi HRApp (HRGA Booking Kendaraan). Integrasi HRApp dan aktuasi gerbang fisik merupakan kemungkinan pengembangan Skripsi, bukan kapabilitas yang sudah tersedia.
 >
@@ -8,11 +10,11 @@ Prototipe aplikasi **Smart Gate System** berbasis Flask, Ultralytics **YOLOv8n /
 
 ---
 
-## 1. Benchmark Model Detektor & OCR (v8 Multi-Class 6 Kelas — 70 Epoch)
+## 1. Benchmark Model Detektor & OCR (Dataset v8, 6 Kelas — 70 Epoch)
 
 Kedua model dilatih di Google Colab (GPU Tesla T4, **70 epoch**, `fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) pada dataset bersih hasil *clean rebuild* + *Teacher Audit* (`yolo11l.pt`, 102,5 dtk): **2.646 train / 294 val / 328 hold-out test** (3.268 foto nyata, 8 kategori fisik, sesuai Perpol No. 7 Tahun 2021):
 
-| Metrik Evaluasi | YOLOv8n v8 (`smartgate-colab-v8-yolov8n`) | YOLOv11n v8 (`smartgate-colab-v8-yolo11n`, **Default**) | Selisih / Keterangan |
+| Metrik Evaluasi | YOLOv8n (dataset v8) (`smartgate-colab-v8-yolov8n`) | YOLO11n (dataset v8) (`smartgate-colab-v8-yolo11n`, **Default**) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
 | **Skema Kelas & Output ONNX** | `6 kelas` (`[1, 10, 8400]`) | **`6 kelas` (`[1, 10, 8400]`)** | Paritas PyTorch ↔ ONNX: **5/5 exact match** |
 | **Ukuran Bobot (`best.pt` / `best.onnx`)** | `6,50 MB` / `12,78 MB` | **`5,50 MB` / `10,67 MB`** | **Y11n 16,5% lebih kecil (ONNX)** |
@@ -25,11 +27,11 @@ Kedua model dilatih di Google Colab (GPU Tesla T4, **70 epoch**, `fliplr=0.0`, `
 | **OCR Valid Format Rate (EasyOCR Colab)** | `50,19%` (`132/263`) · E2E `54,29 ms` | **`51,17%` (`131/256`) · E2E `56,07 ms` (P95 `149,25 ms`)** | Hanya plat lolos Containment Gate *(bukan PaddleOCR produksi)* |
 | **Status Target KPI (0.98)** | `detector_target_met: false` | `detector_target_met: false` | `production_kpi_status: NOT_CLAIMED` |
 
-> **Catatan:** Benchmark OCR di Colab menggunakan **EasyOCR**, sedangkan runtime prototipe CPU-only dapat dijalankan dengan **Python + Flask + Waitress (`--prod`) + SQLite WAL + `YOLOv11n` v8 Multi-Class `best.onnx` + PaddleOCR (`PP-OCRv6_medium_rec`) + parser Perpol No. 7 Tahun 2021**.
+> **Catatan:** Benchmark OCR di Colab menggunakan **EasyOCR**, sedangkan runtime prototipe CPU-only dapat dijalankan dengan **Python + Flask + Waitress (`--prod`) + SQLite WAL + `YOLO11n` pada dataset v8 (multi-class) `best.onnx` + PaddleOCR (`PP-OCRv6_medium_rec`) + parser Perpol No. 7 Tahun 2021**.
 
 ### Penempatan Bobot Model (`runs/detect/` & `smartgate-artifacts-*/`)
 
-Aplikasi secara otomatis menggunakan bobot hasil training **v8 Multi-Class (6 kelas)** (`YOLO_ONNX_CANDIDATES` / `YOLO_MODEL_CANDIDATES` di [`app/config.py`](app/config.py) dan `VARIANTS` / `ONNX_VARIANTS` di [`app/detect_yolo.py`](app/detect_yolo.py)) dengan default runtime prototipe **`yolo11n`** dan prioritas **`best.onnx`** murni (`SGS_USE_ONNX=1`, tanpa memuat PyTorch) serta fallback otomatis ke `best.pt` dan kompatibilitas mundur v7 (`nc == 1`):
+Aplikasi secara otomatis menggunakan bobot hasil training pada **dataset v8 (multi-class, 6 kelas)** (`YOLO_ONNX_CANDIDATES` / `YOLO_MODEL_CANDIDATES` di [`app/config.py`](app/config.py) dan `VARIANTS` / `ONNX_VARIANTS` di [`app/detect_yolo.py`](app/detect_yolo.py)) dengan default runtime prototipe **`yolo11n`** dan prioritas **`best.onnx`** murni (`SGS_USE_ONNX=1`, tanpa memuat PyTorch) serta fallback otomatis ke `best.pt` dan kompatibilitas mundur v7 (`nc == 1`):
 1. `runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx` / `best.pt` (atau langsung dari `../../smartgate-artifacts-Y11N/`) — **default prototipe**
 2. `runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx` / `best.pt` (atau langsung dari `../../smartgate-artifacts-Y8N/`)
 

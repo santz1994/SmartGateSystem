@@ -1,4 +1,4 @@
-Kedua file notebook Jupyter (`.ipynb`) tersebut merupakan *pipeline* pelatihan dan evaluasi model deteksi objek untuk sistem **Smart Gate v8 Multi-Class (Vehicle-First)** yang dirancang berjalan di **Google Colab GPU T4**. Keduanya memiliki arsitektur alur yang identik, tetapi melatih dua varian model *student* yang berbeda untuk perbandingan adil (*apple-to-apple*): **`yolov8n.pt`** dan **`yolo11n.pt`**.
+Kedua file notebook Jupyter (`.ipynb`) tersebut merupakan *pipeline* pelatihan dan evaluasi model deteksi objek untuk sistem **Smart Gate** menggunakan **dataset v8 (multi-class, Vehicle-First)** yang dirancang berjalan di **Google Colab GPU T4**. Keduanya memiliki arsitektur alur yang identik, tetapi melatih dua varian model *student* yang berbeda untuk perbandingan adil (*apple-to-apple*): **`yolov8n.pt`** dan **`yolo11n.pt`**.
 
 Berikut adalah penjelasan menyeluruh mengenai konsep, alur teknis, cara kerja, dan hasil dari kedua notebook tersebut.
 
@@ -31,7 +31,7 @@ Tujuannya adalah menerapkan ***Vehicle-First Containment Gate***: sistem hanya a
 
 
 3. **Teacher Audit & Auto-Labeling (`yolo11l.pt`)**
-* Notebook `YOLOv11n` menjalankan tahap ini lebih dulu memakai model besar **`yolo11l.pt`** di GPU T4 selama **102,5 detik**.
+* Notebook `YOLO11n` menjalankan tahap ini lebih dulu memakai model besar **`yolo11l.pt`** di GPU T4 selama **102,5 detik**.
 
 
 * *Teacher* mengaudit folder `mobil`/`motor`/`campuran`, memindahkan gambar multi-kendaraan ke `kendaraan/campuran/` (total 867 gambar), mengisolasi foto plat *close-up* (`bw >= 0.45` atau area `>= 0.12`) agar tidak diberi label kendaraan palsu, serta mengisi label *hard-negative* pada `manusia` dan label kosong pada `pohon_dinding`.
@@ -102,7 +102,7 @@ Tujuannya adalah menerapkan ***Vehicle-First Containment Gate***: sistem hanya a
 
 ### 3. Perbandingan Hasil Kedua Notebook
 
-| Aspek / Metrik | `YOLOv8n` (`smartgate-colab-v8-yolov8n`) | `YOLOv11n` (`smartgate-colab-v8-yolo11n`) |
+| Aspek / Metrik | `YOLOv8n` (`smartgate-colab-v8-yolov8n`) | `YOLO11n` (`smartgate-colab-v8-yolo11n`) |
 | --- | --- | --- |
 | **Peran Teacher Audit** | Dilewati (memakai ZIP ter-audit) | Menjalankan audit `yolo11l.pt` (102,5 s) |
 | **Jumlah Parameter & GFLOPs** | 3.133.922 params / 8,6 GFLOPs | 2.598.266 params / 6,4 GFLOPs |
@@ -126,7 +126,7 @@ Tujuannya adalah menerapkan ***Vehicle-First Containment Gate***: sistem hanya a
 
 ### 4. Ringkasan Poin Penting untuk Presentasi / Penjelasan
 
-* **Keunggulan `YOLOv11n`:** Meskipun ukurannya lebih kecil (~17% lebih ringan di ONNX) dan jumlah parameternya lebih sedikit, **`YOLOv11n` lebih unggul** secara keseluruhan pada data *test* (`mAP@50` 0,7753 vs 0,7490) dan **~30% lebih cepat** pada inferensi CPU 1-thread (99,74 ms vs 143,86 ms).
+* **Keunggulan `YOLO11n`:** Meskipun ukurannya lebih kecil (~17% lebih ringan di ONNX) dan jumlah parameternya lebih sedikit, **`YOLO11n` lebih unggul** secara keseluruhan pada data *test* (`mAP@50` 0,7753 vs 0,7490) dan **~30% lebih cepat** pada inferensi CPU 1-thread (99,74 ms vs 143,86 ms).
 
 
 * **Kelemahan Data (Kelas `bus`):** Kedua model memiliki `mAP@50` rendah pada kelas `bus` (0,2312 pada Y8N dan 0,4112 pada Y11N) karena jumlah sampel yang sangat minim (hanya 16 gambar di kategori `bus` dan 8 *instance* di data `test/`).

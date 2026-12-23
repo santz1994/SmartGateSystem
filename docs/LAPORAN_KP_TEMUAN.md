@@ -37,7 +37,7 @@
 
 | Komponen | Versi / Keterangan |
 | :--- | :--- |
-| Deteksi kendaraan & plat | **YOLOv11n v8 Multi-Class (6 kelas)** (default prototipe, `best.onnx` `10,67 MB`, *Vehicle-First Containment Gate*) / YOLOv8n v8 (`12,78 MB`) via ONNX (`onnxruntime` atau `cv2.dnn.readNetFromONNX`; kompatibel mundur v7 `nc=1`) |
+| Deteksi kendaraan & plat | **YOLO11n pada dataset v8 (multi-class, 6 kelas)** (default prototipe, `best.onnx` `10,67 MB`, *Vehicle-First Containment Gate*) / **YOLOv8n pada dataset v8** (`12,78 MB`) via ONNX (`onnxruntime` atau `cv2.dnn.readNetFromONNX`; kompatibel mundur v7 `nc=1`) |
 | OCR | PaddleOCR (`PP-OCRv6_medium_rec` jalur cepat), murni CPU (`SGS_ENABLE_SECONDARY_OCR=0` default untuk mencegah *dual-runtime RAM bloat*) |
 | Web server | Flask (dev) / Waitress (`--prod`) |
 | Database | SQLite (WAL) |
@@ -138,13 +138,13 @@ yang tercatat, bukan jaminan akurasi di lapangan. Detail audit tersedia di
 
 Seluruh grafik akademis dan visualisasi pengolahan citra nyata tersimpan di [`images/laporan_kp/`](images/laporan_kp/) dengan katalog caption siap salin pada [`DAFTAR_GAMBAR_KP.md`](images/laporan_kp/DAFTAR_GAMBAR_KP.md) (dihasilkan secara reprodusibel oleh `Tugas Citra Digital/prototype/tools/generate_kp_figures.py`):
 
-- **Gambar 4.1 — Perbandingan Head-to-Head YOLOv11n v8 vs YOLOv8n v8:**
-  ![Perbandingan YOLOv11n v8 vs YOLOv8n v8](images/laporan_kp/01_perbandingan_yolov11n_vs_yolov8n_v8.png)
-- **Gambar 4.2 — Kurva Pelatihan 70 Epoch YOLOv11n v8:**
-  ![Kurva Pelatihan YOLOv11n v8](images/laporan_kp/02_kurva_training_yolov11n_v8.png)
+- **Gambar 4.1 — Perbandingan Head-to-Head YOLO11n (dataset v8) vs YOLOv8n (dataset v8):**
+  ![Perbandingan YOLO11n (dataset v8) vs YOLOv8n (dataset v8)](images/laporan_kp/01_perbandingan_yolo11n_vs_yolov8n_dataset_v8.png)
+- **Gambar 4.2 — Kurva Pelatihan 70 Epoch YOLO11n (dataset v8):**
+  ![Kurva Pelatihan YOLO11n (dataset v8)](images/laporan_kp/02_kurva_training_yolo11n_dataset_v8.png)
 - **Gambar 4.3 — Evaluasi mAP@50 & mAP@50-95 Per Kelas (6 Kelas):**
-  ![mAP50 Per Kelas YOLOv11n v8](images/laporan_kp/03_map50_per_kelas_yolov11n_v8.png)
-- **Gambar 4.4 & 4.5 — Confusion Matrix Resmi v8:** [`04_confusion_matrix_yolov11n_v8.png`](images/laporan_kp/04_confusion_matrix_yolov11n_v8.png) · [`05_confusion_matrix_yolov8n_v8.png`](images/laporan_kp/05_confusion_matrix_yolov8n_v8.png)
+  ![mAP50 Per Kelas YOLO11n (dataset v8)](images/laporan_kp/03_map50_per_kelas_yolo11n_dataset_v8.png)
+- **Gambar 4.4 & 4.5 — Matriks Konfusi Model pada Dataset v8:** [`04_confusion_matrix_yolo11n_dataset_v8.png`](images/laporan_kp/04_confusion_matrix_yolo11n_dataset_v8.png) · [`05_confusion_matrix_yolov8n_dataset_v8.png`](images/laporan_kp/05_confusion_matrix_yolov8n_dataset_v8.png)
 - **Gambar 4.6 — Benchmark Latensi CPU Lokal (`opencv-dnn-onnx` vs `onnxruntime` & Approach vs Gate Plat-Only):**
   ![Benchmark Latensi CPU Lokal](images/laporan_kp/06_benchmark_latensi_cpu_lokal.png)
 - **Gambar 4.7 — Tahapan Pengolahan Citra Nyata TNKB (Mobil & Sepeda Motor):**
@@ -158,7 +158,7 @@ Seluruh grafik akademis dan visualisasi pengolahan citra nyata tersimpan di [`im
 
 1. **Gunakan PC/laptop khusus minimal 16 GB RAM** — beban utama bukan deteksi,
    melainkan OCR di CPU. Perangkat uji (12 GB) sudah berada di batas.
-2. **Pertahankan mode ONNX (`SGS_USE_ONNX=1`, default aktif)** — model deteksi v8 Multi-Class (6 kelas) `best.onnx` (**`10,67 MB` YOLOv11n v8 default** — `99,74 ms` avg / `114,19 ms` P95 di CPU 1-thread, *Vehicle-First Fast-Exit* pada non-kendaraan; atau `12,78 MB` YOLOv8n v8 — `143,86 ms` avg / `171,60 ms` P95) kini berjalan otomatis tanpa PyTorch; bila dibutuhkan latensi lebih rendah pada beban multi-kamera tinggi, tambahkan akselerator GPU kecil / NPU.
+2. **Pertahankan mode ONNX (`SGS_USE_ONNX=1`, default aktif)** — model deteksi default **YOLO11n pada dataset v8 (6 kelas)** (`best.onnx`, `10,67 MB`, `99,74 ms` avg / `114,19 ms` P95 di CPU 1-thread, *Vehicle-First Fast-Exit* pada non-kendaraan); varian pembanding **YOLOv8n pada dataset v8** berukuran `12,78 MB` (`143,86 ms` avg / `171,60 ms` P95). Keduanya berjalan tanpa PyTorch; untuk beban multi-kamera tinggi, tambahkan akselerator GPU kecil / NPU.
 3. **Kamera Logitech C920 sudah memadai**; yang krusial adalah **pencahayaan dan
    sudut**: usahakan plat terisi ±70% lebar frame, tidak menyorot layar.
 4. Interval auto scan **1,5 detik kini tercapai** setelah optimasi (scan cepat

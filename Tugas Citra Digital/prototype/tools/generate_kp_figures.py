@@ -15,10 +15,10 @@ from __future__ import annotations
 
 import csv
 import json
-import shutil
 import statistics
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,7 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 
 from app import config, detect_yolo, ocr, pipeline, service, vehicles  # noqa: E402
 
@@ -116,8 +117,9 @@ def _add_bar_labels(ax: Any, bars: Any, fmt: str = "{:.2f}", dy: float = 0.015) 
         )
 
 
-def fig_01_comparison(s11: dict[str, Any], s8: dict[str, Any]) -> Path:
-    """01_perbandingan_yolov11n_vs_yolov8n_v8.png"""
+def fig_01_comparison(s11: dict[str, Any], s8: dict[str, Any], epoch_count: int) -> Path:
+    """01_perbandingan_yolo11n_vs_yolov8n_dataset_v8.png"""
+    test_images = int(s11["test"]["images"])
     fig, axes = plt.subplots(1, 3, figsize=(13.2, 4.7), gridspec_kw={"width_ratios": [1.55, 1.15, 0.75]})
     c11, c8 = "#1d4ed8", "#64748b"
 
@@ -136,8 +138,8 @@ def fig_01_comparison(s11: dict[str, Any], s8: dict[str, Any]) -> Path:
     ]
     x = np.arange(len(labels_a))
     w = 0.35
-    b1 = ax.bar(x - w / 2, v11_a, w, label="YOLOv11n v8 (Default)", color=c11)
-    b2 = ax.bar(x + w / 2, v8_a, w, label="YOLOv8n v8 (Pembanding)", color=c8)
+    b1 = ax.bar(x - w / 2, v11_a, w, label="YOLO11n (Default)", color=c11)
+    b2 = ax.bar(x + w / 2, v8_a, w, label="YOLOv8n (Pembanding)", color=c8)
     ax.set_ylim(0, 108)
     ax.set_ylabel("Persentase (%)")
     ax.set_title("(a) Akurasi Deteksi mAP@50")
@@ -153,8 +155,8 @@ def fig_01_comparison(s11: dict[str, Any], s8: dict[str, Any]) -> Path:
     v11_b = [s11["onnx_cpu_benchmark"]["avg_ms"], s11["onnx_cpu_benchmark"]["p95_ms"]]
     v8_b = [s8["onnx_cpu_benchmark"]["avg_ms"], s8["onnx_cpu_benchmark"]["p95_ms"]]
     x_b = np.arange(len(labels_b))
-    b1 = ax.bar(x_b - w / 2, v11_b, w, label="YOLOv11n v8", color=c11)
-    b2 = ax.bar(x_b + w / 2, v8_b, w, label="YOLOv8n v8", color=c8)
+    b1 = ax.bar(x_b - w / 2, v11_b, w, label="YOLO11n", color=c11)
+    b2 = ax.bar(x_b + w / 2, v8_b, w, label="YOLOv8n", color=c8)
     ax.set_ylim(0, max(v8_b) * 1.22)
     ax.set_ylabel("Waktu Inferensi (ms)")
     ax.set_title("(b) Latensi ONNX CPU 1-Thread")
@@ -167,28 +169,30 @@ def fig_01_comparison(s11: dict[str, Any], s8: dict[str, Any]) -> Path:
     ax = axes[2]
     v11_mb = s11["onnx_cpu_benchmark"]["model_mb"]
     v8_mb = s8["onnx_cpu_benchmark"]["model_mb"]
-    b_sz = ax.bar(["YOLOv11n\nv8", "YOLOv8n\nv8"], [v11_mb, v8_mb], width=0.52, color=[c11, c8])
+    b_sz = ax.bar(["YOLO11n", "YOLOv8n"], [v11_mb, v8_mb], width=0.52, color=[c11, c8])
     ax.set_ylim(0, max(v11_mb, v8_mb) * 1.25)
     ax.set_ylabel("Ukuran Berkas (MB)")
     ax.set_title("(c) Ukuran ONNX")
     _add_bar_labels(ax, b_sz, "{:.2f} MB", dy=0.02)
 
     fig.suptitle(
-        "Perbandingan Head-to-Head YOLOv11n v8 vs YOLOv8n v8 (6 Kelas, 70 Epoch, 328 Citra Hold-Out Test)",
+        f"Perbandingan Model YOLO11n dan YOLOv8n pada Dataset v8 "
+        f"({epoch_count} Epoch, {test_images} Citra Hold-Out Test)",
         fontsize=12.5,
         fontweight="bold",
         y=0.99,
     )
     fig.tight_layout(rect=[0, 0, 1, 0.94])
-    out = OUT_DIR / "01_perbandingan_yolov11n_vs_yolov8n_v8.png"
+    out = OUT_DIR / "01_perbandingan_yolo11n_vs_yolov8n_dataset_v8.png"
     fig.savefig(out, dpi=DPI)
     plt.close(fig)
     return out
 
 
 def fig_02_training_curve(rows: list[dict[str, float]]) -> Path:
-    """02_kurva_training_yolov11n_v8.png"""
+    """02_kurva_training_yolo11n_dataset_v8.png"""
     epochs = [int(r["epoch"]) for r in rows]
+    close_mosaic_epoch = max(1, max(epochs) - 10)
     tr_box = [r["train/box_loss"] for r in rows]
     tr_cls = [r["train/cls_loss"] for r in rows]
     tr_dfl = [r["train/dfl_loss"] for r in rows]
@@ -215,7 +219,7 @@ def fig_02_training_curve(rows: list[dict[str, float]]) -> Path:
     ax1.plot(epochs, vl_cls, color="#dc2626", lw=1.6, ls="--", label="Val cls_loss")
     ax1.plot(epochs, tr_dfl, color="#059669", lw=1.6, label="Train dfl_loss")
     ax1.plot(epochs, vl_dfl, color="#059669", lw=1.4, ls="--", label="Val dfl_loss")
-    ax1.axvline(60, color="#f59e0b", ls=":", lw=1.5, label="Close Mosaic (Epoch 60)")
+    ax1.axvline(close_mosaic_epoch, color="#f59e0b", ls=":", lw=1.5, label=f"Close Mosaic (Epoch {close_mosaic_epoch})")
     ax1.axvline(best_epoch, color="#0f172a", ls="-.", lw=1.3, label=f"Best Fitness (Epoch {best_epoch})")
     ax1.set_xlabel("Epoch")
     ax1.set_ylabel("Nilai Loss")
@@ -228,7 +232,7 @@ def fig_02_training_curve(rows: list[dict[str, float]]) -> Path:
     ax2.plot(epochs, m5095, color="#0f766e", lw=2.0, label="mAP@50-95")
     ax2.plot(epochs, prec, color="#d97706", lw=1.5, ls="--", label="Precision")
     ax2.plot(epochs, rec, color="#7c3aed", lw=1.5, ls="--", label="Recall")
-    ax2.axvline(60, color="#f59e0b", ls=":", lw=1.5, label="Close Mosaic (Epoch 60)")
+    ax2.axvline(close_mosaic_epoch, color="#f59e0b", ls=":", lw=1.5, label=f"Close Mosaic (Epoch {close_mosaic_epoch})")
     ax2.axvline(best_epoch, color="#0f172a", ls="-.", lw=1.3, label=f"Best Fitness (Epoch {best_epoch})")
     ax2.scatter([best_epoch], [m50[best_idx]], color="#1d4ed8", s=45, zorder=5)
     ax2.annotate(
@@ -248,20 +252,22 @@ def fig_02_training_curve(rows: list[dict[str, float]]) -> Path:
     ax2.legend(loc="lower right", ncol=2, fontsize=8)
 
     fig.suptitle(
-        "Kurva Pelatihan YOLOv11n v8 Multi-Class (70 Epoch, 5-Fold Stratified Group CV Fold 0)",
+        f"Kurva Pelatihan YOLO11n pada Dataset v8 "
+        f"(Multi-Class, {len(epochs)} Epoch, 5-Fold Stratified Group CV Fold 0)",
         fontsize=12.5,
         fontweight="bold",
         y=0.99,
     )
     fig.tight_layout(rect=[0, 0, 1, 0.94])
-    out = OUT_DIR / "02_kurva_training_yolov11n_v8.png"
+    out = OUT_DIR / "02_kurva_training_yolo11n_dataset_v8.png"
     fig.savefig(out, dpi=DPI)
     plt.close(fig)
     return out
 
 
 def fig_03_per_class(s11: dict[str, Any]) -> Path:
-    """03_map50_per_kelas_yolov11n_v8.png"""
+    """03_map50_per_kelas_yolo11n_dataset_v8.png"""
+    test_images = int(s11["test"]["images"])
     classes = ["number-plate", "car", "motorcycle", "person", "truck", "bus"]
     labels = ["number-plate\n(Plat Nomor)", "car\n(Mobil)", "motorcycle\n(Motor)", "person\n(Manusia)", "truck\n(Truk)", "bus\n(Bus)"]
     val_50 = [s11["val_per_class"][c]["mAP50"] * 100.0 for c in classes]
@@ -275,7 +281,7 @@ def fig_03_per_class(s11: dict[str, Any]) -> Path:
     x = np.arange(len(classes))
     w = 0.26
     b1 = ax.bar(x - w, val_50, w, label="Val mAP@50", color="#93c5fd", edgecolor="#2563eb", lw=0.6)
-    b2 = ax.bar(x, tst_50, w, label="Test mAP@50 (328 citra)", color="#1d4ed8")
+    b2 = ax.bar(x, tst_50, w, label=f"Test mAP@50 ({test_images} citra)", color="#1d4ed8")
     b3 = ax.bar(x + w, tst_95, w, label="Test mAP@50-95", color="#0f766e")
 
     ax.axhline(macro_all, color="#dc2626", ls="--", lw=1.5, label=f"Rata-rata Makro Test 6 Kelas ({macro_all:.2f}%)")
@@ -285,31 +291,32 @@ def fig_03_per_class(s11: dict[str, Any]) -> Path:
     ax.set_ylabel("mAP (%)")
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
-    ax.set_title("Evaluasi mAP@50 dan mAP@50-95 Per Kelas — YOLOv11n v8 Multi-Class (Val vs Hold-Out Test)")
+    ax.set_title("Evaluasi mAP@50 dan mAP@50-95 Per Kelas — YOLO11n, Dataset v8 (Val vs Hold-Out Test)")
     ax.legend(loc="upper right", ncol=2, fontsize=8.5)
     _add_bar_labels(ax, b1, "{:.1f}", dy=0.015)
     _add_bar_labels(ax, b2, "{:.1f}", dy=0.015)
     _add_bar_labels(ax, b3, "{:.1f}", dy=0.015)
 
     fig.tight_layout()
-    out = OUT_DIR / "03_map50_per_kelas_yolov11n_v8.png"
+    out = OUT_DIR / "03_map50_per_kelas_yolo11n_dataset_v8.png"
     fig.savefig(out, dpi=DPI)
     plt.close(fig)
     return out
 
 
 def copy_confusion_matrices() -> tuple[Path, Path]:
-    """04_confusion_matrix_yolov11n_v8.png & 05_confusion_matrix_yolov8n_v8.png"""
+    """Copy v8-dataset confusion matrices and normalize their print DPI."""
     src11 = Y11_DIR / "confusion_matrix.png"
     if not src11.is_file():
         src11 = REPO_ROOT / "smartgate-artifacts-Y11N" / "confusion_matrix.png"
     src8 = Y8_DIR / "confusion_matrix.png"
     if not src8.is_file():
         src8 = REPO_ROOT / "smartgate-artifacts-Y8N" / "confusion_matrix.png"
-    dst11 = OUT_DIR / "04_confusion_matrix_yolov11n_v8.png"
-    dst8 = OUT_DIR / "05_confusion_matrix_yolov8n_v8.png"
-    shutil.copy2(src11, dst11)
-    shutil.copy2(src8, dst8)
+    dst11 = OUT_DIR / "04_confusion_matrix_yolo11n_dataset_v8.png"
+    dst8 = OUT_DIR / "05_confusion_matrix_yolov8n_dataset_v8.png"
+    for source, destination in ((src11, dst11), (src8, dst8)):
+        with Image.open(source) as image:
+            image.save(destination, dpi=(DPI, DPI))
     return dst11, dst8
 
 
@@ -390,6 +397,7 @@ def benchmark_local_cpu() -> dict[str, Any]:
 
     return {
         "active_runtime": st.get("runtime"),
+        "ocr_backend": ocr.active_backend(),
         "sample_detector": sample_img_path.name,
         "sample_pipeline": veh_img_path.name,
         "opencv_dnn_onnx": _stats(t_cv),
@@ -444,7 +452,7 @@ def fig_06_local_cpu_benchmark(bench: dict[str, Any]) -> Path:
     _add_bar_labels(ax2, b4, "{:.1f} ms", dy=0.018)
 
     fig.suptitle(
-        "Pengukuran Latensi Nyata CPU Lokal — YOLOv11n v8 ONNX + PaddleOCR",
+        f"Pengukuran Latensi CPU Lokal — YOLO11n ONNX + {bench.get('ocr_backend', 'OCR')}",
         fontsize=12.5,
         fontweight="bold",
         y=0.99,
@@ -546,7 +554,7 @@ def fig_07_pipeline_tnkb(car_s: dict[str, Any], moto_s: dict[str, Any]) -> Path:
     """07_pipeline_pengolahan_citra_tnkb.png"""
     fig, axes = plt.subplots(2, 4, figsize=(14.0, 6.8), gridspec_kw={"width_ratios": [1.4, 1.0, 1.0, 1.15]})
     col_titles = [
-        "1. Citra Asli + Deteksi YOLO v8",
+        "1. Citra Asli + Deteksi YOLO11n",
         "2. Crop Plat Nomor (Tight Padding)",
         "3. Pre-processing / Enhancement",
         "4. Hasil PaddleOCR + Perpol 7/2021",
@@ -617,8 +625,9 @@ def fig_07_pipeline_tnkb(car_s: dict[str, Any], moto_s: dict[str, Any]) -> Path:
             for c_idx, title in enumerate(col_titles):
                 axes[0, c_idx].set_title(title, fontsize=10.5, fontweight="bold", pad=8)
 
+    ocr_backends = sorted({str(s["frame"].ocr_backend or "OCR") for s in (car_s, moto_s)})
     fig.suptitle(
-        "Tahapan Pengolahan Citra Nyata & Pembacaan TNKB (YOLOv11n v8 ONNX + PaddleOCR + Perpol No. 7 Tahun 2021)",
+        f"Tahapan Pengolahan Citra & Pembacaan TNKB (YOLO11n ONNX + {' / '.join(ocr_backends)} + Perpol No. 7 Tahun 2021)",
         fontsize=12.5,
         fontweight="bold",
         y=0.99,
@@ -707,7 +716,7 @@ def fig_08_vehicle_first_and_gate_mode(car_s: dict[str, Any]) -> Path:
         )
 
     fig.suptitle(
-        "Perbandingan Skenario Deteksi Nyata: Vehicle-First Gate (Approach) vs Fast-Exit vs Mode Plat-Only (Gate)",
+        "Perbandingan Skenario Pengolahan Citra: Vehicle-First vs Fast-Exit vs Mode Plat-Only",
         fontsize=12.2,
         fontweight="bold",
         y=0.99,
@@ -730,44 +739,151 @@ def _img_meta(path: Path) -> tuple[str, str]:
     return f"{size_kb:.1f} KB", res
 
 
-def write_catalog(files: list[Path], bench: dict[str, Any], s11: dict[str, Any], s8: dict[str, Any]) -> Path:
-    """Buat docs/images/laporan_kp/DAFTAR_GAMBAR_KP.md."""
-    meta = {p.name: _img_meta(p) for p in files}
-    lines = [
-        "# Daftar Gambar & Grafik Akademik — Laporan Kerja Praktik",
-        "",
-        "Seluruh grafik dan visualisasi di direktori ini dihasilkan secara reprodusibel oleh",
-        "`Tugas Citra Digital/prototype/tools/generate_kp_figures.py` pada resolusi **300 DPI**",
-        "(latar putih/terang siap cetak ke Microsoft Word / PDF) menggunakan metrik aktual",
-        "`evaluation_summary.json`, `results.csv`, benchmark CPU lokal nyata, serta foto kendaraan",
-        "nyata dari `plat-nomor/test/` dan `dataset_extra/no_plates/`.",
-        "",
-        "## 1. Tabel Gambar Siap Pakai (Otomatis Dihasilkan)",
-        "",
-        "| No. Gambar | Nama Berkas | Ukuran | Resolusi | Penempatan Bab / Sub-bab | Caption Akademik & Narasi Singkat Siap Salin |",
-        "| :--- | :--- | ---: | ---: | :--- | :--- |",
-        f"| **Gambar 4.1** | `01_perbandingan_yolov11n_vs_yolov8n_v8.png` | {meta['01_perbandingan_yolov11n_vs_yolov8n_v8.png'][0]} | {meta['01_perbandingan_yolov11n_vs_yolov8n_v8.png'][1]} | Bab IV — Evaluasi Model Detektor | **Perbandingan Performa YOLOv11n v8 vs YOLOv8n v8 (6 Kelas, 70 Epoch).** YOLOv11n v8 unggul pada akurasi hold-out test ({s11['test']['mAP50']*100:.2f}% vs {s8['test']['mAP50']*100:.2f}%), deteksi plat nomor ({s11['test_per_class']['number-plate']['mAP50']*100:.2f}% vs {s8['test_per_class']['number-plate']['mAP50']*100:.2f}%), kecepatan inferensi ONNX CPU 1-thread ({s11['onnx_cpu_benchmark']['avg_ms']:.2f} ms vs {s8['onnx_cpu_benchmark']['avg_ms']:.2f} ms), dan ukuran bobot ({s11['onnx_cpu_benchmark']['model_mb']:.2f} MB vs {s8['onnx_cpu_benchmark']['model_mb']:.2f} MB). |",
-        f"| **Gambar 4.2** | `02_kurva_training_yolov11n_v8.png` | {meta['02_kurva_training_yolov11n_v8.png'][0]} | {meta['02_kurva_training_yolov11n_v8.png'][1]} | Bab IV — Hasil Pelatihan Model | **Kurva Pelatihan 70 Epoch YOLOv11n v8 Multi-Class (5-Fold Stratified Group CV Fold 0).** Penurunan *box_loss*, *cls_loss*, dan *dfl_loss* berlangsung stabil tanpa gejala *overfitting* akut, dengan stabilisasi tambahan setelah fase *Close Mosaic* dan pencapaian *Best Fitness* optimal. |",
-        f"| **Gambar 4.3** | `03_map50_per_kelas_yolov11n_v8.png` | {meta['03_map50_per_kelas_yolov11n_v8.png'][0]} | {meta['03_map50_per_kelas_yolov11n_v8.png'][1]} | Bab IV — Analisis Akurasi Per Kelas | **Evaluasi mAP@50 dan mAP@50-95 Per Kelas YOLOv11n v8.** Empat kelas inti (`number-plate` 93,54%, `car` 89,09%, `motorcycle` 89,12%, `person` 81,37%) mencapai performa tinggi; rata-rata 5 kelas utama tanpa `bus` mencapai 84,81%, sedangkan rata-rata makro 6 kelas (77,53%) dipengaruhi kelangkaan sampel kelas `bus` (16 foto latih). |",
-        f"| **Gambar 4.4** | `04_confusion_matrix_yolov11n_v8.png` | {meta['04_confusion_matrix_yolov11n_v8.png'][0]} | {meta['04_confusion_matrix_yolov11n_v8.png'][1]} | Bab IV — Confusion Matrix | **Confusion Matrix YOLOv11n v8 Multi-Class (Default Produksi).** Menunjukkan proporsi prediksi benar tinggi pada kelas `number-plate`, `car`, `motorcycle`, dan `person` dengan tingkat kebocoran *false positive* latar belakang yang terkendali. |",
-        f"| **Gambar 4.5** | `05_confusion_matrix_yolov8n_v8.png` | {meta['05_confusion_matrix_yolov8n_v8.png'][0]} | {meta['05_confusion_matrix_yolov8n_v8.png'][1]} | Bab IV — Confusion Matrix Pembanding | **Confusion Matrix YOLOv8n v8 Multi-Class (Varian Pembanding).** Digunakan sebagai pembanding *head-to-head* terhadap YOLOv11n v8 pada dataset dan split 5-Fold yang 100% identik. |",
-        f"| **Gambar 4.6** | `06_benchmark_latensi_cpu_lokal.png` | {meta['06_benchmark_latensi_cpu_lokal.png'][0]} | {meta['06_benchmark_latensi_cpu_lokal.png'][1]} | Bab IV — Pengujian Kinerja CPU Lokal | **Benchmark Latensi Inferensi Nyata pada CPU Lokal (Dell Inspiron 5570 i5-8250U).** Pemasangan `onnxruntime` (`ORT_ENABLE_ALL`) memangkas latensi detektor dari {bench['opencv_dnn_onnx']['avg_ms']:.2f} ms (P95 {bench['opencv_dnn_onnx']['p95_ms']:.2f} ms) menjadi {bench['onnxruntime']['avg_ms']:.2f} ms (P95 {bench['onnxruntime']['p95_ms']:.2f} ms), serta mode cepat (`MAX_OCR_CALLS_FAST=1`) menjaga latensi frame end-to-end tetap responsif pada mode *approach* ({bench['pipeline_approach_fast']['avg_ms']:.1f} ms) maupun mode *gate* Plat-Only ({bench['pipeline_gate_plate_only_fast']['avg_ms']:.1f} ms). |",
-        f"| **Gambar 4.7** | `07_pipeline_pengolahan_citra_tnkb.png` | {meta['07_pipeline_pengolahan_citra_tnkb.png'][0]} | {meta['07_pipeline_pengolahan_citra_tnkb.png'][1]} | Bab III / IV — Pipeline Pengolahan Citra | **Visualisasi Tahapan Pengolahan Citra Nyata TNKB (Mobil & Sepeda Motor).** Memperlihatkan alur dari deteksi *single-pass* YOLOv11n v8 ONNX, pemotongan plat ketat (*tight padding* 8% X / 10% Y), peningkatan kontras (CLAHE + bilateral + median + unsharp), hingga pembacaan PaddleOCR dan validasi format NRKB sesuai Perpol No. 7 Tahun 2021. |",
-        f"| **Gambar 4.8** | `08_uji_vehicle_first_dan_gate_mode.png` | {meta['08_uji_vehicle_first_dan_gate_mode.png'][0]} | {meta['08_uji_vehicle_first_dan_gate_mode.png'][1]} | Bab IV — Pengujian Gate & Mode Kamera | **Perbandingan Skenario Operasional Nyata:** (a) Kamera *approach* dengan *Vehicle-First Containment Gate* aktif meneruskan plat di dalam kotak kendaraan ke OCR; (b) Objek non-kendaraan/manusia ditolak melalui *Fast-Exit* dengan **0 panggilan OCR**; (c) Kamera depan *gate* dalam mode Plat-Only (`object_detect=0`) langsung mendeteksi dan membaca plat *close-up* tanpa overhead kotak kendaraan. |",
-        "",
-        "## 2. Checklist Tangkapan Layar UI Aktual (Manual — 1440×900)",
-        "",
-        "Karena headless browser (`playwright`/`selenium`) tidak terpasang di lingkungan `.venv` lokal, ambil tangkapan layar antarmuka web berikut pada resolusi **1440×900** (server dijalankan via `python run.py --prod`) dan simpan di folder ini dengan nama persis seperti di bawah:",
-        "",
-        "| No. Gambar | Nama Berkas Target | Rute / Skenario | Keterangan Penempatan KP |",
-        "| :--- | :--- | :--- | :--- |",
-        "| **Gambar 4.9** | `09_ui_camera_modal_terdaftar.png` | `/camera` — Scan plat terdaftar (conf ≥ 77%) | Bab IV — Modal Konfirmasi 1-Klik Kendaraan Terdaftar (`AUTO_OPEN`). |",
-        "| **Gambar 4.10** | `10_ui_camera_modal_tidak_terdaftar.png` | `/camera` — Scan plat tak terdaftar (conf ≥ 77%) | Bab IV — Modal Keputusan Satpam (`Bypass` / `Reject`) + referensi Jadwal HRGA. |",
-        "| **Gambar 4.11** | `11_ui_vehicles.png` | `/vehicles` | Bab IV — Manajemen Master Kendaraan & pencarian status aktif. |",
-        "| **Gambar 4.12** | `12_ui_bookings.png` | `/bookings` (login `hrga1` & mode *read-only* `satpam1`) | Bab IV — Manajemen Jadwal / Izin HRGA & verifikasi *read-only* Satpam. |",
-        "| **Gambar 4.13** | `13_ui_logs.png` | `/logs` & `/training` | Bab IV — Audit Log Kendaraan Terpadu, panel *Di Dalam Area*, & pemilih model v8. |",
-        "",
+def write_catalog(
+    files: list[Path],
+    bench: dict[str, Any],
+    s11: dict[str, Any],
+    s8: dict[str, Any],
+    *,
+    epoch_count: int,
+) -> Path:
+    """Write the figure catalog and link the separately maintained UI gallery."""
+    meta = {path.name: _img_meta(path) for path in files}
+    test_images = int(s11["test"]["images"])
+    test_per_class = s11["test_per_class"]
+    class_names = list(test_per_class)
+    class_count = len(class_names)
+    macro_without_bus = statistics.mean(
+        float(test_per_class[name]["mAP50"]) * 100.0
+        for name in class_names
+        if name != "bus"
+    )
+    ocr_label = str(bench.get("ocr_backend") or "OCR backend aktif")
+    wib = timezone(timedelta(hours=7))
+    generated_at = datetime.now(timezone.utc).astimezone(wib).strftime("%Y-%m-%d %H:%M WIB")
+    source_paths = [
+        Y11_DIR / "evaluation_summary.json",
+        Y8_DIR / "evaluation_summary.json",
+        Y11_DIR / "results.csv",
     ]
+    source_mtime = max(path.stat().st_mtime for path in source_paths if path.is_file())
+    source_date = datetime.fromtimestamp(source_mtime, timezone.utc).astimezone(wib).strftime("%Y-%m-%d")
+
+    figure_rows = [
+        (
+            "4.1",
+            "01_perbandingan_yolo11n_vs_yolov8n_dataset_v8.png",
+            "Bab IV — Evaluasi Model Detektor",
+            f"Perbandingan metrik tersimpan YOLO11n dan YOLOv8n pada dataset v8 ({class_count} kelas, "
+            f"{epoch_count} epoch, {test_images} citra hold-out). mAP@50 test: "
+            f"{s11['test']['mAP50'] * 100:.2f}% vs {s8['test']['mAP50'] * 100:.2f}%; "
+            f"mAP@50 kelas plat nomor: "
+            f"{test_per_class['number-plate']['mAP50'] * 100:.2f}% vs "
+            f"{s8['test_per_class']['number-plate']['mAP50'] * 100:.2f}%; "
+            f"latensi ONNX CPU: {s11['onnx_cpu_benchmark']['avg_ms']:.2f} ms vs "
+            f"{s8['onnx_cpu_benchmark']['avg_ms']:.2f} ms.",
+        ),
+        (
+            "4.2",
+            "02_kurva_training_yolo11n_dataset_v8.png",
+            "Bab IV — Hasil Pelatihan Model",
+            f"Kurva train/validation YOLO11n pada dataset v8 selama {epoch_count} epoch pada eksperimen "
+            "Fold 0. Kurva ini menggambarkan proses training; evaluasi akhir tetap mengacu "
+            "pada metrik validation dan hold-out test.",
+        ),
+        (
+            "4.3",
+            "03_map50_per_kelas_yolo11n_dataset_v8.png",
+            "Bab IV — Analisis Akurasi Per Kelas",
+            f"Perbandingan mAP@50 dan mAP@50-95 pada validation dan {test_images} citra test. "
+            f"mAP@50 test: plat nomor {test_per_class['number-plate']['mAP50'] * 100:.2f}%, "
+            f"mobil {test_per_class['car']['mAP50'] * 100:.2f}%, "
+            f"sepeda motor {test_per_class['motorcycle']['mAP50'] * 100:.2f}%; "
+            f"rerata makro semua kelas {s11['test']['mAP50'] * 100:.2f}% dan rerata tanpa bus "
+            f"{macro_without_bus:.2f}%.",
+        ),
+        (
+            "4.4",
+            "04_confusion_matrix_yolo11n_dataset_v8.png",
+            "Bab IV — Confusion Matrix Model Prototipe",
+            "Matriks konfusi YOLO11n pada dataset v8 dan split evaluasi yang tersimpan; dibaca bersama "
+            "mAP dan metrik per kelas, bukan sebagai klaim akurasi lapangan.",
+        ),
+        (
+            "4.5",
+            "05_confusion_matrix_yolov8n_dataset_v8.png",
+            "Bab IV — Confusion Matrix Pembanding",
+            "Matriks konfusi YOLOv8n pada dataset v8 dari artefak eksperimen pembanding.",
+        ),
+        (
+            "4.6",
+            "06_benchmark_latensi_cpu_lokal.png",
+            "Bab IV — Benchmark CPU Lokal",
+            f"Benchmark lokal saat grafik dibuat. Latensi ONNX CPU berubah dari "
+            f"{bench['opencv_dnn_onnx']['avg_ms']:.2f} ms menjadi "
+            f"{bench['onnxruntime']['avg_ms']:.2f} ms; mode approach "
+            f"{bench['pipeline_approach_fast']['avg_ms']:.1f} ms dan mode gate Plat-Only "
+            f"{bench['pipeline_gate_plate_only_fast']['avg_ms']:.1f} ms. Hasil bergantung "
+            "pada perangkat dan kondisi pengujian.",
+        ),
+        (
+            "4.7",
+            "07_pipeline_pengolahan_citra_tnkb.png",
+            "Bab III / IV — Pipeline Pembacaan Plat",
+            f"Contoh tahapan deteksi, crop, enhancement, OCR ({ocr_label}), dan validasi NRKB "
+            "pada citra dataset. Ini bukan rekaman uji lokasi.",
+        ),
+        (
+            "4.8",
+            "08_uji_vehicle_first_dan_gate_mode.png",
+            "Bab IV — Skenario Pengolahan Citra",
+            "Contoh Vehicle-First, fast-exit non-kendaraan, dan mode deteksi plat-saja pada "
+            "citra dataset. Istilah gate merujuk pada jalur pipeline perangkat lunak; gambar "
+            "ini tidak menunjukkan aktuasi palang atau kamera lapangan.",
+        ),
+    ]
+
+    lines = [
+        "# Daftar Gambar & Grafik Akademik — Laporan KP",
+        "",
+        f"> Grafik diperbarui pada **{generated_at}** dari artefak evaluasi model yang "
+        f"tersimpan (tanggal sumber terbaru: **{source_date}**). Regenerasi gambar tidak "
+        "menandakan training atau evaluasi model baru.",
+        ">",
+        "> Benchmark CPU dihitung ulang saat generator dijalankan. Foto pada visualisasi "
+        "pipeline berasal dari dataset lokal; tidak membuktikan uji kamera atau palang di lokasi.",
+        "",
+        "Semua grafik dibuat ulang oleh "
+        "`Tugas Citra Digital/prototype/tools/generate_kp_figures.py` pada resolusi **300 DPI**. "
+        "Metrik model dibaca dari `evaluation_summary.json` dan `results.csv`; confusion matrix "
+        "diambil dari artefak training.",
+        "",
+        "Penamaan: **YOLO11n** adalah model default, **YOLOv8n** model pembanding, sedangkan "
+        "**dataset v8** adalah versi dataset/eksperimen multi-kelas.",
+        "",
+        "## 1. Grafik Evaluasi dan Contoh Pipeline",
+        "",
+        "| No. Gambar | Berkas | Ukuran | Resolusi | Penempatan | Caption akademik |",
+        "| :--- | :--- | ---: | ---: | :--- | :--- |",
+    ]
+    for number, name, placement, caption in figure_rows:
+        size, resolution = meta[name]
+        lines.append(
+            f"| **Gambar {number}** | [`{name}`]({name}) | {size} | {resolution} | "
+            f"{placement} | {caption} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## 2. Screenshot Antarmuka",
+            "",
+            "Screenshot seluruh rute utama dan variasi UI yang diperbarui dikelola terpisah "
+            "pada [galeri UI KP](ui/DAFTAR_SCREENSHOT_UI_KP.md). Galeri tersebut menggunakan "
+            "data demonstrasi lokal dan membedakannya dari bukti uji lapangan.",
+            "",
+        ]
+    )
     out = OUT_DIR / "DAFTAR_GAMBAR_KP.md"
     out.write_text("\n".join(lines), encoding="utf-8")
     return out
@@ -780,7 +896,8 @@ def main() -> int:
     rows11 = _load_results_csv(Y11_DIR, REPO_ROOT / "smartgate-artifacts-Y11N")
 
     created: list[Path] = []
-    created.append(fig_01_comparison(s11, s8))
+    epoch_count = len(rows11)
+    created.append(fig_01_comparison(s11, s8, epoch_count))
     created.append(fig_02_training_curve(rows11))
     created.append(fig_03_per_class(s11))
     cm11, cm8 = copy_confusion_matrices()
@@ -793,7 +910,7 @@ def main() -> int:
     created.append(fig_07_pipeline_tnkb(car_s, moto_s))
     created.append(fig_08_vehicle_first_and_gate_mode(car_s))
 
-    catalog = write_catalog(created, bench, s11, s8)
+    catalog = write_catalog(created, bench, s11, s8, epoch_count=epoch_count)
     print(json.dumps({"benchmark": bench, "figures": [str(p) for p in created], "catalog": str(catalog)}, indent=2))
     return 0
 

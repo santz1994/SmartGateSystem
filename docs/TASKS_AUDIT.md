@@ -8,7 +8,8 @@
 
 > **Repositori:** `SmartGateSystem` (Prototipe di `Tugas Citra Digital/prototype/`)  
 > **Baseline Review:** Commit `718fc527` (*Tune CPU ONNX inference defaults for v6 YOLOv8n and update training notebooks to v7*)  
-> **Sinkronisasi HEAD Lokal:** Commit `b189727` (*feat(model): upgrade default detector to YOLOv11n v7 ONNX and sync KP docs*)  
+> **Sinkronisasi HEAD Lokal:** Commit `b189727` (*feat(model): upgrade default detector to YOLO11n (dataset v7) ONNX and sync KP docs*)
+>
 > **Status Dokumen:** Master Task List — Eksekusi bertahap per fase dengan verifikasi `pytest` wajib di setiap gerbang fase.
 
 ---
@@ -23,7 +24,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 - **Optimasi query & indeks SQLite:** Indeks `idx_gate_logs_unclosed` (`app/db.py:470`), agregasi satu pass pada `db.stats()` (`app/db.py:905`), dan optimasi `service.pending_logs()` (`app/service.py:1017`).
 - **Centralized logging:** Modul `Tugas Citra Digital/prototype/app/logging_config.py` yang diinisialisasi di `Tugas Citra Digital/prototype/run.py` (baris `29`).
 - **Halaman Audit Operator (`/audit-logs` & `/api/audit-logs`):** Route di `app/web.py` (baris `379`, `913`) beserta template `app/templates/audit_logs.html` dan pemisahan label navbar `Log Kendaraan` vs `Audit Operator` (`app/templates/base.html:36, 39`).
-- **Upgrade bobot produksi YOLOv11n v7 (70 epoch) & sinkronisasi dokumentasi KP (`MDL-01`):** Sudah mendarat pada commit `b189727` (bobot `best.onnx` 10,17 MB & `best.pt` 5,23 MB sudah berada di `runs/detect/smartgate-colab-v7-yolo11n/weights/` serta `runs/detect/smartgate-colab-v7-yolov8n/weights/`).
+- **Upgrade bobot produksi YOLO11n (dataset v7) (70 epoch) & sinkronisasi dokumentasi KP (`MDL-01`):** Sudah mendarat pada commit `b189727` (bobot `best.onnx` 10,17 MB & `best.pt` 5,23 MB sudah berada di `runs/detect/smartgate-colab-v7-yolo11n/weights/` serta `runs/detect/smartgate-colab-v7-yolov8n/weights/`).
 - **Eksekusi Seluruh Fase 0–4 (`MDL-01`, `OPS-01`, `BUG-01`–`BUG-07`, `UX-01`–`UX-09`, `REP-01`–`REP-05`, `ARCH-01`–`ARCH-04`) & Tambahan Operasional:** Seluruh **27/27 tugas (100%)** selesai dan terverifikasi **301 pemeriksaan lulus** (`tests/test_pipeline.py`), termasuk filter skor minimum log `SGS_MIN_LOG_SCORE=0.60` serta panel lipat **Kendaraan Sedang di Dalam Area** (`db.list_inside_vehicles()`) di `/logs`.
 
 ---
@@ -60,7 +61,7 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
 
 ### Fase 0 — Model Produksi v7 & Perbaikan DevOps (`MDL-01`, `OPS-01`)
 
-- [x] **`MDL-01` `[P0-Kritis]` Upgrade Model Produksi ke YOLOv11n v7 (70 Epoch) & Sinkronisasi Dokumentasi** *(Selesai di commit `b189727`)*
+- [x] **`MDL-01` `[P0-Kritis]` Upgrade Model Produksi ke YOLO11n (dataset v7) (70 Epoch) & Sinkronisasi Dokumentasi** *(Selesai di commit `b189727`)*
   - **File Terdampak:**
     - `Tugas Citra Digital/prototype/runs/detect/smartgate-colab-v7-yolo11n/weights/` (`best.onnx` 10,17 MB, `best.pt` 5,23 MB)
     - `Tugas Citra Digital/prototype/runs/detect/smartgate-colab-v7-yolov8n/weights/` (`best.onnx` 12,18 MB, `best.pt` 6,18 MB)
@@ -205,11 +206,11 @@ Berdasarkan pemeriksaan riwayat commit hingga `718fc527` (dan `b189727`), item-i
     - `Tugas Citra Digital/prototype/app/templates/training.html` (baris `2–3, 8, 10, 35–44`)
     - `Tugas Citra Digital/prototype/app/web.py` (`training_status()`, baris `1084–1109`)
   - **Deskripsi Masalah & Solusi:**
-    - *Masalah:* `training.html:3` masih menggunakan `<meta http-equiv="refresh" content="15">` yang me-reload seluruh halaman setiap 15 detik dan mereset pilihan radio model yang sedang diklik admin; selain itu judul halaman (`training.html:2, 8`) belum secara dinamis menampilkan label model aktif (mis. `YOLOv11n` vs `YOLOv8n`).
+    - *Masalah:* `training.html:3` masih menggunakan `<meta http-equiv="refresh" content="15">` yang me-reload seluruh halaman setiap 15 detik dan mereset pilihan radio model yang sedang diklik admin; selain itu judul halaman (`training.html:2, 8`) belum secara dinamis menampilkan label model aktif (mis. `YOLO11n` vs `YOLOv8n`).
     - *Solusi:* Hapus `<meta http-equiv="refresh" content="15">`, tambahkan tombol **Refresh Status** manual (atau refresh parsial tanpa mereset form radio), dan tampilkan nama varian model aktif secara dinamis dari `status.active_variant` pada judul halaman.
   - **Acceptance Criteria / Definition of Done (DoD):**
     - Halaman `/training` tidak melakukan full-page reload otomatis yang mereset pilihan radio `#model-form`.
-    - Judul halaman secara dinamis mencerminkan model deteksi aktif (mis. `YOLOv11n` / `YOLOv8n`).
+    - Judul halaman secara dinamis mencerminkan model deteksi aktif (mis. `YOLO11n` / `YOLOv8n`).
 
 - [x] **`UX-04` `[P2-Sedang]` Proteksi Double-Submit & Konsistensi Form**
   - **File Terdampak:**
@@ -425,7 +426,7 @@ Setiap fase dianggap selesai hanya setelah seluruh kriteria berikut terverifikas
   docker build -t smartgate:audit-test "Tugas Citra Digital/prototype"
   docker run --rm -p 5000:5000 smartgate:audit-test
   ```
-- [ ] Verifikasi `GET http://127.0.0.1:5000/api/health` mengembalikan HTTP `200` dengan backend OCR aktif (bukan fallback template) dan model `YOLOv11n v7 ONNX` termuat.
+- [ ] Verifikasi `GET http://127.0.0.1:5000/api/health` mengembalikan HTTP `200` dengan backend OCR aktif (bukan fallback template) dan model `YOLO11n (dataset v7) ONNX` termuat.
 
 ### E. Standar Commit & Kebersihan Repositori
 - [ ] Gunakan format *Conventional Commits* (`fix(db): ...`, `feat(reports): ...`, `ui(nav): ...`, `refactor(web): ...`, `build(docker): ...`).
