@@ -1,8 +1,10 @@
-# API Specification — Enterprise Smart Gate System
+# API Specification — Smart Gate System
 
-> **Catatan lingkup & implementasi aktual:** Fitur stiker QR dan RFID dalam dokumen ini adalah
-> **rencana pengembangan mendatang / bahan skripsi**. Lingkup produksi/prototipe aktual saat ini:
-> pengenalan plat nomor TNKB (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLOv11n v7 ONNX + PaddleOCR** + aturan NRKB Perpol No. 7 Tahun 2021 + keputusan *fail-safe*).
+> **Pemisahan status:** Bagian 1–12 adalah **kontrak API target/contoh**, bukan endpoint yang tersedia pada prototipe. Endpoint prototipe Flask yang ada dideskripsikan pada bagian 13.
+>
+> Cakupan KP berhenti pada pembacaan plat dan pencatatan digital. `AUTO_OPEN` adalah status keputusan aplikasi dan tidak mengirim sinyal fisik ke gerbang. Modul `/bookings` adalah lokal; integrasi HRApp (HRGA Booking Kendaraan) belum ada.
+>
+> ESP32/MQTT, RFID, QR sebagai sarana operasional, WebSocket, serta API FastAPI/PostgreSQL di bagian blueprint adalah rencana atau contoh kontrak, bukan fitur runtime saat ini.
 
 > **Status implementasi prototipe:** autentikasi **sudah berjalan** pada
 > prototipe (`Tugas Citra Digital/prototype`) memakai sesi login Flask + password
@@ -15,8 +17,8 @@
 
 Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [TECHNICAL.md](TECHNICAL.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
 
-Base URL: `http://gate-backend.local:8000`
-Versi: `v1` · Format: JSON (UTF-8) · Auth: `Authorization: Bearer <JWT>` kecuali ditandai *publik/internal*.
+**Base URL contoh blueprint:** `http://gate-backend.local:8000`
+**Versi kontrak contoh:** `v1` · Format: JSON (UTF-8) · Skema JWT di bawah bukan autentikasi prototipe.
 
 ---
 
@@ -442,7 +444,7 @@ curl -X POST http://gate-backend.local:8000/api/v1/detection/push \
   -H "X-Internal-Key: $INTERNAL_KEY" -H "Content-Type: application/json" \
   -d '{"session_id":"3f8c1e42","camera_id":"cam_gate_masuk_2","direction":"IN","plat_text":"B1234XYZ","plat_confidence":0.90,"image_base64":"...","captured_at":"2026-10-13T07:29:08.5+07:00"}'
 
-# 3. Tutup sesi -> backend evaluasi & buka gate otomatis
+# 3. Blueprint: tutup sesi -> backend evaluasi dan hasilkan keputusan otorisasi
 curl -X POST http://gate-backend.local:8000/api/v1/detection/session/close \
   -H "X-Internal-Key: $INTERNAL_KEY" -H "Content-Type: application/json" \
   -d '{"session_id":"3f8c1e42","reason":"WINDOW_ELAPSED"}'
@@ -467,7 +469,7 @@ curl -X POST http://gate-backend.local:8000/api/v1/gate/3f8c1e42/override \
 
 ---
 
-## 13. Endpoint Prototipe Flask Terkini — Log Terpadu, RBAC & Ekspor CSV (`app/web.py`)
+## 13. Endpoint Prototipe Flask — Log Kendaraan, RBAC & Ekspor CSV
 
 Autentikasi prototipe menggunakan sesi Flask + PBKDF2-HMAC-SHA256 + CSRF token (`X-CSRF-Token` / hidden field `csrf`) dengan 4 peran RBAC: `admin`, `satpam`, `hrga`, dan `beacukai`.
 

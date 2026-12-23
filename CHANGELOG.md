@@ -3,6 +3,12 @@
 All notable changes to **Smart Gate System** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+> **Catatan status:** Entri changelog adalah riwayat perubahan kode prototipe,
+> bukan pernyataan bahwa fitur telah dipakai pada lokasi KP. Istilah historis
+> `AUTO_OPEN` berarti keputusan otorisasi pada aplikasi; tidak ada aktuator
+> gerbang fisik atau integrasi HRApp yang dibuktikan oleh entri-entri ini.
+> Cakupan KP adalah pembacaan plat dan digitalisasi pencatatan kendaraan.
+
 ## [2026-12-21 (7-Stage YOLO-to-OCR Plate Reading Pipeline Visualization)] — Galeri 7 Tahap Pengolahan Citra di Detail Log (`/logs/<id>`) & On-Demand Backfill (`APP_VERSION = "2026.12.21a"`)
 
 ### Added

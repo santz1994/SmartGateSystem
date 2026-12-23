@@ -1,5 +1,11 @@
 # Smart Gate System — Post-Redesign UI/UX & Frontend Code Audit Report
 
+> **Catatan status:** Dokumen ini merekam temuan sebelum perbaikan UI dan
+> merupakan snapshot historis. Temuan yang tercatat bukan otomatis bug yang
+> masih ada; lihat status pada [AUDIT_UI_UX_FRONTEND.md](AUDIT_UI_UX_FRONTEND.md).
+> Audit antarmuka ini juga tidak memperluas lingkup KP menjadi integrasi HRApp
+> atau aktuasi gerbang fisik.
+
 > **STATUS: RESOLVED (Phase A + Phase B Implemented & Verified — `APP_VERSION = "2026.12.15b"`, `526/526` Tests PASS, Live Browser QA `1440×900` / `1366×768` / `375×812` PASS)**
 
 - **Audit Date:** 15 December 2026 (WIB / GMT+7)

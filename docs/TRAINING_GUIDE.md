@@ -294,8 +294,8 @@ callback `on_fit_epoch_end`).
 
 ### Hasil yang sudah tercatat
 
-> Run produksi terbaru (**v8 Multi-Class 6 kelas, 70 epoch**) bernama `smartgate-colab-v8-yolo11n`
-> (**default produksi**) dan `smartgate-colab-v8-yolov8n`. Salin `best.onnx`, `best.pt`, serta metadata evaluasi
+> Run training terbaru (**v8 Multi-Class 6 kelas, 70 epoch**) bernama `smartgate-colab-v8-yolo11n`
+> (**default runtime prototipe**) dan `smartgate-colab-v8-yolov8n`. Salin `best.onnx`, `best.pt`, serta metadata evaluasi
 > ke `runs/detect/smartgate-colab-v8-<varian>/` memakai `python tools/fetch_weights.py --force` — model aktif bisa
 > dipilih langsung dari halaman **/training** (bagian "Pilih Model Deteksi Aktif"), tersimpan di
 > `system_settings` (`yolo_variant`, default `yolo11n`).
@@ -402,7 +402,8 @@ silau, pantulan monitor, dan objek terang di background.
 
 ## 6. Pipeline OCR Setelah Deteksi
 
-Deteksi plat tidak langsung membuka gate. Crop kandidat diproses melalui:
+Deteksi plat hanya menghasilkan kandidat untuk pemrosesan OCR; prototipe tidak
+mengendalikan aktuator atau membuka palang. Crop kandidat diproses melalui:
 
 1. ROI dan pemilihan kendaraan terdekat;
 2. `drop_swallowed` dan deduplikasi kandidat;

@@ -1,9 +1,14 @@
-# Smart Gate System — Bahan Presentasi
+# Pembacaan Plat Nomor dan Digitalisasi Pencatatan Kendaraan — Bahan Presentasi
 
 > Dari awal sampai akhir: bagaimana satu kendaraan dikenali, diputuskan, dan
 > dicatat — dalam bahasa yang mudah dipahami.
 > Pendamping teknis: [TECHNICAL](TECHNICAL.md) · [SYSTEM_FLOW](SYSTEM_FLOW.md) ·
 > panduan training: [TRAINING_GUIDE](TRAINING_GUIDE.md)
+>
+> **Cakupan KP:** pembacaan plat dan pencatatan digital kendaraan. `AUTO_OPEN`
+> adalah status keputusan aplikasi, bukan perintah untuk membuka palang fisik.
+> Jadwal `/bookings` adalah data lokal, bukan HRApp. Integrasi HRApp (HRGA
+> Booking Kendaraan) merupakan rencana Skripsi, jika disetujui dan dikerjakan.
 
 ---
 
@@ -12,14 +17,14 @@
 **Masalah:** Petugas gerbang mencatat plat kendaraan secara manual — lambat,
 rawan salah catat, dan tidak ada jejak audit.
 
-**Solusi:** Sistem membaca plat nomor otomatis dari kamera (AI deteksi + OCR),
-mencocokkannya dengan database kendaraan, lalu membuka gerbang otomatis —
-dengan satpam tetap memegang kendali penuh.
+**Solusi:** Sistem membaca plat dari kamera/citra (deteksi AI + OCR),
+memeriksa hasil terhadap data kendaraan lokal, dan mencatat hasil serta bukti
+digital agar dapat ditinjau operator.
 
 **Hasil:** Akurasi deteksi **YOLOv11n v8 Multi-Class (6 kelas, 70 epoch)** mencapai **Test Hold-out `number-plate` mAP@50 `93,54%`** (`77,53%` mAP@50 rata-rata 6 kelas pada 328 citra; `84,81%` pada 5 kelas utama tanpa `bus`), bobot ONNX **`10,67 MB`**, inferensi ONNX CPU 1-thread rata-rata **`99,74 ms` (`~10,03 FPS`) / P95 `114,19 ms`**, **Vehicle-First Containment Gate** (`100%` *unseen hard-negative fast-exit* dengan `0` panggilan OCR),
-kepatuhan penuh **Perpol No. 7 Tahun 2021** pada produksi web (**PaddleOCR** + **Flask/Waitress + SQLite WAL**), dan seluruh keputusan tercatat dalam log audit.
+validasi format NRKB berdasarkan **Perpol No. 7 Tahun 2021** pada prototipe web (**PaddleOCR** + **Flask/Waitress + SQLite WAL**), serta pencatatan keputusan dan bukti.
 
-**Prinsip utama:** *sistem tidak pernah membuka gerbang bila ragu* (fail-safe).
+**Batas sistem:** hasil yang belum meyakinkan ditandai untuk ditinjau operator; aplikasi ini tidak mengendalikan palang fisik.
 
 ---
 
@@ -28,19 +33,19 @@ kepatuhan penuh **Perpol No. 7 Tahun 2021** pada produksi web (**PaddleOCR** + *
 ```mermaid
 flowchart TD
     A["1. Kendaraan mendekati gerbang"] --> B["2. Kamera CCTV mengambil gambar<br/>(3-5 frame per detik, hanya area gerbang)"]
-    B --> C["3. AI mencari plat nomor di gambar<br/>(YOLOv8 + detektor cadangan)"]
+    B -->     C["3. AI mencari plat nomor di gambar<br/>(YOLOv11n ONNX + fallback)"]
     C --> D["4. Gambar plat dipotong & dipoles<br/>(kontras, anti-silau, anti-moiré)"]
     D --> E["5. OCR membaca teks plat<br/>(EasyOCR + koreksi aturan NRKB)"]
-    E --> F{"6. Teks sesuai aturan plat Indonesia?"}
-    F -- Tidak --> G["Dianggap TIDAK TERBACA<br/>(diserahkan ke satpam)"]
-    F -- Ya --> H["7. Gabung bukti:<br/>voting antar-frame"]
-    H --> I{"8. Cocok dengan database kendaraan?"}
-    I -- Cocok & yakin --> J["AUTO_OPEN<br/>gerbang terbuka otomatis + log"]
-    I -- Cocok tapi ragu --> K["LOW_CONFIDENCE<br/>satpam konfirmasi"]
-    I -- Tidak terdaftar --> L["NO_MATCH<br/>satpam putuskan"]
-    G --> M["Satpam: Bypass (buka) atau Tolak<br/>semua tercatat dalam audit"]
+    E --> F{"6. Teks sesuai format NRKB?"}
+    F -- Tidak --> G["Hasil OCR_FAILED<br/>alasan ditampilkan"]
+    F -- Ya --> H["7. Normalisasi & pencocokan data lokal"]
+    H --> I{"8. Ada kecocokan & keyakinan cukup?"}
+    I -- Ya --> J["Keputusan aplikasi AUTO_OPEN<br/>dicatat bersama bukti"]
+    I -- Perlu tinjauan --> K["LOW_CONFIDENCE / NO_MATCH"]
+    G --> M["Operator meninjau dan mencatat tindak lanjut"]
     K --> M
-    L --> M
+    J --> N["Log digital: waktu, plat, hasil, foto"]
+    M --> N
 ```
 
 ---
@@ -54,7 +59,7 @@ plat juga dibatasi ke **zona gerbang** (ROI) — langit, pohon, dan layar di
 luar zona tidak ikut diproses.
 
 ### Tahap 3 — Cari Kendaraan & Plat (*Vehicle-First* Multi-Class)
-Model **YOLOv11n v8 Multi-Class (Nano, 6 kelas, ONNX `10,67 MB`)** — default produksi CPU-only (dapat ditukar ke YOLOv8n v8 di `/training`) — mendeteksi kendaraan (`car`, `motorcycle`, `bus`, `truck`), manusia (`person`), dan plat (`number-plate`) dalam **satu kali inferensi**. *Vehicle-First Containment Gate* memastikan hanya plat di dalam kotak kendaraan yang diteruskan ke OCR (manusia/pohon langsung *Fast-Exit* dengan `0` panggilan OCR). Bila model
+Model **YOLOv11n v8 Multi-Class (Nano, 6 kelas, ONNX `10,67 MB`)** — default prototipe (dapat ditukar ke YOLOv8n v8 di `/training`) — mendeteksi kendaraan (`car`, `motorcycle`, `bus`, `truck`), manusia (`person`), dan plat (`number-plate`) dalam **satu kali inferensi**. *Vehicle-First Containment Gate* memastikan hanya plat di dalam kotak kendaraan yang diteruskan ke OCR (manusia/pohon langsung *Fast-Exit* dengan `0` panggilan OCR). Bila model
 ragu, detektor klasik OpenCV menjadi cadangan. Kandidat dinilai dari
 **kemiripannya dengan papan plat** (ada bingkai gelap, struktur huruf/angka),
 bukan sekadar "objek yang mirip teks". Inilah yang menahan distraktor seperti
@@ -77,13 +82,13 @@ EasyOCR membaca karakter; lalu **aturan plat Indonesia (NRKB)** ditegakkan:
 | Golongan nomor = jenis kendaraan | 1–1999 mobil, 2000–6999 motor |
 
 Hasil yang melanggar aturan **ditolak keras** — dianggap tidak terbaca,
-bukan ditampilkan seadanya. Lebih baik "tidak terbaca" (satpam yang cek)
-daripada salah baca yang membuka gerbang untuk kendaraan yang salah.
+bukan ditampilkan seadanya. Hasil yang meragukan ditandai untuk ditinjau
+operator agar tidak diperlakukan sebagai data terverifikasi.
 
 ### Tahap 6–8 — Keputusan
-Beberapa frame di-*vote* (mayoritas menang) untuk menguatkan bacaan, lalu
-dicocokkan ke database. Hanya bila **identitas jelas, keyakinan tinggi, dan data
-cocok** gerbang membuka sendiri. Selain itu, satpam yang memutuskan.
+Hasil pembacaan dinormalisasi dan dicocokkan dengan data lokal. Aplikasi
+mencatat label keputusan (termasuk `AUTO_OPEN` jika aturan otorisasi terpenuhi)
+serta bukti. Label tersebut tidak mengaktifkan palang fisik.
 
 ---
 
@@ -91,13 +96,12 @@ cocok** gerbang membuka sendiri. Selain itu, satpam yang memutuskan.
 
 | Situasi | Keputusan | Aksi |
 | --- | --- | --- |
-| Plat valid, conf ≥ 0,85, terdaftar | **AUTO_OPEN** | Gerbang buka otomatis |
-| Plat valid tapi conf rendah | **LOW_CONFIDENCE** | Satpam konfirmasi |
-| Terbaca tapi tidak terdaftar | **NO_MATCH** | Satpam putuskan |
-| Gagal baca / melanggar format | **OCR_FAILED** | Satpam putuskan |
-| Satpam menilai aman | **MANUAL_OVERRIDE** | Buka manual + catat identitas satpam |
-| Satpam menolak | **REJECTED** | Gerbang tetap tertutup + alasan |
-| Database/kamera bermasalah | **tidak pernah AUTO_OPEN** | Fail-safe ke satpam |
+| Plat valid, keyakinan cukup, dan terdaftar | **AUTO_OPEN** | Status otorisasi dicatat di aplikasi |
+| Plat valid tapi keyakinan rendah | **LOW_CONFIDENCE** | Ditinjau operator |
+| Terbaca tapi tidak terdaftar | **NO_MATCH** | Ditinjau operator |
+| Gagal baca / melanggar format | **OCR_FAILED** | Ditinjau operator |
+| Operator menyetujui tindakan manual | **MANUAL_OVERRIDE** | Keputusan dan identitas dicatat |
+| Operator menolak | **REJECTED** | Penolakan dan alasan dicatat |
 
 ---
 
@@ -107,7 +111,7 @@ cocok** gerbang membuka sendiri. Selain itu, satpam yang memutuskan.
 | --- | --- |
 | CLAHE hanya pada **crop plat**, bukan frame penuh | Ratusan ms → 1–2 ms |
 | **Frame skipping** 3–5 fps + batasi zona ROI | CPU tidak memproses 30 fps |
-| YOLOv8**n** + ekspor **ONNX** | Model teringan, inferensi cepat di CPU |
+| YOLOv11n** / YOLOv8n** + ekspor **ONNX** | Model ringan untuk inferensi CPU |
 | **Early stopping** (`patience` + callback target 98%) | Training berhenti saat cukup — hemat GPU |
 | Cache hasil baca per frame sama | Auto scan tidak mengulang OCR |
 | Retry berat hanya saat gagal | Jalur normal tetap cepat |
@@ -139,8 +143,8 @@ cocok** gerbang membuka sendiri. Selain itu, satpam yang memutuskan.
 
 ## 7. Prinsip Keamanan (Fail-Safe)
 
-1. **Ragu = tidak buka.** Seluruh komponen kritis bermasalah → keputusan
-   jatuh ke satpam, gerbang tidak pernah terbuka otomatis.
+1. **Ragu = tinjau ulang.** Komponen atau hasil bermasalah → catat status
+   yang sesuai dan minta operator meninjau; prototipe tidak mengendalikan gate.
 2. **Salah baca lebih berbahaya daripada tidak terbaca.** Hasil melanggar
    aturan NRKB dibuang, bukan ditampilkan.
 3. **Semua tercatat.** Setiap keputusan menyimpan foto + metadata; bypass
@@ -185,27 +189,22 @@ Model *nano* generasi baru (**YOLOv11n v8 Multi-Class**, `5,50 MB` `.pt` / `10,6
 
 ---
 
-## 9. Rencana Pengembangan / Bahan Skripsi
+## 9. Rencana Skripsi dan Pengembangan (Bukan Implementasi KP)
 
-Di luar lingkup prototipe saat ini — kode dan materinya sudah disiapkan:
-
-1. **Stiker QR bertanda tangan** — bukti kendaraan kedua (implementasi tersedia
-   sebagai fondasi, nonaktif dari lingkup utama).
-2. **Integrasi RFID + mikrokontroler (ESP32)** — buka gerbang via kartu, kontrol
-   relay langsung dari sistem.
-3. **Recognizer OCR khusus font TNKB** — data latih sudah tersedia:
-   `dataset_extra/ocr_reference/plate_text_dataset` + glyph `alpr`.
-4. **Pelacakan multi-kendaraan (ByteTrack/DeepSORT)** untuk antrean.
-5. **Active learning** dari citra gagal terbaca (`ocr_failed/`) untuk
-   pelatihan ulang berkala.
+| Tahap | Rencana | Status |
+| :--- | :--- | :--- |
+| **Skripsi, bila disetujui** | Integrasi jadwal kendaraan dengan HRApp (HRGA Booking Kendaraan). | Belum terhubung; perlu akses dan kontrak integrasi. |
+| **Pengembangan lanjutan** | Integrasi RFID dan aktuator gerbang melalui ESP32/relay. | Belum diuji atau dikendalikan oleh prototipe. |
+| **Pengembangan lanjutan** | OCR khusus font TNKB dan pelacakan multi-kendaraan. | Pekerjaan lanjutan; bukan hasil KP. |
+| **Pengembangan lanjutan** | *Active learning* dari citra gagal baca. | Rencana pengembangan. |
 
 ---
 
 ## 10. Penutup
 
-Smart Gate System membuktikan bahwa pengenalan plat nomor yang **cepat, akurat,
-dan aman** bisa dibangun dengan hardware seadanya: AI mengerjakan pekerjaan
-berulang, satpam memegang keputusan penting, dan setiap tindakan tercatat.
+Prototipe mendukung pembacaan plat dan pencatatan digital yang dapat ditinjau
+operator. Integrasi HRApp dan aktuasi gerbang fisik dipisahkan sebagai
+kemungkinan tahap Skripsi/pengembangan berikutnya.
 
 ---
 

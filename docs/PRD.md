@@ -1,20 +1,23 @@
-# Product Requirements Document (PRD): Enterprise Smart Gate System
+# Product Requirements Document (PRD): Smart Gate System
 
-> **Catatan lingkup & implementasi aktual:** Fitur stiker QR dan RFID dalam dokumen ini adalah
-> **rencana pengembangan mendatang / bahan skripsi**. Lingkup produksi/prototipe aktual saat ini:
-> pengenalan plat nomor TNKB (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLOv11n v7 ONNX + PaddleOCR** + aturan NRKB Perpol No. 7 Tahun 2021 + keputusan *fail-safe*).
+> **Status dokumen:** Bagian kebutuhan dan arsitektur di bawah adalah **blueprint target**, bukan bukti bahwa seluruh rancangan sudah berjalan. Semua kata kerja persyaratan seperti "harus", "membuka", dan "terintegrasi" mengacu pada target rancangan. Prototipe yang ada menggunakan Flask, SQLite, YOLOv11n v8 ONNX, dan PaddleOCR untuk membaca plat serta membuat catatan digital. Status implementasi aktual diringkas terpisah di [README.md](../README.md).
+>
+> **KP:** dibatasi pada pembacaan plat dan digitalisasi pencatatan kendaraan.
+> **Skripsi (rencana):** dapat mengembangkan integrasi HRApp (HRGA Booking Kendaraan) jika disepakati dan benar-benar diimplementasikan.
+>
+> `AUTO_OPEN` adalah kode keputusan aplikasi; prototipe tidak mengirim perintah ke motor/relay. Tabel `/bookings` adalah modul lokal, bukan koneksi ke HRApp. Stiker QR/RFID, aktuator fisik, dan layanan eksternal adalah rencana tersendiri.
 
 ## 1. Ikhtisar Produk
-**Nama Produk:** Enterprise Smart Gate System
-**Tujuan Utama:** Mengotomatisasi akses gerbang masuk (`IN`) dan keluar (`OUT`) dengan tingkat keberhasilan tinggi melalui fusi citra multi-kamera (**4 CCTV — 2 Kamera `IN` [Approach + Gate] + 2 Kamera `OUT` [Approach + Gate]**, dengan opsi *Controlled Cross-Lane Assist* pasif: OCR plat nomor & deteksi stiker khusus) serta menyediakan antarmuka *fallback* manual (*Dashboard* Satpam) yang terintegrasi dengan modul pemesanan kendaraan (Car Booking), master data warga/karyawan, dan pengawasan kepatuhan (HRGA & Bea Cukai).
+**Nama Produk:** Smart Gate System (prototipe pencatatan kendaraan)
+**Tujuan Blueprint:** Menggambarkan kebutuhan target untuk pembacaan kendaraan, pencatatan digital, dan kemungkinan integrasi lanjutan. Untuk cakupan KP, keluaran sistem berhenti pada hasil pembacaan dan pencatatan digital; aktuasi gerbang fisik tidak termasuk.
 
-**Ringkasan Alur (per Jalur `IN` / `OUT`):**
+**Ringkasan Alur Target (bukan alur implementasi KP):**
 1. **Kamera Approach** (`CCTV 1 - IN Approach` pada jalur masuk / `CCTV 3 - OUT Approach` pada jalur keluar) menangkap gambar kendaraan mendekat (8–12 m) → mencoba membaca **plat nomor** *dan* **stiker khusus**. Hasil keduanya dipakai sebagai penguat skor keberhasilan (*confidence fusion*).
 2. **Kamera Gate** (`CCTV 2 - IN Gate` / `CCTV 4 - OUT Gate`, jarak 2–3 m) menangkap gambar detail **plat nomor** dan/atau **stiker khusus** sebagai sumber kedua dengan bobot voting lebih tinggi (`2.0×`).
 3. Dua gambar atau lebih pada jalur yang sama diproses melalui **pipeline pengolahan citra** (seleksi frame terbaik, pre-processing, OCR, dekode stiker, fusi skor). Bila sesi primer gagal/ragu (`OCR_FAILED`/`LOW_CONFIDENCE`), sistem dapat memanggil *Controlled Cross-Lane Assist* pasif (`is_assist=1`) tanpa membuat log arah baru.
-4. Jika plat nomor didapatkan dengan **akurasi tinggi** **ATAU** stiker sesuai → dilakukan **pencocokan ke database**.
-5. **Data cocok** → alert di control room/pos jaga: *"kendaraan warga/karyawan perusahaan"* → sistem mengirim perintah ke **motor** untuk membuka gerbang **otomatis** (dan pada arah `OUT`, otomatis memasangkan log keluar dengan log masuk untuk menghitung durasi kunjungan/`dwell_minutes`). Log menyertakan foto.
-6. **Plat gagal didapat / data tidak cocok** → alert *"kendaraan tidak dikenal"* → satpam melakukan pengecekan. Jika dinilai aman, satpam dapat **bypass** membuka gate secara manual. Log tetap tersimpan di sistem beserta foto dan identitas satpam.
+4. Jika plat nomor didapatkan dengan **akurasi tinggi** ATAU bukti lain lolos aturan → blueprint melakukan **pencocokan data**.
+5. **Target rancangan:** hasil cocok dapat memicu aktuator melalui integrasi perangkat keras yang direncanakan dan dicatat beserta foto.
+6. **Target rancangan:** hasil tidak cocok/gagal dibaca ditinjau operator; semua tindakan manual hanya dapat mengendalikan gate bila integrasi aktuator kelak dibuat dan diuji.
 
 ## 2. Requirements
 
@@ -160,11 +163,19 @@ Setiap `gate_logs` **wajib** menyimpan:
 
 ## 8. Asumsi & Batasan
 
-- Stiker khusus ditempel pada posisi yang terlihat kamera (kaca depan / bumper) dengan kode unik yang terdaftar di `master_vehicles.sticker_code`.
-- Setiap CCTV memiliki `camera_id` tetap yang terdaftar di `gate_devices`.
-- Kendaraan operasional yang terikat pada `car_bookings` hanya boleh masuk pada rentang `start_time`–`end_time`.
-- Motor gate dikendalikan melalui ESP32 (relay) yang menerima perintah via MQTT dari backend.
-- Sistem berjalan *on-premise*; koneksi internet eksternal tidak menjadi dependensi jalur kritis.
+Persyaratan pada bagian 1–8 berikut adalah rancangan target. Penerapan yang
+benar-benar ada pada prototipe dijelaskan di catatan implementasi dokumen teknis.
+Pisahkan capaian prototipe dari rencana:
+
+| Status | Komponen |
+| :--- | :--- |
+| **Prototipe saat ini** | Pembacaan plat, pemeriksaan format, pencocokan pada data lokal, dan penyimpanan log/foto. |
+| **Di luar lingkup KP** | Modul booking lokal yang lebih luas dari kebutuhan pencatatan KP; modul ini bukan HRApp. |
+| **Rencana Skripsi (bila disetujui)** | Integrasi ke HRApp untuk HRGA Booking Kendaraan. |
+| **Belum diimplementasikan sebagai kontrol fisik** | ESP32, MQTT, relay, sensor, dan gerakan palang. |
+
+- Kebutuhan stiker khusus, perangkat CCTV penuh, booking eksternal, ESP32, dan MQTT adalah asumsi rancangan target, bukan kapabilitas yang dibuktikan oleh prototipe.
+- Sistem prototipe menyimpan data booking pada database lokal. Pertukaran data dengan HRApp belum tersedia.
 
 ---
 
@@ -176,7 +187,7 @@ Setiap `gate_logs` **wajib** menyimpan:
 | [SYSTEM_FLOW.md](SYSTEM_FLOW.md) | Diagram alur, *state machine*, tabel keputusan, urutan waktu |
 | [API.md](API.md) | Spesifikasi lengkap endpoint, payload, response, WebSocket |
 | [TECHNICAL.md](TECHNICAL.md) | Arsitektur, stack, deployment, model AI, keamanan, pengujian |
-| [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md) | Audit dukungan multi-kamera, analisis CPU/RAM, arsitektur 4 kamera (2 IN + 2 OUT), dan rencana implementasi bertahap |
+| [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md) | Status konfigurasi multi-kamera prototipe, batas verifikasi lapangan, serta rencana implementasi yang masih tersisa |
 
 **Jurnal & referensi eksternal:**
 

@@ -1,5 +1,10 @@
 # Logging Audit Report — SmartGateSystem
 
+> **Historical snapshot:** Bagian 1–6 mencatat temuan dan rekomendasi sebelum
+> remediasi, bukan status source saat ini. Status verifikasi yang lebih baru
+> tercatat di bagian 7. Laporan logging ini tidak menyatakan integrasi HRApp
+> atau aktuasi gerbang fisik.
+
 **Target Repository:** `santz1994/smartgatesystem`  
 **Audit Scope:** Operational Gate Logging, Application/Runtime Logging, Security Audit Trails, and Concurrency Reliability  
 **Basis of Review:** Repository structure and module manifest (`app/`, `templates/`, `docs/`). *Note: Line-by-line verification items are flagged explicitly where raw source code inspection is required.*

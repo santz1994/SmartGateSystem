@@ -1,15 +1,17 @@
-# Technical Document — Enterprise Smart Gate System
+# Technical Document — Smart Gate System
 
-> **Catatan lingkup & implementasi aktual:** Fitur stiker QR dan RFID dalam dokumen ini adalah
-> **rencana pengembangan mendatang / bahan skripsi**. Implementasi produksi/prototipe aktual saat ini
-> berjalan pada **Python + Flask + Waitress (`--prod`) + SQLite (WAL) + YOLOv11n v8 Multi-Class ONNX (`best.onnx`, 10,67 MB, 6 kelas) + PaddleOCR (`PP-OCRv6_medium_rec`)**
-> dengan fokus pembacaan plat nomor TNKB/NRKB (Perpol No. 7 Tahun 2021) dan keputusan *fail-safe*.
+> **Cakupan KP:** pembacaan plat dan digitalisasi pencatatan kendaraan. Prototipe aktual menggunakan **Python + Flask + Waitress (opsi `--prod`) + SQLite WAL + YOLOv11n v8 Multi-Class ONNX + PaddleOCR**.
+>
+> Bagian yang menyebut FastAPI, PostgreSQL, Redis, MQTT, ESP32/relay, RFID, atau aktuasi palang adalah **arsitektur target**, bukan implementasi yang dijalankan oleh prototipe. `AUTO_OPEN` merupakan nilai keputusan aplikasi saja. Booking saat ini berada di database lokal dan belum terhubung ke HRApp.
 
 Referensi: [PRD.md](PRD.md) · [DATABASE.md](DATABASE.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [DATASET_CATEGORIZATION.md](DATASET_CATEGORIZATION.md) · [API.md](API.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
 
 ---
 
-## 1. Arsitektur Sistem
+## 1. Arsitektur Target (Belum Diimplementasikan sebagai Satu Sistem)
+
+Diagram berikut adalah rancangan arsitektur masa depan. Prototipe tidak memiliki
+backend FastAPI/PostgreSQL/Redis atau jalur aktuasi MQTT/ESP32 yang digambarkan.
 
 ```mermaid
 flowchart LR
@@ -60,7 +62,8 @@ flowchart LR
     ADM -- HTTPS --> BE
 ```
 
-Prinsip: **seluruh jalur kritis on-premise**. Kegagalan internet eksternal tidak menghentikan operasi gerbang.
+Prinsip target blueprint: **seluruh jalur kritis on-premise**. Pernyataan ini
+menjelaskan desain yang diusulkan, bukan hasil uji operasi gerbang.
 
 ---
 
@@ -68,8 +71,8 @@ Prinsip: **seluruh jalur kritis on-premise**. Kegagalan internet eksternal tidak
 
 | Lapisan | Teknologi | Alasan |
 | :--- | :--- | :--- |
-| Deteksi objek | **YOLOv11n v8 Multi-Class** (default produksi, 6 kelas, `best.onnx` 10,67 MB) / YOLOv8n v8 (`12,78 MB`, runtime-switchable) | Akurat, ringan, *Vehicle-First Containment Gate* murni di CPU via ONNX tanpa PyTorch |
-| OCR plat | **PaddleOCR (`PP-OCRv6_medium_rec` produksi)** / EasyOCR (benchmark Colab & fallback opsional) | Pengenalan cepat recognizer-only + parser Perpol No. 7 Tahun 2021 |
+| Deteksi objek | **YOLOv11n v8 Multi-Class** (default prototipe, 6 kelas, `best.onnx` 10,67 MB) / YOLOv8n v8 (`12,78 MB`, runtime-switchable) | *Vehicle-First Containment Gate* pada pipeline perangkat lunak via ONNX tanpa PyTorch |
+| OCR plat | **PaddleOCR (`PP-OCRv6_medium_rec`)** / EasyOCR (benchmark Colab & fallback opsional) | Pengenalan recognizer-only + parser Perpol No. 7 Tahun 2021 |
 | Dekode stiker | Detektor QR/AprilTag + klasifikasi warna/pola *(rencana lanjut)* | Tahan kompresi CCTV, cepat |
 | Inference runtime | **ONNX Runtime (`ORT_ENABLE_ALL`, `SGS_USE_ONNX=1`)** / OpenCV DNN ONNX fallback | Latensi rendah (`99,74 ms` avg / `114,19 ms` P95 di CPU 1-thread, ~10,03 FPS), deterministik |
 | Backend | **Python + Flask + Waitress (`--prod`)** *(aktual)* / FastAPI *(blueprint produksi skala besar)* | Ringan untuk deployment on-premise CPU-only |
@@ -77,13 +80,13 @@ Prinsip: **seluruh jalur kritis on-premise**. Kegagalan internet eksternal tidak
 | State sesi | In-memory + SQLite *(aktual)* / Redis 7 *(blueprint skala besar)* | TTL jendela sesi, counter gambar |
 | Database | **SQLite (WAL, `busy_timeout=5000`)** *(aktual)* / PostgreSQL 16 *(blueprint skala besar)* | Zero-config on-premise dengan konkurensi aman |
 | Antrean | Celery + Redis (opsional) | Job retensi, backup, export laporan |
-| Frontend | React + Vite + TailwindCSS | Dashboard satpam + panel admin |
-| Realtime | WebSocket (`/ws/alerts`) | Alert < 1 detik |
-| Kontainer | Docker Compose di Proxmox LXC/VM | Portabilitas, mudah di-restart |
-| Reverse proxy | Nginx / Caddy | TLS internal, sertifikat self-signed |
-| Monitoring | Prometheus + Grafana + Loki | Latensi, akurasi, status perangkat |
+| Frontend | React + Vite + TailwindCSS *(blueprint; prototipe memakai template Flask)* | Dashboard satpam + panel admin |
+| Realtime | WebSocket (`/ws/alerts`) *(blueprint)* | Alert < 1 detik |
+| Kontainer | Docker Compose di Proxmox LXC/VM *(opsi deployment target)* | Portabilitas, mudah di-restart |
+| Reverse proxy | Nginx / Caddy *(opsi blueprint)* | TLS internal, sertifikat self-signed |
+| Monitoring | Prometheus + Grafana + Loki *(blueprint)* | Latensi, akurasi, status perangkat |
 
-### 2.1 Ringkasan Benchmark Model Produksi v8 Multi-Class (6 Kelas, 70 Epoch)
+### 2.1 Ringkasan Benchmark Model v8 Multi-Class (6 Kelas, 70 Epoch)
 
 | Metrik Evaluasi | YOLOv8n v8 (`v8-yolov8n`) | YOLOv11n v8 (`v8-yolo11n`, **Default**) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
@@ -139,7 +142,11 @@ smart-gate-system/
 
 ## 4. Komponen & Tanggung Jawab
 
-### 4.1 AI Inference Worker (Multi-Kamera 4CH — 2 Kamera Depan Gerbang per Jalur, CPU-Only Friendly)
+### 4.1 Komponen Prototipe: Deteksi dan Kamera
+
+Kode prototipe memiliki modul manajer kamera RTSP dan UI webcam browser serta
+slot konfigurasi beberapa kamera. Hal itu bukan bukti uji lapangan empat kamera
+secara bersamaan atau integrasi kamera di lokasi KP.
 - Membaca hingga **4 stream kamera paralel** (2 kamera depan gerbang `IN` + 2 kamera depan gerbang `OUT`: **Kamera 1 Plat Nomor** `gate` & **Kamera 2 Jenis Kendaraan & Penguat Plat** `gate_vehicle`) dalam mode **Hybrid**: RTSP server-side (`opencv-python`/FFmpeg dengan sub-stream 640×360 untuk preview & motion gate, main-stream 720p untuk inferensi) maupun USB Webcam WebRTC dari browser pada mode prototipe.
 - **Single-Process Shared Model**: Seluruh 4 kamera berbagi **1 instance model YOLO ONNX + 1 instance PaddleOCR** di memori proses bersama (RAM stabil ±1,5–1,8 GB pada PC CPU-only 8–16 GB, bukan 4 proses terpisah).
 - **Motion Gate, `GATE_VEHICLE_CACHE`, & Latest-Frame-Only Priority Queue**: Hanya kamera yang mendeteksi gerakan pada ROI masing-masing (`roi_json` per perangkat di `gate_devices`) yang mengirim frame ke antrean inferensi berbatas (`maxsize=1` per kamera, TTL 1,5 detik, prioritas `PLAT GERBANG > KENDARAAN & PENGUAT > ASSIST`) di depan `_INFERENCE_SLOTS` (`SGS_MAX_CONCURRENT_INFER=1` pada 4 core / `2` pada 8 core). Kamera 2 (**Jenis Kendaraan & Penguat Plat**) menyimpan jenis kendaraan (`car`/`motorcycle`/`bus`/`truck`) dan penguat bacaan plat **sementara di RAM** (`GATE_VEHICLE_CACHE`, alias kompatibel `APPROACH_CACHE`, TTL `25 dtk`, non-persisten — tidak menulis `gate_logs` ganda & tidak membuka modal sendiri), lalu menyuplai jenis kendaraan sekaligus memperkuat persentase keyakinan Kamera 1 (**Plat Nomor**) **`+6%`** bila plat pada jalur sama cocok; bila konflik, Kamera 1 tetap menang mutlak.
@@ -227,7 +234,7 @@ Hasil akhir yang tetap melanggar struktur NRKB (bagian depan wajib kode wilayah 
 ### 5.5 Pemilihan Varian Model Deteksi
 
 Dua bobot custom **v8 Multi-Class (6 kelas, 70 epoch)** tersedia dan dapat ditukar saat runtime (model dimuat ulang
-otomatis): **`yolo11n` (default produksi, prioritas `best.onnx` 10,67 MB)** dan `yolov8n` (`12,78 MB`) — dipetakan di
+otomatis): **`yolo11n` (default runtime prototipe, prioritas `best.onnx` 10,67 MB)** dan `yolov8n` (`12,78 MB`) — dipetakan di
 `app/detect_yolo.py::ONNX_VARIANTS` / `VARIANTS` (dan `app/config.py::YOLO_ONNX_CANDIDATES` / `YOLO_MODEL_CANDIDATES`) ke
 `runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx` (`best.pt`) dan
 `runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx` (`best.pt`), dengan fallback otomatis ke artefak lokal repo (`smartgate-artifacts-Y11N` / `Y8N`) dan v7 legacy (`nc == 1`).
@@ -521,7 +528,7 @@ Log terstruktur JSON dengan `session_id` sebagai korelasi utama; dikumpulkan ole
 
 ---
 
-## 11. Risiko & Mitigasi
+## 11. Risiko & Mitigasi pada Blueprint Target
 
 | Risiko | Dampak | Mitigasi |
 | :--- | :--- | :--- |

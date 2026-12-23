@@ -1,5 +1,10 @@
 # Laporan Audit & Redesign UI/UX Frontend — Smart Gate System
 
+> **Catatan status:** Laporan ini adalah snapshot audit UI, bukan verifikasi
+> scope lapangan. Untuk KP, fokus tetap pada pembacaan plat dan pencatatan
+> digital. Halaman booking adalah modul lokal; tidak ada integrasi HRApp atau
+> kendali palang fisik pada prototipe.
+
 **Tanggal Audit & Finalisasi:** 21 Desember 2026 (WIB / GMT+7)  
 **Versi Aset Statis:** `APP_VERSION = "2026.12.21a"`  
 **Cakupan:** Seluruh 14 template Jinja2 (`app/templates/*.html` + `partials/macros.html`, `partials/log_quick_modal.html`), stylesheet (`app/static/style.css`), ikon lokal (`app/static/favicon.svg`), 11 modul JavaScript vanilla (`app/static/js/*.js`), header keamanan CSP (`app/web.py`), bukti foto kendaraan & 7 tahap pipeline YOLO→OCR (`app/service.py`, `app/routes/dashboard.py`, `app/routes/logs.py`), serta sinkronisasi query KPI (`app/db/logs_repo.py`).  

@@ -1,8 +1,15 @@
 # Smart Gate System
 
-Sistem gerbang otomatis berbasis pengenalan plat nomor Indonesia (**ALPR / ANPR**): menggunakan **YOLOv8 / YOLOv11 Multi-Class (6 kelas, v8)** untuk deteksi **kendaraan → plat di dalam kotak kendaraan** (*Vehicle-First*), **PaddleOCR / EasyOCR** dengan parser struktur **TNKB & NRKB sesuai Peraturan Kepolisian (Perpol) Nomor 7 Tahun 2021** untuk pengenalan karakter (kode wilayah, nomor urut registrasi, seri huruf akhir, dan pemisahan 4 digit masa berlaku `MMYY`), serta logika keputusan **fail-safe** (tidak pernah melakukan `AUTO_OPEN` saat komponen kritis gagal atau keyakinan di bawah ambang).
+Prototipe **pembacaan plat nomor kendaraan dan digitalisasi pencatatan kendaraan** untuk satu gerbang. Aplikasi menggunakan **Python + Flask + SQLite**, deteksi plat/kendaraan **YOLOv11n v8 Multi-Class ONNX** dan **PaddleOCR**, lalu menyimpan hasil pembacaan, foto bukti, arah kendaraan, waktu, dan metadata pada log kendaraan. Parser memeriksa struktur TNKB/NRKB berdasarkan Perpol Nomor 7 Tahun 2021. Hasil keputusan seperti `AUTO_OPEN` adalah **status otorisasi di aplikasi**, bukan perintah ke palang atau bukti bahwa gerbang fisik telah terbuka.
 
-Hasil OCR yang melanggar tata bahasa plat Indonesia ditolak keras (dianggap tidak terbaca dan dialihkan ke satpam), sementara distraktor visual seperti subtitle video, layar monitor, atau blok warna disaring melalui *plate border score* dan *glyph plausibility gate*. Fitur stiker QR bertanda tangan kriptografis (`SGS1.*`) disertakan sebagai penguat bukti (*confidence fusion*), sedangkan integrasi RFID & mikrokontroler ESP32 disiapkan dalam spesifikasi arsitektur produksi ([`docs/`](docs/)).
+## Batas Lingkup Akademik
+
+| Karya | Judul kerja (perlu disetujui pembimbing) | Batas lingkup |
+| :--- | :--- | :--- |
+| **Kerja Praktik (KP)** | **Implementasi Pembacaan Plat Nomor Kendaraan dan Digitalisasi Pencatatan Kendaraan di PT Quty Karunia (One Gate)** | Pembacaan plat dari citra/kamera dan pencatatan digital kendaraan beserta bukti dan log. Tidak mencakup integrasi aktuator gerbang atau HRApp. |
+| **Skripsi (rencana)** | **Pengembangan Sistem Pembacaan Plat Nomor dan Pencatatan Kendaraan Terintegrasi HRApp (HRGA Booking Kendaraan)** | Rencana lanjutan; integrasi ke HRApp hanya menjadi lingkup jika disetujui dan benar-benar dikerjakan. Bukan fitur prototipe saat ini. |
+
+Fitur QR bertanda tangan tersedia sebagai komponen opsional di kode, tetapi antarmuka stiker nonaktif secara default dan bukan fokus KP. RFID, ESP32/relay/palang fisik, serta koneksi ke **HRApp eksternal** belum terintegrasi. Tabel `/bookings` saat ini adalah modul lokal prototipe dan tidak sama dengan HRApp. Rencana tersebut dipisahkan dari implementasi pada dokumen terkait.
 
 ---
 
@@ -10,8 +17,8 @@ Hasil OCR yang melanggar tata bahasa plat Indonesia ditolak keras (dianggap tida
 
 | Path | Isi & Peran |
 | :--- | :--- |
-| [`docs/`](docs/) | Seluruh dokumentasi & laporan (`.md`) + daftar pustaka Mendeley: [PRD](docs/PRD.md), [TECHNICAL](docs/TECHNICAL.md), [SYSTEM_FLOW](docs/SYSTEM_FLOW.md), [DATASET_CATEGORIZATION](docs/DATASET_CATEGORIZATION.md), [API](docs/API.md), [DATABASE](docs/DATABASE.md), [RENCANA_MULTI_KAMERA_4CH](docs/RENCANA_MULTI_KAMERA_4CH.md), [PRESENTASI](docs/PRESENTASI.md), [LAPORAN_KP_TEMUAN](docs/LAPORAN_KP_TEMUAN.md), [TUGAS_PENGOLAHAN_CITRA_DIGITAL](docs/TUGAS_PENGOLAHAN_CITRA_DIGITAL.md), [TRAINING_GUIDE](docs/TRAINING_GUIDE.md), [TASKS_AUDIT](docs/TASKS_AUDIT.md), [SmartGateSystem-audit-report](docs/SmartGateSystem-audit-report.md), [AUDIT_FULL_CODE_ML](docs/AUDIT_FULL_CODE_ML.md), dan [AUDIT_UI_UX_FRONTEND](docs/AUDIT_UI_UX_FRONTEND.md) |
-| [`Tugas Citra Digital/prototype/`](Tugas%20Citra%20Digital/prototype/) | **Aplikasi utama (Flask Prototype)**: pipeline pengolahan citra, detektor YOLO/OpenCV, engine OCR + normalisasi NRKB, dashboard satpam, kamera live, dan test suite |
+| [`docs/`](docs/) | Dokumentasi prototipe, lampiran akademik, audit historis, dan blueprint/rencana. Status implementasi atau rencana dicantumkan pada setiap dokumen. |
+| [`Tugas Citra Digital/prototype/`](Tugas%20Citra%20Digital/prototype/) | **Aplikasi prototipe Flask**: pipeline pengolahan citra, detektor YOLO/OpenCV, OCR + normalisasi NRKB, antarmuka pemindaian dan pencatatan, serta test suite |
 | `smartgate-artifacts-*/` | Artefak hasil training Colab/Kaggle (`best.pt`, `best.onnx`, `evaluation_summary.json`, `results.csv`, `confusion_matrix.png`) untuk YOLOv8n dan YOLOv11n |
 
 ---
@@ -42,24 +49,34 @@ docker compose up -d --build
 
 Buka `http://localhost:5000` dan login terlebih dahulu (seluruh halaman dan endpoint `/api/*` dilindungi autentikasi sesi + RBAC + CSRF):
 - **Admin**: `admin` / `admin123` (akses penuh: menu dropdown **Sistem ▾** berisi Pengaturan Kamera, Audit Operator, Training, & Health, simulasi 4CH `/api/simulate`, pengaturan model/ambang `/api/settings`, CRUD master kendaraan `/vehicles`, jadwal `/bookings`, dan seluruh log audit)
-- **Satpam**: `satpam1` / `satpam123` (dashboard live, kamera, foto manual, pencatatan log keluar-masuk `IN`/`OUT`, `MANUAL_OVERRIDE` / `REJECTED`, dan lihat log; ditolak 403 dari simulasi sintetis & pengaturan sistem)
-- **HRGA**: `hrga1` / `hrga123` (*read-only* pada log audit & master kendaraan, manajemen jadwal/izin kendaraan `/bookings`, serta ekspor CSV laporan; ditolak 403 dari kontrol gerbang & pengaturan AI)
+- **Satpam**: `satpam1` / `satpam123` (dashboard, kamera, foto manual, pencatatan log `IN`/`OUT`, `MANUAL_OVERRIDE` / `REJECTED`, dan lihat log; ditolak 403 dari simulasi & pengaturan sistem)
+- **HRGA**: `hrga1` / `hrga123` (*read-only* pada log & master kendaraan, manajemen jadwal/izin lokal `/bookings`, serta ekspor CSV; ditolak 403 dari aksi keputusan dan pengaturan AI)
 - **Bea Cukai**: `beacukai1` / `beacukai123` (*read-only* khusus pengawasan logistik/kepabeanan — default terfilter `CARGO_LOGISTIC` — melihat snapshot bukti plat & dokumen BC, serta ekspor CSV; ditolak 403 dari seluruh aksi mutasi)
 
 > **Keamanan Kredensial**: Ganti password default sebelum menjalankan di jaringan lokal dengan mengatur variabel lingkungan `SGS_ADMIN_PASSWORD`, `SGS_SATPAM_PASSWORD`, `SGS_HRGA_PASSWORD`, `SGS_BEACUKAI_PASSWORD`, dan `SGS_SECRET_KEY`, lalu jalankan `python run.py --reset-db`.
 
-### Sistem Log Kendaraan Terpadu & Kepatuhan (Satpam, HRGA, Bea Cukai)
+### Pembacaan dan Pencatatan Kendaraan (Prototipe)
+
+Fitur di bawah adalah kapabilitas perangkat lunak prototipe, bukan klaim bahwa
+seluruhnya sudah dipakai di lokasi KP atau terhubung ke perangkat gerbang fisik.
+`AUTO_OPEN` berarti hasil keputusan/otorisasi tersimpan di aplikasi; tidak ada
+perintah motor/relay yang dijalankan oleh prototipe.
+
 - **Pairing Otomatis `IN` ↔ `OUT`, Logbook `Waktu (IN | OUT)` (`rowspan="2"`), Foto Bukti & Zona Waktu WIB (`GMT+7`)**: Setiap log `OUT` otomatis dipasangkan ke log `IN` terbuka terbaru dengan plat sama (`paired_log_id`, `dwell_minutes`), ditampilkan pada `/logs` dalam format logbook gerbang (**`Tanggal | Plat Nomor | Driver | Vendor | Waktu (IN | OUT) | Foto | Dokumen`**) dengan tanggal `DD-MM-YYYY` dan seluruh pencatatan waktu terkunci ke **GMT+7 (Asia/Jakarta / WIB)**. Konfirmasi modal `/camera` otomatis menyimpan foto bukti beranotasi, dan operator dapat mengunggah/mengganti foto bukti via `/logs/<id>`. Deteksi dengan skor fusi di bawah **`60%`** (`SGS_MIN_LOG_SCORE=0.60`) otomatis disaring agar tidak mengotori log.
 - **Klasifikasi Kunjungan & Dokumen Pabean**: Mendukung kategori `COMPANY_CAR`, `EMPLOYEE`, `CARGO_LOGISTIC`, dan `GUEST`, lengkap dengan jenis dokumen (`BC 2.3`, `BC 2.5`, `BC 2.7`, `BC 4.0`, `BC 4.1`, `SURAT_JALAN`), nomor dokumen/aju, dan nomor segel (*seal*) yang dapat diisi di modal `/camera` maupun `/logs/<id>` untuk seluruh kategori kunjungan.
-- **Penjadwalan Kendaraan (`vehicle_bookings`)**: Jadwal aktif dari HRGA otomatis mengisi metadata kategori, tujuan/PIC, dan nomor dokumen BC ke `gate_logs` saat kendaraan dipindai di gerbang, serta diakui langsung di modal konfirmasi `/camera` sebagai **`TERDAFTAR DI JADWAL / IZIN (HRGA)`**.
+- **Jadwal lokal (`vehicle_bookings`)**: Modul jadwal/izin lokal prototipe dapat mengisi metadata saat pemindaian. Fitur ini bukan integrasi dengan HRApp dan berada di luar lingkup KP yang diusulkan.
 - **Ekspor Laporan Excel-Ready**: Endpoint `GET /api/logs/export.csv` menghasilkan berkas CSV UTF-8 dengan BOM sesuai filter aktif (`q`, `direction`, `visit_category`, `status=UNCLOSED_IN`, `bc_doc_type`, `date_from`, `date_to`). Lihat rincian perubahan di [`CHANGELOG.md`](CHANGELOG.md).
-- **Multi-Kamera 4 Channel (2 Kamera Depan Gerbang per Jalur) & Pengaturan Kamera UI (`/camera` & `/cameras/settings`)**: Mendukung 1–4 slot kamera fleksibel (**2 kamera depan gerbang `IN`**: **Plat Nomor** + **Jenis Kendaraan & Penguat Plat**, dan **2 kamera depan gerbang `OUT`** dengan pasangan serupa) dalam mode hybrid **IP Camera RTSP + USB Webcam WebRTC**, kalibrasi ROI visual per kamera, *Test Stream*, *hot-reload* worker, *motion gate*, *Latest-Frame-Only Priority Queue* (`PLAT GERBANG > KENDARAAN & PENGUAT > ASSIST`), *cross-direction cooldown*, opsi *Auto-simpan log bila plat valid terbaca* (`persist_only_if_plate=1`), dan *Controlled Cross-Lane Assist* pasif. Detail arsitektur di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
-- **Antarmuka Operator Clean Cyber-Industrial Dark Theme & 6 Modal Terpadu (`APP_VERSION = "2026.12.21a"`, 0 Inline Style, 0 CDN Eksternal)**: Slim Sticky Topbar (`52px`) dengan mobile hamburger collapse (`≤ 860px`), Skip-to-Main-Content link & `favicon.svg`, Role Hierarchy Badges (`ADMIN`, `SATPAM`, `HRGA`, `BEA CUKAI`), komponen plat TNKB `.plate-chip`, tampilan **Foto Kendaraan + Crop Plat Nomor** & **galeri 7 tahap pipeline (YOLO → RGB → Gray → Enhanced → OCR)** pada `/logs/<id>`, Dashboard `LOG TERBARU` full-width bebas clipping `1280–1366px`, Full-Width Table dengan sticky header + Modal CRUD di `/vehicles` & `/bookings`, Quick-Action Log Modal (`#log-quick-modal`), Universal Confirm Modal, Lightbox zoom `1:1`, dan poles Modal Konfirmasi Gerbang ≥ 77% di `/camera`. Detail lengkap di [`docs/UI_UX_REDESIGN_BLUEPRINT.md`](docs/UI_UX_REDESIGN_BLUEPRINT.md) dan [`docs/AUDIT_UI_UX_FRONTEND.md`](docs/AUDIT_UI_UX_FRONTEND.md).
+- **Konfigurasi kamera prototipe**: UI menyediakan slot kamera dan backend memiliki worker stream RTSP serta dukungan webcam browser. Ini menjelaskan dukungan perangkat lunak, bukan validasi deployment empat kamera serentak di lokasi KP. Rencana dan status rinci ada di [`docs/RENCANA_MULTI_KAMERA_4CH.md`](docs/RENCANA_MULTI_KAMERA_4CH.md).
+- **Antarmuka Operator Clean Cyber-Industrial Dark Theme & 6 Modal Terpadu (`APP_VERSION = "2026.12.21a"`, 0 Inline Style, 0 CDN Eksternal)**: Slim Sticky Topbar (`52px`) dengan mobile hamburger collapse (`≤ 860px`), Skip-to-Main-Content link & `favicon.svg`, Role Hierarchy Badges, komponen plat TNKB `.plate-chip`, foto kendaraan + crop plat dan galeri 7 tahap pipeline pada `/logs/<id>`, tabel full-width, modal CRUD, Quick-Action Log Modal, Universal Confirm Modal, dan lightbox zoom `1:1`. Modal `/camera` mengonfirmasi keputusan aplikasi; tidak mengendalikan palang fisik.
 - **Logging Terpusat, Sanitasi Kredensial & Jejak Audit Operator (`app/logging_config.py`, `audit_logs`, `/audit-logs`)**: Rotasi log otomatis (`data/logs/smartgate.log` & `error.log`, 10 MB × 5 backup) dengan `SensitiveDataFilter` yang menyamarkan password RTSP & token `SGS1.*`, SQLite `WAL` + `busy_timeout=5000` per koneksi, *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`), serta halaman UI **`/audit-logs`** & endpoint `GET /api/audit-logs` *(khusus `admin`)* untuk memfilter dan meninjau jejak login, override, serta perubahan kendaraan/booking/kamera/pengaturan.
 
 ---
 
 ## Vehicle-First Multi-Class (v8) & Otorisasi Jadwal / Izin
+
+Bagian teknis berikut mendeskripsikan implementasi model dan logika aplikasi.
+Keputusan aplikasi tidak mengendalikan aktuator gerbang, dan modul jadwal lokal
+tidak berkomunikasi dengan HRApp.
 
 **Skema 6 kelas** (`plat-nomor/data_v8_multiclass.yaml`, urutan wajib):
 `0 number-plate` · `1 car` · `2 motorcycle` · `3 bus` · `4 truck` · `5 person`.
@@ -82,14 +99,12 @@ plat diabaikan"*. Overlay kamera menggambar kotak kendaraan **cyan `#00e5ff`**
 (label `car 0.91` / `motorcycle 0.88` / `truck 0.85`), kotak plat **hijau
 `#22e06a`** di dalamnya, dan `person` tipis/redup sebagai info diagnostik.
 
-**Otorisasi `vehicle_bookings` (perbaikan `/bookings`).** Plat yang hanya
-diinput di **Jadwal / Izin** (`/bookings` → `vehicle_bookings`) tanpa masuk
-`master_vehicles` kini **sah** mendapat `AUTO_OPEN` selama jadwal berstatus
-`ACTIVE` dan berada dalam rentang waktu: alasan *"Cocok dengan Jadwal / Izin
-aktif (HRGA)"* serta metadata kunjungan & dokumen BC otomatis terisi ke
-`gate_logs`. Confidence antara `floor` (0.60) dan ambang (0.85) menghasilkan
-`LOW_CONFIDENCE` dengan detail jadwal aktif. Pencocokan plat kebal spasi dan
-huruf besar-kecil (`B 1234 XYZ` == `B1234XYZ`).
+**Pencocokan jadwal lokal (`vehicle_bookings`).** Plat yang hanya diinput pada
+modul lokal `/bookings` dapat memenuhi aturan otorisasi aplikasi jika jadwal
+aktif dan dalam rentang waktu. Status `AUTO_OPEN` yang dihasilkan tetap hanya
+keputusan di database prototipe—bukan gerbang fisik yang terbuka, dan bukan
+hasil integrasi HRApp. Pencocokan plat kebal spasi dan huruf besar-kecil
+(`B 1234 XYZ` == `B1234XYZ`).
 
 **Tooling dataset v8** — `tools/autolabel_multiclass.py` (semi-auto-label 6 kelas
 dari pretrained COCO, mempertahankan label `0 number-plate`, mode `--dry-run`,
@@ -122,7 +137,7 @@ Pipeline pengenalan dirancang berlapis di [`app/pipeline.py`](Tugas%20Citra%20Di
    - Memotong area atas frame kamera lebar (`SGS_DETECTION_ROI=0.05,0.35,0.95,1.0`) sebelum pra-pemrosesan agar wajah/jaket/latar atas tidak memicu false positive dan menghemat komputasi CPU.
    - Menyaring kandidat di luar zona gerbang dan memilih kendaraan terdekat kamera.
 2. **Deteksi Multi-Class Vehicle-First & Gerbang Kualitas Visual (`detect_objects` / `detect_plates`)**:
-   - Menggunakan model YOLO aktif (**default produksi CPU-only: `yolo11n` v8 Multi-Class 6 kelas via `ONNX Runtime` / `OpenCV DNN ONNX` `SGS_USE_ONNX=1` — `best.onnx` 10,67 MB dengan `ORT_ENABLE_ALL`, `SGS_YOLO_CONF=0.35`, `SGS_YOLO_IOU=0.45`, *class-aware NMS***, dapat diganti runtime ke `yolov8n` v8 `12,78 MB`) dengan fallback otomatis v7 legacy (`nc=1`) dan detektor morfologi-kontur OpenCV klasik.
+   - Menggunakan model YOLO aktif (**default runtime prototipe CPU-only: `yolo11n` v8 Multi-Class 6 kelas via `ONNX Runtime` / `OpenCV DNN ONNX` `SGS_USE_ONNX=1` — `best.onnx` 10,67 MB dengan `ORT_ENABLE_ALL`, `SGS_YOLO_CONF=0.35`, `SGS_YOLO_IOU=0.45`, *class-aware NMS***, dapat diganti runtime ke `yolov8n` v8 `12,78 MB`) dengan fallback otomatis v7 legacy (`nc=1`) dan detektor morfologi-kontur OpenCV klasik.
    - Menjalankan **Vehicle-First Containment Gate**: hanya kandidat `0: number-plate` yang berada di dalam kotak kendaraan (`1: car`, `2: motorcycle`, `3: bus`, `4: truck`) yang diteruskan ke OCR; frame tanpa kendaraan (termasuk manusia membawa plat) langsung **Fast-Exit (`0` panggilan OCR)**.
    - Setiap kandidat plat juga lolos *geometry gate* (rasio aspek & proporsi luas), *texture gate* (tepi Canny pada kanal LAB), *plate border score*, serta *glyph plausibility*.
 3. **Penyempitan Pita Teks & Restorasi Crop (`snap_to_text_band`, `pad_crop`, `enhance_plate`, `deglare`)**:
@@ -166,7 +181,7 @@ Sistem menegakkan aturan identifikasi plat nomor kendaraan Indonesia mengacu pad
 
 ## Perbandingan Model Detektor (v8 Multi-Class 6 Kelas — 70 Epoch, Runtime-Switchable)
 
-Kedua model dilatih pada dataset bersih hasil *clean rebuild* + *Teacher Audit* (`yolo11l.pt`, 102,5 dtk): **2.646 train / 294 val / 328 hold-out test** (3.268 foto nyata, 8 kategori fisik, sesuai Perpol No. 7 Tahun 2021) dengan protokol **5-Fold Stratified Group Cross-Validation** (`dHash` 64-bit + profil 6 kelas) dan regularisasi anti-degradasi **70 epoch** (`fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) di Google Colab GPU T4. Bobot default produksi CPU-only adalah **`YOLOv11n` v8 (`best.onnx`, 10,67 MB)** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + ONNX + PaddleOCR** dan dapat diganti langsung saat runtime dari halaman **`/training`**:
+Kedua model dilatih pada dataset hasil *clean rebuild* + *Teacher Audit* (`yolo11l.pt`, 102,5 dtk): **2.646 train / 294 val / 328 hold-out test** (3.268 foto, 8 kategori fisik, sesuai Perpol No. 7 Tahun 2021) dengan protokol **5-Fold Stratified Group Cross-Validation** (`dHash` 64-bit + profil 6 kelas) dan regularisasi anti-degradasi **70 epoch** (`fliplr=0.0`, `cos_lr=True`, `close_mosaic=15`, `seed=42`) di Google Colab GPU T4. Default model pada runtime prototipe CPU-only adalah **`YOLOv11n` v8 (`best.onnx`, 10,67 MB)** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + ONNX + PaddleOCR** dan dapat diganti saat runtime dari halaman **`/training`**:
 
 | Metrik Evaluasi | YOLOv8n v8 (`smartgate-colab-v8-yolov8n`) | YOLOv11n v8 (`smartgate-colab-v8-yolo11n`, **Default**) | Selisih / Keterangan |
 | :--- | ---: | ---: | :--- |
@@ -182,9 +197,9 @@ Kedua model dilatih pada dataset bersih hasil *clean rebuild* + *Teacher Audit* 
 | **OCR Valid Format Rate (EasyOCR Colab)** | 50,19% (132/263) · E2E 54,29 ms | **51,17% (131/256) · E2E 56,07 ms (P95 149,25 ms)** | Hanya plat lolos Containment Gate *(bukan PaddleOCR produksi)* |
 | **Status Target KPI (0.98)** | `detector_target_met: false` | `detector_target_met: false` | `production_kpi_status: NOT_CLAIMED` |
 
-> **Baseline Historis v7 (1 kelas `number-plate`, 84 citra test):** `YOLOv11n v7` (`best.onnx` 10,17 MB) mencatat Val mAP@50 `86,11%`, Test mAP@50 `96,47%`, ONNX CPU `91,57 ms` avg / `105,84 ms` P95 — namun tanpa deteksi kendaraan sehingga tidak memiliki *Vehicle-First Containment Gate*. Model v8 menggantikannya sebagai default produksi dengan kompatibilitas mundur v7 (`nc == 1`) tetap terjaga penuh.
+> **Baseline Historis v7 (1 kelas `number-plate`, 84 citra test):** `YOLOv11n v7` (`best.onnx` 10,17 MB) mencatat Val mAP@50 `86,11%`, Test mAP@50 `96,47%`, ONNX CPU `91,57 ms` avg / `105,84 ms` P95 — namun tanpa deteksi kendaraan sehingga tidak memiliki *Vehicle-First Containment Gate*. Model v8 menjadi default runtime prototipe dengan kompatibilitas mundur v7 (`nc == 1`) tetap terjaga.
 >
-> **Catatan Benchmark OCR:** Angka *OCR Valid Format Rate* pada tabel berasal dari benchmark **EasyOCR di Google Colab**. Pada server web produksi CPU-only, sistem menjalankan **PaddleOCR (`PP-OCRv6_medium_rec` recognizer-only) + parser struktur TNKB/NRKB Perpol No. 7 Tahun 2021** bersama runner murni **`YOLOv11n` v8 `best.onnx`** tanpa memuat PyTorch.
+> **Catatan Benchmark OCR:** Angka *OCR Valid Format Rate* pada tabel berasal dari benchmark **EasyOCR di Google Colab**. Pada runtime web prototipe CPU-only, aplikasi menjalankan **PaddleOCR (`PP-OCRv6_medium_rec` recognizer-only) + parser struktur TNKB/NRKB Perpol No. 7 Tahun 2021** bersama runner murni **`YOLOv11n` v8 `best.onnx`** tanpa memuat PyTorch.
 
 ### Strategi Generalisasi & Cross-Validation (Mitigasi Degradasi Model)
 
@@ -283,6 +298,14 @@ python tools\eval_real.py --part both --limit 200
 ```
 
 Panduan pelatihan ulang di Google Colab / Kaggle tersedia di [`docs/TRAINING_GUIDE.md`](docs/TRAINING_GUIDE.md).
+
+## Rencana Terpisah (Bukan Implementasi KP)
+
+| Tahap | Rencana | Status |
+| :--- | :--- | :--- |
+| **Skripsi / pengembangan lanjutan** | Integrasi jadwal dengan HRApp (HRGA Booking Kendaraan) | Belum terintegrasi; perlu akses/API dan persetujuan pihak terkait. |
+| **Skripsi / pengembangan lanjutan** | Kontrol palang melalui ESP32/relay atau aktuator lain | Belum terhubung atau diuji sebagai kontrol fisik oleh prototipe. |
+| **Rencana opsional** | RFID, pelacakan multi-kendaraan, dan deployment multi-kamera lapangan | Rencana/eksperimen terpisah; bukan cakupan KP. |
 
 ---
 

@@ -1,5 +1,11 @@
 # SmartGateSystem — Engineering Task Tracker & Audit Remediation Plan
 
+> **Catatan status:** Daftar ini adalah tracker historis untuk baseline commit
+> yang disebut di bawah. Status dan jumlah pemeriksaan di dalamnya tidak
+> menggambarkan keseluruhan implementasi saat ini. Untuk lingkup laporan KP,
+> gunakan pembacaan plat dan pencatatan digital; integrasi HRApp dan aktuasi
+> palang fisik masih di luar cakupan.
+
 > **Repositori:** `SmartGateSystem` (Prototipe di `Tugas Citra Digital/prototype/`)  
 > **Baseline Review:** Commit `718fc527` (*Tune CPU ONNX inference defaults for v6 YOLOv8n and update training notebooks to v7*)  
 > **Sinkronisasi HEAD Lokal:** Commit `b189727` (*feat(model): upgrade default detector to YOLOv11n v7 ONNX and sync KP docs*)  

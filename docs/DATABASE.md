@@ -1,12 +1,16 @@
-# Database & Relasi — Enterprise Smart Gate System
+# Database & Relasi — Smart Gate System
 
-> **Catatan lingkup & implementasi aktual:** Fitur stiker QR dan RFID dalam dokumen ini adalah
-> **rencana pengembangan mendatang / bahan skripsi**. Lingkup produksi/prototipe aktual saat ini:
-> pengenalan plat nomor TNKB (**Python + Flask + Waitress `--prod` + SQLite WAL + YOLOv11n v7 ONNX + PaddleOCR** + aturan NRKB Perpol No. 7 Tahun 2021 + keputusan *fail-safe*).
+> **Cakupan KP:** data hasil pembacaan plat dan pencatatan digital kendaraan.
+> Prototipe memakai SQLite. ERD dan DDL PostgreSQL pada bagian 1–8 adalah
+> **rancangan target**, bukan skema yang digunakan runtime saat ini. Bagian 9
+> mendeskripsikan implementasi SQLite aktual.
+>
+> `vehicle_bookings` merupakan tabel lokal prototipe, bukan integrasi HRApp.
+> Tidak ada tabel/perintah aktuator yang membuktikan gerbang fisik dikendalikan.
 
 Referensi: [PRD.md](PRD.md) · [SYSTEM_FLOW.md](SYSTEM_FLOW.md) · [API.md](API.md) · [TECHNICAL.md](TECHNICAL.md) · [RENCANA_MULTI_KAMERA_4CH.md](RENCANA_MULTI_KAMERA_4CH.md)
 
-DBMS: **PostgreSQL 16** (+ ekstensi `pgcrypto` untuk `gen_random_uuid()`, `pg_trgm` untuk pencarian plat mirip).
+DBMS blueprint: **PostgreSQL 16** (+ ekstensi `pgcrypto` dan `pg_trgm`). Runtime prototipe: **SQLite dengan WAL**.
 
 ---
 
@@ -341,9 +345,9 @@ DELETE FROM gate_logs        WHERE created_at  < now() - INTERVAL '365 days';
 
 ---
 
-## 9. Implementasi Prototipe SQLite Terkini — Log Terpadu & Kepatuhan (`app/db.py`)
+## 9. Implementasi Prototipe SQLite — Log Kendaraan (`app/db/`)
 
-Untuk mendukung operasional Satpam, HRGA, dan pengawasan Bea Cukai pada prototipe (`Tugas Citra Digital/prototype/app/db.py`), tabel `gate_logs` dan `users` diperluas dengan migrasi otomatis idempoten (`_migrate()`) tanpa memutus database SQLite lama:
+Untuk pencatatan kendaraan dan kebutuhan aplikasi prototipe (`Tugas Citra Digital/prototype/app/db/`), tabel `gate_logs` dan `users` diperluas dengan migrasi otomatis idempoten tanpa memutus database SQLite lama. Tabel `vehicle_bookings` tetap lokal dan tidak melakukan sinkronisasi ke HRApp:
 
 ### 9.1 Kolom Baru pada `gate_logs`
 | Kolom | Tipe & Constraint | Keterangan |

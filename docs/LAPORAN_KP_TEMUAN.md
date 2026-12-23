@@ -1,8 +1,14 @@
-# Lampiran Temuan Masalah — Laporan Kerja Praktik
-## Smart Gate System di PT Quty Karunia (One Gate)
+# Lampiran Temuan — Laporan Kerja Praktik
+## Implementasi Pembacaan Plat Nomor Kendaraan dan Digitalisasi Pencatatan Kendaraan di PT Quty Karunia (One Gate)
 
 > Bahan siap salin untuk laporan KP. Semua angka di bawah **hasil pengukuran
 > nyata** pada perangkat yang sama saat pengujian, bukan estimasi.
+>
+> **Batas KP:** pembacaan plat dan pencatatan digital kendaraan. Status
+> `AUTO_OPEN` yang tersimpan di prototipe adalah hasil keputusan aplikasi, bukan
+> kendali palang fisik. Modul `/bookings` adalah data lokal, bukan HRApp.
+> Integrasi HRApp (HRGA Booking Kendaraan) dan aktuator gerbang merupakan
+> kemungkinan pengembangan Skripsi, bukan capaian KP.
 
 ---
 
@@ -31,9 +37,9 @@
 
 | Komponen | Versi / Keterangan |
 | :--- | :--- |
-| Deteksi kendaraan & plat | **YOLOv11n v8 Multi-Class (6 kelas)** (default produksi, `best.onnx` `10,67 MB`, *Vehicle-First Containment Gate*) / YOLOv8n v8 (`12,78 MB`) murni via ONNX (`onnxruntime` `ORT_ENABLE_ALL` atau fallback `cv2.dnn.readNetFromONNX`, tanpa PyTorch; fallback `.pt` Ultralytics & OpenCV klasik; kompatibel mundur v7 `nc=1`) |
+| Deteksi kendaraan & plat | **YOLOv11n v8 Multi-Class (6 kelas)** (default prototipe, `best.onnx` `10,67 MB`, *Vehicle-First Containment Gate*) / YOLOv8n v8 (`12,78 MB`) via ONNX (`onnxruntime` atau `cv2.dnn.readNetFromONNX`; kompatibel mundur v7 `nc=1`) |
 | OCR | PaddleOCR (`PP-OCRv6_medium_rec` jalur cepat), murni CPU (`SGS_ENABLE_SECONDARY_OCR=0` default untuk mencegah *dual-runtime RAM bloat*) |
-| Web server | Flask (dev) / Waitress (mode produksi `--prod`) |
+| Web server | Flask (dev) / Waitress (`--prod`) |
 | Database | SQLite (WAL) |
 
 ---

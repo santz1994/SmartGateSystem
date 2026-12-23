@@ -1,5 +1,11 @@
 # Laporan Audit Menyeluruh Berbasis Bukti Kode & Artefak ML
 
+> **Catatan status:** Ini adalah snapshot audit historis bertanggal 24 November
+> 2026. Skor dan jumlah test hanya berlaku untuk audit tersebut, bukan
+> pemeriksaan terkini atau bukti sistem produksi di lokasi. Untuk konteks
+> akademik, lingkup KP adalah pembacaan plat dan pencatatan digital; `AUTO_OPEN`
+> tidak mengendalikan palang dan tabel booking lokal bukan integrasi HRApp.
+
 **Repositori:** `Tugas Citra Digital/` + `smartgate-artifacts-Y8N/` & `smartgate-artifacts-Y11N/`  
 **Tanggal Audit:** 24 November 2026  
 **Mode Audit:** *Read-Only Code & ML Artifact Inspection* + Eksekusi Test Suite Otomatis (`python tests\test_pipeline.py`)  

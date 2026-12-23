@@ -1,4 +1,11 @@
-# SmartGateSystem — Full Audit Report (Re-Audit Menyeluruh)
+# SmartGateSystem — Laporan Audit Historis (Re-Audit)
+
+> **Catatan status:** Temuan, skor, dan jumlah pemeriksaan di bawah adalah
+> snapshot audit bertanggal 23 November 2026; bukan hasil pemindaian terbaru
+> atau bukti deployment di lokasi. Baca bersama [README.md](../README.md) dan
+> [SYSTEM_FLOW.md](SYSTEM_FLOW.md) untuk lingkup aktual. KP berakhir pada
+> pembacaan plat dan pencatatan digital; kontrol palang fisik dan integrasi
+> HRApp bukan capaian yang dibuktikan laporan ini.
 
 - **Repository**: `https://github.com/santz1994/SmartGateSystem.git`
 - **Scope**: `Tugas Citra Digital/prototype/` (Backend Flask, Pipeline Visi Komputer, OCR & Parser NRKB, Frontend Vanilla JS/CSS, Test Suite, Tooling, serta Struktur Repositori & Dokumentasi)
@@ -11,7 +18,7 @@
 
 ## 1. Executive Summary & Skor Terbaru
 
-Aplikasi ini dirancang dengan rekayasa domain yang matang: aturan penomoran plat nomor Indonesia (**NRKB & TNKB sesuai Peraturan Kepolisian Nomor 7 Tahun 2021**) dikodekan secara struktural, rantai keputusan bersifat *fail-safe* (tidak pernah membuka gerbang otomatis saat ragu atau DB gagal), dan seluruh komponen keamanan dari audit pertama (autentikasi sesi PBKDF2-HMAC-SHA256, RBAC `admin`/`satpam`, CSRF per-sesi, identitas audit server-side, XSS escaping `esc()`, CSP headers, dan verifikasi HMAC QR token `SGS1.*`) **telah terimplementasi dan terverifikasi di kode**.
+Aplikasi ini dirancang dengan rekayasa domain yang matang: aturan penomoran plat nomor Indonesia (**NRKB & TNKB sesuai Peraturan Kepolisian Nomor 7 Tahun 2021**) dikodekan secara struktural dan rantai keputusan bersifat *fail-safe* (tidak menghasilkan keputusan otorisasi saat ragu atau DB gagal). Prototipe tidak mengirim perintah aktuator gerbang. Komponen keamanan dari audit pertama (autentikasi sesi PBKDF2-HMAC-SHA256, RBAC `admin`/`satpam`, CSRF per-sesi, identitas audit server-side, XSS escaping `esc()`, CSP headers, dan verifikasi HMAC QR token `SGS1.*`) tercatat sebagai terimplementasi pada snapshot audit ini.
 
 Pada audit mendalam tanggal **23 November 2026**, dilakukan pemeriksaan menyeluruh dan remediasi langsung terhadap seluruh tiga area kritis:
 1. **Akurasi Pengenalan Plat, Huruf, Angka & Kepatuhan Perpol No. 7 Tahun 2021 (`OCR-1`..`OCR-11`)** — **SELESAI DIIMPLEMENTASIKAN ✅** (`OCR-1`..`OCR-7`, `OCR-10`, `OCR-11` diperbaiki di `app/ocr.py`, `app/pipeline.py`, `app/detect_yolo.py`).
