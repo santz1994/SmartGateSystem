@@ -261,7 +261,7 @@
         gmBadge.textContent = 'KENDARAAN TERDAFTAR';
         gmBadge.className = 'badge GREEN';
       } else if (hasBooking) {
-        gmBadge.textContent = 'TERDAFTAR DI JADWAL / IZIN (HRGA)';
+        gmBadge.textContent = 'TERDAFTAR DI JADWAL / IZIN LOKAL';
         gmBadge.className = 'badge GREEN';
       } else {
         gmBadge.textContent = 'KENDARAAN TIDAK TERDAFTAR';
@@ -289,7 +289,7 @@
         rows.push(['Pemilik', mv.owner_name || '—']);
         rows.push(['Jenis / Tipe', `${mv.vehicle_type || '—'} (${mv.owner_type || '—'})`]);
       } else if (hasBooking && vb) {
-        rows.push(['Sumber Otorisasi', `Jadwal / Izin Aktif HRGA #${vb.id}`]);
+        rows.push(['Sumber Otorisasi', `Jadwal / Izin Lokal #${vb.id}`]);
         rows.push(['Pengemudi / Tamu', vb.driver_or_guest_name || '—']);
         rows.push(['Perusahaan / Vendor', vb.company_or_vendor || '—']);
         rows.push(['Tujuan / PIC', vb.visit_purpose_or_host || '—']);
@@ -302,7 +302,7 @@
 
     if (gmBookingBox) {
       if (vb) {
-        gmBookingBox.innerHTML = `<strong>Jadwal / Izin HRGA Aktif (#${esc(vb.id)}):</strong> ${esc(vb.driver_or_guest_name || '—')} — ${esc(vb.company_or_vendor || '—')} (${esc(vb.visit_purpose_or_host || '—')})${vb.bc_doc_number ? ` · BC: <code>${esc(vb.bc_doc_number)}</code>` : ''}`;
+        gmBookingBox.innerHTML = `<strong>Jadwal / Izin Lokal Aktif (#${esc(vb.id)}):</strong> ${esc(vb.driver_or_guest_name || '—')} — ${esc(vb.company_or_vendor || '—')} (${esc(vb.visit_purpose_or_host || '—')})${vb.bc_doc_number ? ` · BC: <code>${esc(vb.bc_doc_number)}</code>` : ''}`;
         gmBookingBox.classList.remove('is-hidden');
       } else {
         gmBookingBox.textContent = '';
@@ -313,8 +313,8 @@
     const confirmTextEl = $('#gm-confirm-reg-text');
     const confirmBtn = $('#gm-confirm-reg');
     const confirmLabel = isReg
-      ? 'Konfirmasi Buka Gerbang'
-      : 'Konfirmasi Buka Gerbang (Jadwal Aktif)';
+      ? 'Catat Otorisasi Aplikasi'
+      : 'Catat Otorisasi dari Jadwal Lokal';
     if (confirmTextEl) {
       confirmTextEl.textContent = confirmLabel;
     } else if (confirmBtn) {

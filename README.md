@@ -18,6 +18,7 @@ Fitur QR bertanda tangan tersedia sebagai komponen opsional di kode, tetapi anta
 | Path | Isi & Peran |
 | :--- | :--- |
 | [`docs/`](docs/) | Dokumentasi prototipe, lampiran akademik, audit historis, dan blueprint/rencana. Status implementasi atau rencana dicantumkan pada setiap dokumen. |
+| [Galeri Screenshot UI KP](docs/images/laporan_kp/ui/DAFTAR_SCREENSHOT_UI_KP.md) | Tangkapan layar rute utama aplikasi dari database demonstrasi terisolasi; bukan bukti uji lapangan. |
 | [`Tugas Citra Digital/prototype/`](Tugas%20Citra%20Digital/prototype/) | **Aplikasi prototipe Flask**: pipeline pengolahan citra, detektor YOLO/OpenCV, OCR + normalisasi NRKB, antarmuka pemindaian dan pencatatan, serta test suite |
 | `smartgate-artifacts-*/` | Artefak hasil training Colab/Kaggle (`best.pt`, `best.onnx`, `evaluation_summary.json`, `results.csv`, `confusion_matrix.png`) untuk YOLOv8n dan YOLOv11n |
 
@@ -224,7 +225,7 @@ Pada perangkat CPU standar tanpa GPU diskrit (diuji pada Intel Core i5-8250U, 4C
   - *Auto Scan Kamera* (`fast=1`, `persist=0`) mengambil 1 frame, melewati bilateral filter frame penuh, menggunakan recognizer-only dengan anggaran keras `MAX_OCR_CALLS_FAST=1`, upscale otomatis `cv2.INTER_LANCZOS4` (`< 56 px → 64 px`), serta mode default **Plat-Only** pada kamera `gate` → latensi CPU lokal **`±161–175 ms`/frame** (`onnxruntime` `ORT_ENABLE_ALL`: `94,78 ms` detektor avg).
   - *Scan & Simpan Log* (`fast=0`, `persist=1`) mengambil 3 frame berurutan (`MAX_OCR_CALLS_FULL=2`), menjalankan validasi NRKB Perpol 7/2021, dan menyimpan bukti audit.
   - **Kerja Sama 2 Kamera Depan Gerbang (`GATE_VEHICLE_CACHE`)**: Kamera 2 depan gerbang (**Jenis Kendaraan & Penguat Plat**) mengenali jenis kendaraan (`Mobil`/`Motor`/`Bus`/`Truk`) dan menyimpan penguat plat sementara di RAM (`TTL 25 detik`, tidak menulis `gate_logs` ganda & tidak membuka modal sendiri), lalu menyuplai jenis kendaraan sekaligus memperkuat akurasi Kamera 1 (**Plat Nomor**) **`+6%`** saat plat cocok (bila konflik, Kamera 1 tetap menang mutlak).
-  - **Kebijakan Kendaraan Terdaftar, Jadwal HRGA, & Modal Konfirmasi (≥ 77%)**: Default `registered_only_auto_open=1.0`, modal konfirmasi otomatis 3-status di `/camera` (`POST /api/gate/confirm`: Kendaraan Terdaftar / Jadwal Aktif HRGA / Tidak Terdaftar → Konfirmasi 1-klik / Bypass / Reject) dengan penyimpanan foto bukti otomatis & input Dokumen BC, akses *read-only* `/bookings` untuk `satpam`, serta perbaikan pemilih webcam *real-time* di `/camera`.
+  - **Keputusan Kendaraan Lokal & Modal Konfirmasi (≥ 77%)**: Default `registered_only_auto_open=1.0`, modal keputusan 3-status di `/camera` (`POST /api/gate/confirm`: master kendaraan / jadwal lokal `/bookings` / tidak terdaftar → konfirmasi / bypass / reject) dengan penyimpanan foto bukti otomatis dan input Dokumen BC. Jadwal disimpan lokal, bukan HRApp; `AUTO_OPEN` tetap keputusan aplikasi, bukan aktuasi gerbang.
 - **Semaphore Inferensi (`SGS_MAX_CONCURRENT_INFER=1`)**: Mencegah antrean request paralel melumpuhkan CPU/RAM.
 - **Warmup Satu Backend & Rotasi Snapshot**: Hanya memanaskan backend OCR utama saat startup (RAM proses stabil di **±1,2 GB RSS** selama backend sekunder tidak dipicu) dan membatasi direktori snapshot ke `MAX_SNAPSHOT_SESSIONS = 200`.
 
@@ -281,7 +282,7 @@ Detail lengkap hasil pengecekan menyeluruh terhadap efisiensi CPU/RAM, akurasi p
 
 ## Pengujian & Evaluasi
 
-Jalankan suite pemeriksaan mandiri (**528 pemeriksaan** regresi utama, 4CH 2-kamera depan gerbang, logging WIB GMT+7, audit UI, LFS guard, Fase 1–5 Clean Cyber-Industrial Dark UI + Phase A/B & bukti foto kendaraan+crop plat + 7 tahap pipeline YOLO→OCR + konsistensi KPI `UNCLOSED_IN`, Vehicle-First Containment Gate + guard geometris `<= 40%` area, mode Plat-Only kamera `gate`, `GATE_VEHICLE_CACHE` TTL 25 detik, kebijakan `registered_only_auto_open` & modal konfirmasi 3-status `/api/gate/confirm` ≥ 77% + foto bukti & Dokumen BC, tata letak logbook `/logs` `rowspan="2"`, perbaikan audit `/vehicles`·`/bookings`·`/logs`, upscale `INTER_LANCZOS4`, dan kompatibilitas mundur v7 `nc=1` di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
+Jalankan suite pemeriksaan mandiri (**530 pemeriksaan** regresi utama, 4CH 2-kamera depan gerbang, logging WIB GMT+7, audit UI, LFS guard, Fase 1–5 Clean Cyber-Industrial Dark UI + Phase A/B & bukti foto kendaraan+crop plat + 7 tahap pipeline YOLO→OCR + konsistensi KPI `UNCLOSED_IN`, Vehicle-First Containment Gate + guard geometris `<= 40%` area, mode Plat-Only kamera `gate`, `GATE_VEHICLE_CACHE` TTL 25 detik, kebijakan `registered_only_auto_open` & modal konfirmasi 3-status `/api/gate/confirm` ≥ 77% + foto bukti & Dokumen BC, tata letak logbook `/logs` `rowspan="2"`, perbaikan audit `/vehicles`·`/bookings`·`/logs`, upscale `INTER_LANCZOS4`, dan kompatibilitas mundur v7 `nc=1` di `tests/test_pipeline.py` tanpa ketergantungan `pytest`):
 
 ```powershell
 cd "Tugas Citra Digital/prototype"

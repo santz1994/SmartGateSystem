@@ -62,7 +62,7 @@
       const action = button.dataset.action;
       const note = ($('#guard-note')?.value || '').trim();
       if (action === 'bypass' && !note) {
-        $('#guard-msg').textContent = 'Catatan wajib diisi untuk Bypass (buka pintu manual).';
+        $('#guard-msg').textContent = 'Catatan wajib diisi untuk mencatat Bypass Manual.';
         showToast('Catatan wajib diisi untuk Bypass.', 'warn');
         return;
       }

@@ -23,11 +23,11 @@ REJECTED = "REJECTED"
 PENDING_DECISIONS = (NO_MATCH, OCR_FAILED, LOW_CONFIDENCE)
 
 DECISION_LABEL = {
-    AUTO_OPEN: "Buka Pintu Otomatis",
+    AUTO_OPEN: "Otorisasi Disetujui (Aplikasi)",
     NO_MATCH: "Kendaraan Tidak Dikenali",
     OCR_FAILED: "Kendaraan Tidak Dikenali (Gagal Baca)",
     LOW_CONFIDENCE: "Perlu Konfirmasi Satpam",
-    MANUAL_OVERRIDE: "Buka Pintu Manual (Bypass)",
+    MANUAL_OVERRIDE: "Bypass Manual (Aplikasi)",
     REJECTED: "Tolak Akses",
 }
 
@@ -166,7 +166,7 @@ def _row_value(row: Any, key: str) -> Any:
 
 
 def booking_active_reason(vehicle_booking: Any, plate_text: str | None) -> str:
-    """Rangkai detail Jadwal / Izin aktif (HRGA) untuk ditampilkan di log."""
+    """Rangkai detail jadwal/izin lokal aktif untuk ditampilkan di log."""
     valid_from = _row_value(vehicle_booking, "valid_from") or ""
     valid_until = _row_value(vehicle_booking, "valid_until") or ""
     window = f" berlaku {valid_from} s.d. {valid_until}" if valid_from or valid_until else ""
@@ -181,7 +181,7 @@ def booking_active_reason(vehicle_booking: Any, plate_text: str | None) -> str:
         if value:
             details.append(f"{label} {value}")
     extra = f" ({'; '.join(details)})" if details else ""
-    return f"Jadwal / Izin aktif (HRGA) untuk plat {plate_text or '-'}{window}{extra}"
+    return f"Jadwal / Izin lokal aktif untuk plat {plate_text or '-'}{window}{extra}"
 
 
 def decide(

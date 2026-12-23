@@ -124,7 +124,7 @@
       <input type="text" id="gm-company" maxlength="120" placeholder="mis. PT Mitra Logistik">
     </label>
     <label class="field-full">Catatan Keputusan Satpam (wajib untuk Bypass)
-      <input type="text" id="gm-note" maxlength="200" placeholder="mis. Tamu pengiriman konfirmasi HRGA">
+      <input type="text" id="gm-note" maxlength="200" placeholder="mis. Jadwal lokal diperiksa oleh petugas">
     </label>
   </div>
   <details class="gate-modal-bc" id="gm-bc-panel">
@@ -156,12 +156,12 @@
   <p id="gm-error" class="form-alert form-alert--danger is-hidden" role="alert"></p>
   <div class="actions sgs-modal-actions" id="gm-actions-reg">
     <button type="button" id="gm-cancel-reg" class="btn btn-ghost">Tutup / Batal <kbd class="kbd-hint">Esc</kbd></button>
-    <button type="button" id="gm-confirm-reg" class="btn btn-success btn-lg"><span id="gm-confirm-reg-text">Konfirmasi Buka Gerbang</span> <kbd class="kbd-hint">Enter ↵</kbd></button>
+    <button type="button" id="gm-confirm-reg" class="btn btn-success btn-lg"><span id="gm-confirm-reg-text">Konfirmasi Keputusan</span> <kbd class="kbd-hint">Enter ↵</kbd></button>
   </div>
   <div class="actions sgs-modal-actions is-hidden" id="gm-actions-unreg">
     <button type="button" id="gm-cancel-unreg" class="btn btn-ghost">Abaikan <kbd class="kbd-hint">Esc</kbd></button>
     <button type="button" id="gm-reject-btn" class="btn btn-danger">Tolak (Reject)</button>
-    <button type="button" id="gm-bypass-btn" class="btn btn-warning">Buka Manual (Bypass)</button>
+    <button type="button" id="gm-bypass-btn" class="btn btn-warning">Catat Bypass Manual</button>
   </div>
 </dialog>
 {% endblock %}

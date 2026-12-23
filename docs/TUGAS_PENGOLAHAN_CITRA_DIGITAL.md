@@ -221,21 +221,11 @@ Pencatatan audit aplikasi bukan kendali gerbang fisik.
 
 ## 7. Training Model
 
-Training detektor dijalankan dengan YOLOv8n detection pada `data.yaml` merged.
-Contoh CPU:
-
-```powershell
-cd "D:\Project\Smart Gate System\Tugas Citra Digital\prototype"
-python train_yolo.py --data dataset_merged/data.yaml --epochs 15 `
-  --imgsz 416 --batch 8 --device cpu --patience 5 --name smartgate
-```
-
-Training berhenti otomatis melalui dua mekanisme: `patience` (tidak ada
-perbaikan mAP50 selama N epoch) dan `--target-map50` (default `0,98`,
-nonaktifkan dengan `0`) yang memaksa training berhenti begitu target mAP50
-tercapai — callback `on_fit_epoch_end` yang sama dipasang di notebook
-`plat-nomor/a_YOLOv11n.ipynb` dan `plat-nomor/a_YOLOv8n.ipynb` (`TARGET_MAP50 = 0.98`)
-sehingga waktu komputasi GPU/Colab tidak terbuang untuk epoch yang tidak perlu.
+Training utama menggunakan dataset v8 Multi-Class dan notebook Colab
+`a_YOLOv11n.ipynb` / `a_YOLOv8n.ipynb`. Panduan, perintah aktif, dan evaluasi
+terbaru tersedia di [TRAINING_GUIDE.md](TRAINING_GUIDE.md). File
+`plat-nomor/data.yaml` adalah skema legacy v7 satu kelas; `dataset_merged/`
+telah dihapus dan bukan lokasi training yang dapat digunakan.
 
 Untuk mencegah **degradasi model** (*model degradation* akibat ketimpangan split
 `3.982 train : 84 val` satu domain dan kenaikan `val/box_loss` pada paruh akhir
@@ -349,7 +339,7 @@ regularisasi anti-degradasi pada eksperimen **v8 Multi-Class 6 Kelas Fold 0 (70 
 **YOLOv11n v8 (`5,50 MB` `.pt` / `10,67 MB` `.onnx`)** sebagai model default runtime prototipe CPU-only
 dengan **`Test number-plate mAP@50 = 93,54%`**, **`Test 6-kelas mAP@50 = 77,53%`** (`84,81%` pada 5 kelas utama tanpa `bus`, `88,28%` pada 4 kelas inti),
 *Vehicle-First Containment Gate* (`100%` *unseen hard-negative fast-exit* dengan `0` OCR), serta latensi **ONNX CPU 1-thread `99,74 ms` avg / `114,19 ms` P95** (`5/5` paritas PyTorch ↔ ONNX),
-didukung oleh **528 pemeriksaan regresi otomatis yang lulus** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + YOLOv11n v8 Multi-Class ONNX + PaddleOCR**. Opsi `--prod` adalah mode server, bukan klaim deployment; evaluasi lapangan tetap memerlukan rekaman kamera nyata yang mencakup
+didukung oleh suite berisi **530 pemeriksaan regresi otomatis** pada arsitektur **Python + Flask + Waitress (`--prod`) + SQLite WAL + YOLOv11n v8 Multi-Class ONNX + PaddleOCR**. Verifikasi penuh terakhir pada 23 Desember 2026: 40 tes lulus dan 1 gagal pada evaluasi OCR dataset nyata (8/20 hasil NRKB valid, di bawah ambang tes 10); dua tes terfokus untuk perubahan label keputusan dan jadwal/izin lokal lulus. Opsi `--prod` adalah mode server, bukan klaim deployment; evaluasi lapangan tetap memerlukan rekaman kamera nyata yang mencakup
 siang, malam, hujan, pantulan, dan kendaraan tidak terdaftar.
 
 ## Referensi (Terdaftar di Mendeley / Crossref / Scopus — 5 Tahun Terakhir: 2021–2026)

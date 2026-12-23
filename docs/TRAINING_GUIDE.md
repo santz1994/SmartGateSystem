@@ -21,9 +21,7 @@ folder `prototype/`.
 | `plat-nomor/folds/` | Manifest 5-Fold CV | `fold_{0..4}_{train,val}.txt` + `data_fold_{0..4}.yaml` (`nc: 6`) | 5-Fold Stratified Group Cross-Validation |
 | `dataset_extra/ocr_reference/` | CSV + crop | 1.767 crop plat nyata dengan `label.csv` | Ground-truth teks evaluasi/pengembangan OCR (dilindungi penuh) |
 | `dataset_extra/{plates,no_plates}` | Foto Wikimedia | 26 positif + 9 negatif (atribusi di `SOURCES.md`) | Sumber foto nyata tambahan |
-| `dataset_merged/` | *(diarsipkan / dihapus)* | Sudah diserap ke `plat-nomor/categorized/` & dikirim ke Recycle Bin via `send2trash` | Artefak usang — tidak dipakai lagi |
-
-> Untuk kompatibilitas mundur, `plat-nomor/data.yaml` masih mendefinisikan `nc: 1` (`['number-plate']`) untuk model legacy v7, sedangkan training utama **v8 Multi-Class** memakai `plat-nomor/data_v8_multiclass.yaml` (`nc: 6`). Stiker masih diproses oleh pipeline stiker/fallback dan belum menjadi kelas YOLO terpisah.
+> `plat-nomor/data.yaml` hanya dipertahankan untuk membaca/model legacy v7 (`nc: 1`) dan **tidak digunakan untuk training baru**. Training utama v8 memakai `plat-nomor/data_v8_multiclass.yaml` (`nc: 6`). Direktori lama `dataset_merged/` dan alur `tools/merge_datasets.py` bukan bagian dari dataset aktif. Stiker belum menjadi kelas YOLO terpisah.
 
 ### Skema 6 Kelas v8 (Multi-Class — Vehicle-First)
 
@@ -174,19 +172,25 @@ Augmentasi yang relevan:
 
 Hindari flip vertikal, **flip horizontal (`fliplr=0.0` wajib karena urutan huruf plat tidak boleh terbalik cermin)**, distorsi ekstrem, atau augmentasi yang membuat bentuk plat tidak realistis. Pisahkan kendaraan yang sama antar split agar metrik tidak terlihat tinggi karena kebocoran frame.
 
-### 2.1 Mitigasi Degradasi Model: Generalization & $K$-Fold Cross-Validation
+### 2.1 Split Aktif v8 dan Mitigasi Degradasi Model
 
-Audit pada kurva pelatihan (`results.csv` run V6) menunjukkan dua penyebab utama terjadinya **degradasi model** (*model degradation*):
-1. **Ketimpangan Split & Single-Domain Validation**: Penggabungan dataset saat ini menaruh 3.982 gambar multi-domain (`plat-nomor`, `rf_`, `kg_`, `mg_`, `bg_`) ke `train`, sementara `valid` (84 gambar) dan `test` (84 gambar) hanya berasal dari 1 sumber awal dan memiliki **0 gambar background negatif**. Akibatnya, pemilihan `best.pt` memiliki variansi tinggi dan bias ke satu domain kamera.
-2. **Overfitting Paruh Akhir Epoch**: Pada model berkapasitas besar (mis. YOLOv8x), `val/box_loss` mencapai titik terbaik di sekitar Epoch 30 (`1.3188`), lalu mengalami degradasi (naik kembali ke `1.3945–1.4252`) pada Epoch 31–50 meskipun `train/box_loss` terus turun, terutama setelah `close_mosaic` mematikan augmentasi Mosaic.
+Dataset aktif v8 terdiri dari **2.940** citra pada pool training/validasi
+(`categorized/`) dan **328** citra hold-out test terpisah. Split Fold 0 yang
+dipakai pada eksperimen saat ini adalah **2.646 train / 294 valid / 328 test**.
+Angka split lama dari dataset gabungan v7 (3.982 train / 84 valid / 84 test)
+dan run V6/V7 merupakan riwayat eksperimen, bukan data atau alur training aktif.
 
-Untuk mengatasinya, terapkan **Stratified Group $K$-Fold Cross-Validation ($K=5$)** dan **Regularisasi Generalisasi**:
+Training v8 memakai **Stratified Group 5-Fold Cross-Validation** untuk
+mencegah kebocoran frame serupa antar-split serta menjaga distribusi domain,
+skala bbox, rasio aspek, dan profil kelas. Terapkan regularisasi generalisasi
+yang digunakan pada notebook aktif:
 
 #### A. Protokol 5-Fold Stratified Group Cross-Validation
 1. **Anti-Leakage Berbasis Perceptual Hash (`dHash` 64-bit)**:
    Selain dedup `SHA-256` (byte identik), hitung `dHash` (ubah gambar ke grayscale `9×8`, bandingkan `img[:, 1:] > img[:, :-1]`) untuk mengelompokkan frame CCTV berurutan dari kendaraan yang sama ke dalam satu `group_id`. Semua gambar dengan `group_id` yang sama wajib berada di fold yang sama (*GroupKFold*).
 2. **Stratifikasi Lintas Sumber & Skala Bbox**:
-   Bagi gabungan pool data (~4.150 gambar) menjadi $K=5$ fold (~3.320 `train` dan ~830 `val` per fold) dengan menjaga proporsi:
+   Bagi pool aktif **2.940 gambar** menjadi $K=5$ fold (sekitar **2.352 train**
+   dan **588 validasi** per fold) dengan menjaga proporsi:
    - Sumber domain (`orig`, `rf_`, `kg_`, `mg_`, `bg_`);
    - Ukuran relatif bbox plat (`small` < 1,5% luas frame, `medium`, `large`) dan rasio aspek (`1-baris` vs `2-baris`).
 3. **Manifest Fold Tanpa Duplikasi File**:
@@ -195,8 +199,9 @@ Untuk mengatasinya, terapkan **Stratified Group $K$-Fold Cross-Validation ($K=5$
    - Laporkan rata-rata dan simpangan baku lintas 5 fold: $\text{mAP50}_{\text{CV}} = \mu \pm \sigma$.
    - Gunakan prediksi *Out-of-Fold (OOF)* pada seluruh dataset untuk mendeteksi *label noise* (anotasi bbox yang meleset atau terlewat) lalu bersihkan sebelum melatih model produksi final.
 
-#### B. Parameter Generalisasi Anti-Degradasi (Rekomendasi Training)
-Saat melatih di `train_yolo.py` maupun notebook Colab/Kaggle, gunakan konfigurasi regularisasi berikut agar model tidak mengalami degradasi saat dipasang pada kamera gate nyata:
+#### B. Parameter Generalisasi Anti-Degradasi
+Parameter berikut dirangkum dari implementasi training v8; gunakan notebook
+aktif sebagai sumber konfigurasi final untuk eksperimen yang hendak direplikasi:
 
 ```python
 model.train(
@@ -235,55 +240,29 @@ model.train(
 
 Selain itu, pastikan minimal **5–10% gambar di split `train` dan `val`** adalah *hard-negative background* (gambar tanpa plat: gril mobil, bumper, layar/subtitle, marka jalan) dan pilih checkpoint terbaik yang memaksimalkan kombinasi **`val mAP50` + `End-to-End Valid Format OCR Rate`**.
 
-## 3. Training YOLO
+## 3. Training YOLO v8 Multi-Class
 
-### GPU/Colab
+Untuk mereproduksi training utama, gunakan notebook yang saat ini tersedia:
+[`plat-nomor/a_YOLOv11n.ipynb`](../Tugas%20Citra%20Digital/prototype/plat-nomor/a_YOLOv11n.ipynb)
+dan
+[`plat-nomor/a_YOLOv8n.ipynb`](../Tugas%20Citra%20Digital/prototype/plat-nomor/a_YOLOv8n.ipynb).
+Keduanya memakai dataset v8 bersih, 5-Fold Group CV, dan GPU Colab. Notebook
+berada di working copy lokal/Drive dan tidak disimpan sebagai file Git.
+
+Untuk eksperimen lokal melalui `train_yolo.py`, jalankan dari folder
+`Tugas Citra Digital/prototype/`:
 
 ```powershell
-pip install ultralytics
-python train_yolo.py --data plat-nomor/data.yaml --epochs 50 `
-  --imgsz 640 --batch 16 --device 0 --name smartgate-gpu
+python tools\prepare_kfold.py --data-root plat-nomor --k 5 --multiclass
+python train_yolo.py --data plat-nomor/data_v8_multiclass.yaml --fold 0 `
+  --model yolo11n.pt --epochs 70 --imgsz 640 --batch 16 --device 0 `
+  --name smartgate-v8-yolo11n
 ```
 
-### CPU lokal
-
-```powershell
-python train_yolo.py --data plat-nomor/data.yaml --epochs 15 `
-  --imgsz 416 --batch 8 --device cpu --patience 5 --name smartgate
-```
-
-CPU pada laptop i5-8250U berjalan sangat lambat. Untuk training panjang,
-gunakan GPU. `best.pt` dipilih berdasarkan metrik validasi, bukan sekadar epoch
-terakhir.
-
-### Kaggle
-
-Dataset gabungan sudah tersedia di [`plat-nomor/`](plat-nomor/) (train 3.982 /
-valid 84 / test 84, dibangun dari semua sumber dengan anti-leakage SHA-256 oleh
-[`tools/merge_datasets.py`](tools/merge_datasets.py)). Untuk Kaggle, unggah
-**`smartgate-dataset-merged.zip`** (di root repo, 677 MB, siap pakai) sebagai
-satu **Kaggle Dataset** lalu Add Data ke notebook — `a_kaggle.ipynb` otomatis
-mendeteksinya dan melewati tahap merge.
-
-Gunakan notebook [`plat-nomor/a_kaggle.ipynb`](plat-nomor/a_kaggle.ipynb)
-(versi Kaggle dari `a.ipynb`, tanpa dependensi Colab):
-
-1. Buat notebook baru di Kaggle, tempel isi `a_kaggle.ipynb`.
-2. Panel kanan **Settings > Accelerator > GPU T4** (atau GPU T4 x2), **Internet ON**
-   (bila pip gagal dengan `Temporary failure in name resolution`, Internet masih
-   OFF — aktifkan lalu jalankan ulang sel). Sel setup hanya memasang paket yang
-   belum ada di image kernel, jadi aman dijalankan berulang.
-3. Dataset sudah di-**Add Data > Datasets** ke notebook — dibaca dari
-   `/kaggle/input/`, tidak butuh Internet.
-4. **Save & Run All**. Training berhenti otomatis saat `TARGET_MAP50` (0,98)
-   tercapai atau `patience=15` tanpa perbaikan. Untuk perbandingan
-   **YOLOv8n vs YOLOv11n**, ganti `BASE_MODEL` di sel training
-   (`'yolov8n.pt'` / `'yolo11n.pt'`) lalu jalankan dua kali — nama run otomatis
-   `smartgate-kaggle-v6-yolov8n` / `-yolo11n`, bandingkan kedua
-   `evaluation_summary.json`.
-5. Klik **Save Version (Commit)** — setelah selesai, unduh
-   `smartgate-artifacts.zip` dari tab **Output**, lalu salin `best.pt` ke
-   `runs/detect/smartgate-kaggle-v6/weights/` dan set `SGS_YOLO_WEIGHTS`.
+Jangan gunakan `plat-nomor/data.yaml` untuk training baru karena file itu
+berisi skema legacy satu kelas. Training penuh tidak disarankan pada CPU laptop;
+untuk hasil pembanding yang tercatat di bawah, gunakan notebook Colab dan
+artefak evaluasi model v8 yang sesuai.
 
 Pelatihan berhenti otomatis lewat dua mekanisme: `patience` (berhenti bila
 mAP50 tidak membaik) dan `--target-map50` (default `0.98`, nonaktifkan dengan
@@ -395,7 +374,8 @@ CLAHE ringan diterapkan khusus pada input detector; gambar asli tetap dipakai
 untuk snapshot dan crop OCR. Nilai gamma dapat diatur lewat
 `SGS_DETECTION_GAMMA` (nilai lebih besar menggelapkan frame overexposed).
 
-Periksa `http://localhost:5001/api/health`. Backend harus menunjukkan `yolo`
+Periksa `http://127.0.0.1:5000/api/health` (atau port yang diberikan ke
+`python run.py --port`). Backend harus menunjukkan `yolo`
 bila bobot berhasil dimuat. Jika bobot tidak tersedia, prototype memakai
 deteksi klasik OpenCV sebagai fallback; fallback ini lebih rentan terhadap
 silau, pantulan monitor, dan objek terang di background.

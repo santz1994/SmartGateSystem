@@ -92,6 +92,14 @@ def test_fuse_scores() -> None:
 def test_decide() -> None:
     print("decide")
     thresholds = {"low_confidence_floor": 0.60, "fused_confidence_threshold": 0.90}
+    check(
+        "label AUTO_OPEN menjelaskan keputusan aplikasi",
+        fusion.DECISION_LABEL[fusion.AUTO_OPEN] == "Otorisasi Disetujui (Aplikasi)",
+    )
+    check(
+        "label MANUAL_OVERRIDE tidak mengklaim aktuasi gerbang",
+        fusion.DECISION_LABEL[fusion.MANUAL_OVERRIDE] == "Bypass Manual (Aplikasi)",
+    )
 
     decision, _ = fusion.decide(
         plate_text="B1234XYZ", plate_confidence=0.95, sticker_code=None, sticker_confidence=0.0,
@@ -2250,7 +2258,11 @@ def test_bookings_only_vehicle_auto_open() -> None:
                 res.decision == fusion.AUTO_OPEN,
                 f"(dapat {res.decision}: {res.reason})",
             )
-            check("alasan menyebut Jadwal / Izin aktif (HRGA)", "HRGA" in res.reason, f"(dapat {res.reason!r})")
+            check(
+                "alasan menyebut Jadwal / Izin lokal aktif",
+                "Jadwal / Izin lokal aktif" in res.reason,
+                f"(dapat {res.reason!r})",
+            )
             check("matched_vehicle_booking terisi", res.matched_vehicle_booking is not None)
             check("tidak ada match master_vehicles", res.matched_vehicle is None)
 

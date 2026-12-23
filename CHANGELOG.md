@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 > gerbang fisik atau integrasi HRApp yang dibuktikan oleh entri-entri ini.
 > Cakupan KP adalah pembacaan plat dan digitalisasi pencatatan kendaraan.
 
+## [2026-12-23 (Klarifikasi Keputusan Otorisasi Aplikasi)] — Pemisahan Bahasa UI dari Aktuasi Gerbang
+
+### Changed
+- Label, pesan, dan alasan keputusan `AUTO_OPEN`/`MANUAL_OVERRIDE` menegaskan bahwa hasilnya adalah keputusan yang dicatat aplikasi, bukan konfirmasi gerbang fisik terbuka.
+- Istilah jadwal aktif diperjelas sebagai jadwal/izin lokal; modul `/bookings` tidak terhubung ke HRApp.
+
 ## [2026-12-21 (7-Stage YOLO-to-OCR Plate Reading Pipeline Visualization)] — Galeri 7 Tahap Pengolahan Citra di Detail Log (`/logs/<id>`) & On-Demand Backfill (`APP_VERSION = "2026.12.21a"`)
 
 ### Added

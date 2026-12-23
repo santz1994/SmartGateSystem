@@ -88,7 +88,7 @@
       <h2>Statistik Keputusan</h2>
       <table class="kv" id="stats-table">
         <tr><td>Total log</td><td><strong>{{ stats.TOTAL }}</strong></td></tr>
-        <tr><td>Buka pintu otomatis</td><td><strong class="ok">{{ stats.get('AUTO_OPEN', 0) }}</strong></td></tr>
+        <tr><td>Otorisasi aplikasi (AUTO_OPEN)</td><td><strong class="ok">{{ stats.get('AUTO_OPEN', 0) }}</strong></td></tr>
         <tr><td>Tidak dikenali</td><td><strong class="bad">{{ stats.get('NO_MATCH', 0) + stats.get('OCR_FAILED', 0) }}</strong></td></tr>
         <tr><td>Perlu konfirmasi</td><td><strong class="warn">{{ stats.get('LOW_CONFIDENCE', 0) }}</strong></td></tr>
         <tr><td>Bypass satpam</td><td><strong class="warn">{{ stats.get('MANUAL_OVERRIDE', 0) }}</strong></td></tr>

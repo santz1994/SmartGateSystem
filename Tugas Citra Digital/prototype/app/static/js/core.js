@@ -358,7 +358,7 @@
       : '';
 
     const vehicleBooking = data.matched_vehicle_booking
-      ? `<tr><td>Jadwal / Izin (HRGA)</td><td><code>#${esc(data.matched_vehicle_booking.id)}</code>
+      ? `<tr><td>Jadwal / Izin Lokal</td><td><code>#${esc(data.matched_vehicle_booking.id)}</code>
            ${esc(data.matched_vehicle_booking.visit_category || '')}
            ${esc(data.matched_vehicle_booking.valid_from || '')} s.d. ${esc(data.matched_vehicle_booking.valid_until || '')}</td></tr>`
       : '';

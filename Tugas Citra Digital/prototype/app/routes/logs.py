@@ -443,7 +443,7 @@ def api_guard_action(log_id: int) -> Any:
 @auth.login_required
 @auth.roles_required("admin", "satpam")
 def api_gate_confirm() -> Any:
-    """Konfirmasi pembukaan gerbang dari modal otomatis /camera (terdaftar / bypass / reject)."""
+    """Simpan keputusan otorisasi dari modal /camera (terdaftar / bypass / reject)."""
     payload = request.get_json(silent=True) or {}
     meta_keys = (
         "visit_category",

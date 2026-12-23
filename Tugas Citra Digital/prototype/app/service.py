@@ -1711,7 +1711,7 @@ def guard_action(
         ok = db.update_gate_log_metadata(log_id, clean_meta)
         return (True, "Metadata log berhasil disimpan") if ok else (False, "Log tidak ditemukan")
     if not note.strip():
-        return False, "Catatan wajib diisi untuk Bypass (buka pintu manual)"
+        return False, "Catatan wajib diisi untuk mencatat Bypass Manual"
     ok = db.resolve_override(log_id, fusion.MANUAL_OVERRIDE, username, note.strip(), metadata=clean_meta)
     if not ok:
         return False, "Log tidak ditemukan atau sudah final"
@@ -1737,7 +1737,7 @@ def confirm_gate_modal(
     Mendukung 3 aksi:
     - ``confirm_registered``: wajib verifikasi ulang plat aktif di ``master_vehicles``
       (fail-safe) -> ``AUTO_OPEN``.
-    - ``bypass``: buka gerbang manual -> ``MANUAL_OVERRIDE`` (wajib catatan).
+    - ``bypass``: catat persetujuan manual -> ``MANUAL_OVERRIDE`` (wajib catatan).
     - ``reject``: tolak akses -> ``REJECTED``.
     """
     act = str(action or "").strip().lower()
@@ -1785,14 +1785,14 @@ def confirm_gate_modal(
                 {},
             )
         if match is not None:
-            confirm_reason = f"Konfirmasi buka gerbang kendaraan terdaftar ({match['owner_name']}) oleh {username}"
+            confirm_reason = f"Otorisasi aplikasi untuk kendaraan terdaftar ({match['owner_name']}) dikonfirmasi oleh {username}"
             confirm_note = note.strip() or "Konfirmasi kendaraan terdaftar via modal kamera"
-            confirm_msg = "Gerbang dibuka — kendaraan terdaftar dikonfirmasi."
+            confirm_msg = "Keputusan otorisasi dicatat — kendaraan terdaftar."
         else:
             guest = vbooking["driver_or_guest_name"] or vbooking["company_or_vendor"] or "Tamu/Vendor"
-            confirm_reason = f"Konfirmasi buka gerbang sesuai Jadwal / Izin aktif HRGA #{vbooking['id']} ({guest}) oleh {username}"
-            confirm_note = note.strip() or f"Konfirmasi Jadwal / Izin HRGA #{vbooking['id']} via modal kamera"
-            confirm_msg = "Gerbang dibuka — Jadwal / Izin aktif (HRGA) dikonfirmasi."
+            confirm_reason = f"Otorisasi aplikasi dari Jadwal / Izin lokal #{vbooking['id']} ({guest}) dikonfirmasi oleh {username}"
+            confirm_note = note.strip() or f"Konfirmasi Jadwal / Izin lokal #{vbooking['id']} via modal kamera"
+            confirm_msg = "Keputusan otorisasi dicatat — Jadwal / Izin lokal terverifikasi."
 
         if log_id is not None:
             existing = db.get_gate_log(int(log_id))
