@@ -32,6 +32,10 @@ venv/
 .mypy_cache/
 .pytest_cache/
 
+# Deployment secrets (local only; do not commit)
+.env
+**/.env
+
 # OS
 Thumbs.db
 .DS_Store
