@@ -321,134 +321,89 @@ pembuatan label 6 kelas.
 
 ## 6. Deployment
 
-### 6.1 Prasyarat
-- Proxmox VE 8+, VM/LXC Ubuntu 22.04 LTS.
-- Docker Engine 24+ dan Docker Compose v2.
-- GPU NVIDIA (opsional, sangat disarankan) dengan NVIDIA Container Toolkit.
-- Storage NAS terpasang di `/mnt/nas` (NFS/SMB).
-- Waktu server disinkronkan NTP lokal (penting untuk korelasi sesi).
+### 6.1 Deploy prototipe melalui Coolify
 
-### 6.2 `docker-compose.yml` (ringkas)
+Compose khusus Coolify ada di root repositori sebagai
+[`docker-compose.coolify.yml`](../docker-compose.coolify.yml). Gunakan berkas ini
+agar path Compose tidak mengandung spasi dan build context dapat mengambil model
+YOLO yang berada di root repositori. Jangan pilih Compose rancangan FastAPI,
+PostgreSQL, Redis, atau MQTT; stack tersebut belum menjadi implementasi prototipe.
 
-```yaml
-services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: smartgate
-      POSTGRES_USER: smartgate
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-    volumes: ["db_data:/var/lib/postgresql/data"]
-    restart: unless-stopped
+1. Di Coolify, buat aplikasi dari GitHub App/repository `santz1994/SmartGateSystem`.
+2. Pilih branch `main`, build pack **Docker Compose**, dan Compose file
+   `docker-compose.coolify.yml` pada root (`/`). Jika konfigurasi lama hasil
+   Smart Scan masih terpilih, ubah lokasinya ke berkas root ini lalu reload
+   konfigurasi.
+3. Pastikan Git checkout menyertakan blob Git LFS. Build sengaja gagal dengan
+   pesan jelas bila `best.onnx` masih berupa pointer Git LFS, bukan bobot model.
+4. Isi variabel rahasia pada bagian **Environment Variables** sesuai daftar di
+   bawah sebelum deploy.
+5. Tambahkan domain melalui **Domains** untuk service `smartgate`, protokol
+   HTTPS, dan port internal `5000`: `https://smartgate.dnkproject.me:5000`.
+   Coolify mengatur routing dan sertifikat TLS; Compose tidak membuka port
+   langsung ke host.
+6. Deploy, tunggu status container sehat, lalu buka
+   `https://smartgate.dnkproject.me`.
 
-  redis:
-    image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes: ["redis_data:/data"]
-    restart: unless-stopped
+Di DNS penyedia domain, buat record `A` untuk `SmartGate` yang menunjuk ke IP
+publik server Coolify. Jika menggunakan IPv6, record `AAAA` harus menunjuk ke
+server yang benar. Pastikan trafik masuk TCP `80` dan `443` diizinkan agar proxy
+Coolify dapat menerbitkan sertifikat.
 
-  mqtt:
-    image: eclipse-mosquitto:2
-    ports: ["1883:1883"]
-    volumes: ["./infra/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]
-    restart: unless-stopped
+> Pesan **“Invalid repository data: The docker compose location field format is
+> invalid”** pada konfigurasi yang menunjuk ke
+> `Tugas Citra Digital/prototype/docker-compose.yml` dapat dihindari dengan
+> memilih Compose root `docker-compose.coolify.yml` dan base directory `/`.
 
-  backend:
-    build: ./backend
-    env_file: [.env]
-    depends_on: [db, redis, mqtt]
-    ports: ["8000:8000"]
-    volumes: ["/mnt/nas/snapshots:/snapshots", "/mnt/nas/backup:/backup"]
-    restart: unless-stopped
+### 6.2 Environment variables wajib
 
-  ai-worker:
-    build: ./ai-worker
-    env_file: [.env]
-    depends_on: [backend]
-    volumes:
-      - /mnt/nas/snapshots:/snapshots
-      - ./models:/models:ro
-    deploy:
-      resources:
-        reservations:
-          devices: [{ capabilities: [gpu] }]
-    restart: unless-stopped
+Tambahkan semua variabel berikut di Coolify. Gunakan nilai rahasia yang unik;
+jangan gunakan placeholder dari `.env.example` atau password seed bawaan.
 
-  frontend:
-    build: ./frontend
-    ports: ["8443:80"]
-    depends_on: [backend]
-    restart: unless-stopped
+| Variabel | Nilai |
+| :--- | :--- |
+| `SGS_SECRET_KEY` | Kunci acak minimal 32 byte; contoh generator: `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `SGS_ADMIN_PASSWORD` | Password unik untuk akun awal `admin` |
+| `SGS_SATPAM_PASSWORD` | Password unik untuk akun awal `satpam1` |
+| `SGS_HRGA_PASSWORD` | Password unik untuk akun awal `hrga1` |
+| `SGS_BEACUKAI_PASSWORD` | Password unik untuk akun awal `beacukai1` |
 
-  nginx:
-    image: nginx:alpine
-    ports: ["443:443"]
-    volumes: ["./infra/nginx.conf:/etc/nginx/nginx.conf:ro"]
-    depends_on: [backend, frontend]
-    restart: unless-stopped
+Compose menolak deployment jika variabel wajib kosong. Password akun seed
+diterapkan saat database pertama kali dibuat; mengubah environment variable
+kemudian tidak mengubah hash password yang sudah tersimpan. Perbarui password
+akun melalui aplikasi setelah login awal.
 
-  worker:
-    build: ./backend
-    command: ["celery", "-A", "app.worker", "worker", "-B", "-l", "info"]
-    env_file: [.env]
-    depends_on: [db, redis]
-    restart: unless-stopped
+`SGS_COOKIE_SECURE=1`, `SGS_USE_ONNX=1`, serta direktori database, log, dan data
+ditetapkan oleh Compose Coolify. Flag cookie Secure aktif karena akses publik
+menggunakan HTTPS.
 
-volumes:
-  db_data:
-  redis_data:
-```
+### 6.3 Penyimpanan dan model
 
-### 6.3 Variabel Lingkungan (`.env.example`)
+Named volume `smartgate_data` menyimpan SQLite, foto snapshot, log, dan kunci sesi
+secara persisten ketika container diperbarui atau dibangun ulang. Jangan hapus
+volume saat redeploy; atur backup volume/database di server Coolify untuk
+pemulihan bencana.
 
-```dotenv
-# Blueprint produksi. Prototipe Flask cukup: SGS_SECRET_KEY (kunci sesi),
-# SGS_ADMIN_PASSWORD, SGS_SATPAM_PASSWORD, SGS_HRGA_PASSWORD, SGS_BEACUKAI_PASSWORD,
-# SGS_USE_ONNX=1 (default runner ONNX murni tanpa PyTorch), SGS_STICKER_SIGNING_KEY.
-APP_ENV=production
-TZ=Asia/Jakarta
-DATABASE_URL=postgresql+asyncpg://smartgate:${DB_PASSWORD}@db:5432/smartgate
-REDIS_URL=redis://redis:6379/0
-MQTT_HOST=mqtt
-MQTT_PORT=1883
-JWT_SECRET=change-me-32-bytes-min
-JWT_TTL_SECONDS=28800
-INTERNAL_API_KEY=change-me-too
-SNAPSHOT_ROOT=/snapshots
-NAS_BACKUP_ROOT=/backup
-CAMERA_1_RTSP=rtsp://user:pass@192.168.10.11/stream1  # cam_in_approach
-CAMERA_2_RTSP=rtsp://user:pass@192.168.10.12/stream1  # cam_in_gate
-CAMERA_3_RTSP=rtsp://user:pass@192.168.10.13/stream1  # cam_out_approach
-CAMERA_4_RTSP=rtsp://user:pass@192.168.10.14/stream1  # cam_out_gate
-SGS_CAMERA_MODE=hybrid
-SGS_MOTION_GATE_ENABLED=1
-SGS_ENABLE_CROSS_LANE_ASSIST=0
-SGS_CROSS_DIR_COOLDOWN_SECONDS=15
-SGS_INFER_FRAME_TTL_SECONDS=1.5
-PLAT_CONFIDENCE_THRESHOLD=0.85
-STICKER_CONFIDENCE_THRESHOLD=0.80
-SESSION_WINDOW_SECONDS=3
-```
+Kedua bobot ONNX dataset v8 disalin dari `smartgate-artifacts-Y11N/` dan
+`smartgate-artifacts-Y8N/` ke image saat build. Hanya direktori data runtime yang
+menjadi volume, sehingga volume tidak menutupi model yang disertakan di image.
+Jika build berhenti pada pemeriksaan bobot, pastikan GitHub App/Coolify mengambil
+objek Git LFS penuh untuk kedua `best.onnx`.
 
-### 6.4 Langkah Deploy
+### 6.4 Verifikasi dan troubleshooting
 
-```bash
-git clone <repo> /opt/smart-gate && cd /opt/smart-gate
-cp .env.example .env && nano .env              # isi password, IP kamera, secret
-docker compose build
-docker compose up -d db && sleep 5
-docker compose run --rm backend alembic upgrade head
-docker compose run --rm backend python -m app.seed     # seed settings, devices, admin
-docker compose up -d
-docker compose ps
-```
+- Halaman login publik: `https://smartgate.dnkproject.me/login`.
+- Status container: **Healthy**; health check internal menguji halaman `/login`
+  (endpoint `/api/health` memerlukan autentikasi dan bukan probe publik).
+- Pemeriksaan backend terautentikasi: `GET /api/health` setelah login.
+- Periksa **Deployment Logs** untuk error build/Git LFS dan **Runtime Logs**
+  untuk startup, OCR, atau izin volume.
+- Jika Coolify tidak menerbitkan TLS, periksa DNS `A`/`AAAA` dan akses inbound
+  TCP `80`/`443`.
 
-Verifikasi:
-
-```bash
-curl -sf http://localhost:8000/healthz
-docker compose logs -f ai-worker --tail=50
-```
+Deployment ini menjalankan prototipe pencatatan/pembacaan kendaraan saja.
+`AUTO_OPEN` bukan aktuasi gerbang fisik, dan jadwal kendaraan lokal belum
+terintegrasi dengan HRApp.
 
 ---
 

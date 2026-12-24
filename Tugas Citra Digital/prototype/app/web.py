@@ -84,6 +84,7 @@ def create_app(*, start_workers: bool = False) -> Flask:
     app.config["SECRET_KEY"] = _secret_key()
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["SESSION_COOKIE_SECURE"] = os.getenv("SGS_COOKIE_SECURE", "0").strip().lower() in {"1", "true", "yes"}
 
     @app.after_request
     def security_headers(resp: Any) -> Any:

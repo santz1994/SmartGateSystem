@@ -1,9 +1,8 @@
 services:
   smartgate:
     build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: smartgate-prototype
+      context: ../..
+      dockerfile: Tugas Citra Digital/prototype/Dockerfile
     env_file:
       - path: .env
         required: false
@@ -12,9 +11,26 @@ services:
       SGS_PORT: "5000"
       SGS_USE_ONNX: "1"
       SGS_ENABLE_SECONDARY_OCR: "0"
-    ports:
-      - "5000:5000"
+      SGS_DATA_DIR: /app/data
+      SGS_LOG_DIR: /app/data/logs
+      SGS_DB: /app/data/smartgate.db
+      SGS_SECRET_KEY: ${SGS_SECRET_KEY:?Set SGS_SECRET_KEY before deployment}
+      SGS_ADMIN_PASSWORD: ${SGS_ADMIN_PASSWORD:?Set a unique admin password}
+      SGS_SATPAM_PASSWORD: ${SGS_SATPAM_PASSWORD:?Set a unique satpam password}
+      SGS_HRGA_PASSWORD: ${SGS_HRGA_PASSWORD:?Set a unique HRGA password}
+      SGS_BEACUKAI_PASSWORD: ${SGS_BEACUKAI_PASSWORD:?Set a unique Bea Cukai password}
+      SGS_COOKIE_SECURE: ${SGS_COOKIE_SECURE:-0}
+    expose:
+      - "5000"
     volumes:
-      - ./data:/app/data
-      - ./runs:/app/runs
+      - smartgate_data:/app/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/login', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+volumes:
+  smartgate_data:

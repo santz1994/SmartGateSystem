@@ -1,0 +1,23 @@
+.git
+**/.git
+**/.venv
+**/venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.env
+**/.env.*
+**/*.zip
+**/*.ipynb
+**/*.pt
+docs/
+Tugas Citra Digital/prototype/data/
+Tugas Citra Digital/prototype/dataset_extra/
+Tugas Citra Digital/prototype/datasets/
+Tugas Citra Digital/prototype/dataset_merged/
+Tugas Citra Digital/prototype/plat-nomor/
+Tugas Citra Digital/prototype/runs/
+Tugas Citra Digital/prototype/tests/
+Tugas Citra Digital/prototype/tools/
+smartgate-artifacts-Y11N/visual_samples/
+smartgate-artifacts-Y8N/visual_samples/
