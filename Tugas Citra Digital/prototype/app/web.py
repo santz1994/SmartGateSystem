@@ -99,8 +99,8 @@ def create_app(*, start_workers: bool = False) -> Flask:
 
     @app.before_request
     def csrf_protect() -> Any:
-        """Tolak POST/PUT/DELETE tanpa token sesi (H5)."""
-        if request.method not in ("POST", "PUT", "DELETE") or auth.current_user() is None:
+        """Tolak POST/PUT/PATCH/DELETE tanpa token sesi (H5)."""
+        if request.method not in ("POST", "PUT", "PATCH", "DELETE") or auth.current_user() is None:
             return None
         token = request.form.get("csrf") or request.headers.get("X-CSRF-Token") or ""
         if not secrets.compare_digest(token, session.get("csrf", "")):

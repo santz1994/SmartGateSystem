@@ -54,3 +54,9 @@ yolov8l.pt
 docs/api/
 
 docs/artc
+
+# Frontend (React + Vite SPA)
+node_modules/
+Tugas Citra Digital/prototype/frontend/dist/
+Tugas Citra Digital/prototype/app/static/spa/
+

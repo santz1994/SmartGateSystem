@@ -117,6 +117,21 @@ def training_page() -> str:
     return render_template("training.html", status=training_status(), backend=ocr.active_backend())
 
 
+@bp.get("/api/training/summary")
+@auth.login_required
+@auth.admin_required
+def api_training_summary() -> Any:
+    status = training_status()
+    plot_urls = [{"name": name, "url": f"/training/plot/{name}"} for name in status["plots"]]
+    return jsonify(
+        {
+            **status,
+            "plot_urls": plot_urls,
+            "ocr_backend": ocr.active_backend(),
+        }
+    )
+
+
 @bp.get("/training/plot/<name>")
 @auth.login_required
 @auth.admin_required

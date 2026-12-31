@@ -1,0 +1,218 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ==========================================================================
+   SmartGateSystem — Solid Industrial Design Tokens (Offline LAN, Strict CSP)
+   No blue-purple gradients, no neon glow, no heavy glassmorphism, no CDNs.
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --sgs-canvas: #0f172a;
+  --sgs-surface: #1e293b;
+  --sgs-elevated: #162032;
+  --sgs-inset: #0b1120;
+  --sgs-border: #334155;
+  --sgs-border-subtle: #263449;
+  --sgs-ink: #f1f5f9;
+  --sgs-ink-secondary: #cbd5e1;
+  --sgs-muted: #94a3b8;
+
+  /* Solid Semantic Accents */
+  --sgs-primary: #0284c7;
+  --sgs-primary-hover: #0369a1;
+  --sgs-primary-fg: #f8fafc;
+
+  --sgs-ok: #10b981;
+  --sgs-ok-bg: #064e3b;
+  --sgs-ok-border: #047857;
+  --sgs-ok-fg: #a7f3d0;
+
+  --sgs-warn: #f59e0b;
+  --sgs-warn-bg: #451a03;
+  --sgs-warn-border: #b45309;
+  --sgs-warn-fg: #fde68a;
+
+  --sgs-danger: #ef4444;
+  --sgs-danger-bg: #450a0a;
+  --sgs-danger-border: #b91c1c;
+  --sgs-danger-fg: #fecaca;
+
+  --sgs-info: #38bdf8;
+  --sgs-info-bg: #0c4a6e;
+  --sgs-info-border: #0369a1;
+  --sgs-info-fg: #bae6fd;
+
+  /* TNKB Plate Chip */
+  --sgs-plate-bg: #0b1120;
+  --sgs-plate-border: #475569;
+  --sgs-plate-fg: #f8fafc;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --sgs-canvas: #f1f5f9;
+  --sgs-surface: #ffffff;
+  --sgs-elevated: #f8fafc;
+  --sgs-inset: #e2e8f0;
+  --sgs-border: #cbd5e1;
+  --sgs-border-subtle: #e2e8f0;
+  --sgs-ink: #0f172a;
+  --sgs-ink-secondary: #334155;
+  --sgs-muted: #64748b;
+
+  /* Solid Semantic Accents */
+  --sgs-primary: #0369a1;
+  --sgs-primary-hover: #075985;
+  --sgs-primary-fg: #ffffff;
+
+  --sgs-ok: #059669;
+  --sgs-ok-bg: #ecfdf5;
+  --sgs-ok-border: #6ee7b7;
+  --sgs-ok-fg: #065f46;
+
+  --sgs-warn: #d97706;
+  --sgs-warn-bg: #fffbeb;
+  --sgs-warn-border: #fcd34d;
+  --sgs-warn-fg: #92400e;
+
+  --sgs-danger: #dc2626;
+  --sgs-danger-bg: #fef2f2;
+  --sgs-danger-border: #fca5a5;
+  --sgs-danger-fg: #991b1b;
+
+  --sgs-info: #0284c7;
+  --sgs-info-bg: #f0f9ff;
+  --sgs-info-border: #7dd3fc;
+  --sgs-info-fg: #075985;
+
+  /* TNKB Plate Chip */
+  --sgs-plate-bg: #0f172a;
+  --sgs-plate-border: #334155;
+  --sgs-plate-fg: #f8fafc;
+}
+
+@theme inline {
+  --color-canvas: var(--sgs-canvas);
+  --color-surface: var(--sgs-surface);
+  --color-elevated: var(--sgs-elevated);
+  --color-inset: var(--sgs-inset);
+  --color-border: var(--sgs-border);
+  --color-border-subtle: var(--sgs-border-subtle);
+  --color-ink: var(--sgs-ink);
+  --color-ink-secondary: var(--sgs-ink-secondary);
+  --color-muted: var(--sgs-muted);
+
+  --color-primary: var(--sgs-primary);
+  --color-primary-hover: var(--sgs-primary-hover);
+  --color-primary-fg: var(--sgs-primary-fg);
+
+  --color-ok: var(--sgs-ok);
+  --color-ok-bg: var(--sgs-ok-bg);
+  --color-ok-border: var(--sgs-ok-border);
+  --color-ok-fg: var(--sgs-ok-fg);
+
+  --color-warn: var(--sgs-warn);
+  --color-warn-bg: var(--sgs-warn-bg);
+  --color-warn-border: var(--sgs-warn-border);
+  --color-warn-fg: var(--sgs-warn-fg);
+
+  --color-danger: var(--sgs-danger);
+  --color-danger-bg: var(--sgs-danger-bg);
+  --color-danger-border: var(--sgs-danger-border);
+  --color-danger-fg: var(--sgs-danger-fg);
+
+  --color-info: var(--sgs-info);
+  --color-info-bg: var(--sgs-info-bg);
+  --color-info-border: var(--sgs-info-border);
+  --color-info-fg: var(--sgs-info-fg);
+
+  --color-plate-bg: var(--sgs-plate-bg);
+  --color-plate-border: var(--sgs-plate-border);
+  --color-plate-fg: var(--sgs-plate-fg);
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", "Consolas", "Liberation Mono", Menlo, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--sgs-canvas);
+    color: var(--sgs-ink);
+    font-family: var(--font-sans);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--sgs-canvas);
+    color: var(--sgs-ink);
+  }
+
+  /* Accessible focus ring */
+  :focus-visible {
+    outline: 2px solid var(--sgs-info);
+    outline-offset: 2px;
+  }
+
+  /* Native <dialog> industrial modal */
+  dialog.sgs-dialog {
+    background-color: var(--sgs-surface);
+    color: var(--sgs-ink);
+    border: 1px solid var(--sgs-border);
+    border-radius: 0.5rem;
+    padding: 0;
+    margin: auto;
+    max-height: 92vh;
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+
+  dialog.sgs-dialog::backdrop {
+    background-color: rgba(2, 6, 23, 0.72);
+  }
+}
+
+/* Skip link for keyboard navigation */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.375rem;
+  background-color: var(--sgs-primary);
+  color: var(--sgs-primary-fg);
+  font-weight: 600;
+  font-size: 0.875rem;
+  text-decoration: none;
+  transition: top 0.12s ease;
+}
+
+.skip-link:focus {
+  top: 0.5rem;
+}
+
+/* Mobile drawer breakpoint <= 860px */
+@media (max-width: 860px) {
+  .topbar-desktop-nav {
+    display: none;
+  }
+  .topbar-mobile-toggle {
+    display: inline-flex;
+  }
+}
+
+@media (min-width: 861px) {
+  .topbar-desktop-nav {
+    display: flex;
+  }
+  .topbar-mobile-toggle {
+    display: none;
+  }
+  .topbar-mobile-drawer {
+    display: none;
+  }
+}

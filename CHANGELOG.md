@@ -9,6 +9,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 > gerbang fisik atau integrasi HRApp yang dibuktikan oleh entri-entri ini.
 > Cakupan KP adalah pembacaan plat dan digitalisasi pencatatan kendaraan.
 
+## [2026-12-31 (React + Vite + TypeScript Industrial SPA & JSON API Layer)] — Migrasi Frontend SPA `/app/*`, API JSON Lengkap, & Multi-Stage Docker (`APP_VERSION = "2026.12.31a"`)
+
+### Added
+- **Lapisan Flask JSON API Lengkap (`app/routes/auth.py`, `vehicles.py`, `dashboard.py`, `logs.py`, `admin.py`, `app/web.py`)**:
+  - Menambahkan `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/logout` dengan rate-limiting & audit logging.
+  - Menambahkan CRUD JSON `GET/POST/PUT/DELETE /api/vehicles` (termasuk fallback *soft-deactivate* bila direferensikan `gate_logs`) serta `GET/POST/PUT/PATCH /api/bookings` dan `/api/bookings/<id>/status` dengan penegakan RBAC + CSRF (`POST`/`PUT`/`PATCH`/`DELETE`).
+  - Menambahkan `GET /api/dashboard/summary`, `GET /api/logs/<id>` (termasuk pasangan `IN↔OUT`, dwell time, detection events, dan URL 7 tahap pipeline via `ensure_log_pipeline_stages()`), serta `GET /api/training/summary`.
+- **Frontend SPA React 19 + Vite + TypeScript + Tailwind CSS v4 (`Tugas Citra Digital/prototype/frontend/`)**:
+  - Palet **Solid Industrial Dark/Light** (toggle persisten di `localStorage`), Slim Sticky Topbar (`52px`) + mobile drawer (`≤ 860px`), Role Hierarchy Badges, `DataTable`, `PlateChip`, `Modal`, `ConfirmDialog`, `ImageLightbox` (`1:1`), `Toast`, dan typed API client (`src/lib/api.ts`) dengan injeksi `X-CSRF-Token` otomatis.
+  - Paritas penuh untuk seluruh 11 halaman operasional: `/login`, `/` (Dashboard + polling 3 dtk + Simulator 4CH), `/camera` (4CH WebRTC/RTSP + overlay `object-fit: contain` + modal konfirmasi ≥ 77%), `/cameras/settings` (kalibrasi ROI 3×3 + batch save), `/upload`, `/logs`, `/logs/:id` (galeri 7 tahap), `/vehicles`, `/bookings` (WIB local datetime + read-only satpam), `/training`, dan `/audit-logs`.
+  - 0 inline `style={}` dan 0 CDN eksternal — lolos CSP ketat Flask (`style-src 'self'`).
+- **Penyajian `/app/*` & Multi-Stage Docker (`app/routes/spa.py`, `app/config.py`, `Dockerfile`, `docker-compose.coolify.yml`, `.env.example`)**:
+  - Blueprint `spa.py` menyajikan bundle Vite di `/app/*` (`Cache-Control: immutable` untuk `/app/assets/*`, `no-cache` untuk `index.html`) tanpa merusak rute Jinja2 legacy (`SGS_UI_MODE=legacy|spa`).
+  - `Dockerfile` 2-tahap (`node:22-alpine` → `python:3.11-slim`) menghasilkan single-container Coolify tanpa runtime Node.js di produksi.
+- **Pengujian & QA (`tests/test_pipeline.py`)**: Menambahkan `test_phase1_spa_json_apis()` dan `test_phase4_spa_serving_and_ui_mode()` — total **567/567 pemeriksaan lulus (0 failed, 0 errors)**, serta QA browser langsung di `1440×900`, `1366×768`, dan `375×812` pada 4 role (`admin`, `satpam1`, `hrga1`, `beacukai1`) dengan 0 console error, 0 CSP violation, dan 0 HTTP 404.
+
+---
+
 ## [2026-12-23 (Klarifikasi Keputusan Otorisasi Aplikasi)] — Pemisahan Bahasa UI dari Aktuasi Gerbang
 
 ### Changed

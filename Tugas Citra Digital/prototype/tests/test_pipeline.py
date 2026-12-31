@@ -3698,7 +3698,7 @@ def test_phase5_cyber_industrial_ui_and_modals() -> None:
             check("Fase 5 Statis: 0 inline event handler on*= di seluruh template & JS", not bad_handler, f"({bad_handler})")
             check("Fase 5 Statis: 0 blok <script> inline tanpa src= di seluruh template", not bad_script, f"({bad_script})")
             check("Fase 5 Statis: 0 URL eksternal/CDN https?:// di template & style.css", not bad_cdn, f"({bad_cdn})")
-            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.21a'", config.APP_VERSION == "2026.12.21a")
+            check("Fase 5 Cache-Busting: APP_VERSION == '2026.12.31a'", config.APP_VERSION == "2026.12.31a")
             from app import service as _service
             import shutil as _shutil
             import time as _time
@@ -3737,6 +3737,404 @@ def test_phase5_cyber_industrial_ui_and_modals() -> None:
 
             camera_manager.manager.stop_all()
     finally:
+        config.DB_PATH = old_db
+        db._settings_cache.clear()
+
+
+def test_phase1_spa_json_apis() -> None:
+    print("Fase 1 SPA JSON API: auth, vehicles, bookings, dashboard, log detail, training + RBAC & CSRF")
+    import shutil as _shutil
+    import tempfile
+    import time as _time
+    from pathlib import Path as _Path
+
+    import numpy as _np
+
+    from app import camera_manager, config, db, service as _service, web
+
+    old_db = config.DB_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            config.DB_PATH = _Path(tmp) / "phase1_spa_api.db"
+            db._settings_cache.clear()
+            db.init_db()
+            web._clear_login_failures("127.0.0.1")
+            web._clear_login_failures("local")
+
+            app = web.create_app(start_workers=False)
+            app.config["TESTING"] = True
+
+            # 1) Auth JSON API (/api/auth/me, /api/auth/login, /api/auth/logout, rate limit, CSRF)
+            anon = app.test_client()
+            r_me_anon = anon.get("/api/auth/me")
+            me_anon = r_me_anon.get_json()
+            check(
+                "API Auth: GET /api/auth/me unauthenticated mengembalikan metadata & csrf_token",
+                r_me_anon.status_code == 200
+                and me_anon["authenticated"] is False
+                and me_anon["username"] is None
+                and me_anon["role"] is None
+                and bool(me_anon["csrf_token"])
+                and me_anon["show_sticker_ui"] == config.SHOW_STICKER_UI
+                and me_anon["app_version"] == config.APP_VERSION,
+            )
+
+            r_bad = anon.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
+            check("API Auth: POST /api/auth/login password salah -> 401", r_bad.status_code == 401 and r_bad.get_json()["ok"] is False)
+            web._clear_login_failures("127.0.0.1")
+            web._clear_login_failures("local")
+
+            # Rate-limit check (5 gagal -> ke-6 ditolak 429)
+            rl_client = app.test_client()
+            for _ in range(web.LOGIN_MAX_FAILURES):
+                rl_client.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
+            r_rl = rl_client.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
+            check("API Auth: rate-limit login JSON mengembalikan 429", r_rl.status_code == 429 and r_rl.get_json()["ok"] is False)
+            web._clear_login_failures("127.0.0.1")
+            web._clear_login_failures("local")
+
+            def _api_login(username: str, password: str):
+                c = app.test_client()
+                res = c.post("/api/auth/login", json={"username": username, "password": password})
+                data = res.get_json()
+                return c, res, data
+
+            adm, r_adm_login, d_adm = _api_login("admin", config.ADMIN_PASSWORD)
+            check(
+                "API Auth: login admin JSON -> 200 + csrf_token + default_route '/'",
+                r_adm_login.status_code == 200
+                and d_adm["ok"] is True
+                and d_adm["authenticated"] is True
+                and d_adm["username"] == "admin"
+                and d_adm["role"] == "admin"
+                and bool(d_adm["csrf_token"])
+                and d_adm["default_route"] == "/",
+            )
+            adm_csrf = d_adm["csrf_token"]
+            r_me_adm = adm.get("/api/auth/me")
+            check("API Auth: GET /api/auth/me setelah login -> authenticated=True", r_me_adm.get_json()["authenticated"] is True)
+
+            sat, _, d_sat = _api_login("satpam1", config.SATPAM_PASSWORD)
+            sat_csrf = d_sat["csrf_token"]
+            hrga, _, d_hrga = _api_login("hrga1", config.HRGA_PASSWORD)
+            hrga_csrf = d_hrga["csrf_token"]
+            bc, r_bc_login, d_bc = _api_login("beacukai1", config.BEACUKAI_PASSWORD)
+            bc_csrf = d_bc["csrf_token"]
+            check("API Auth: login beacukai JSON mengarahkan default_route '/logs'", r_bc_login.status_code == 200 and d_bc["default_route"] == "/logs")
+
+            # Logout CSRF enforcement
+            tmp_c, _, d_tmp = _api_login("satpam1", config.SATPAM_PASSWORD)
+            r_lo_nocsrf = tmp_c.post("/api/auth/logout")
+            r_lo_ok = tmp_c.post("/api/auth/logout", headers={"X-CSRF-Token": d_tmp["csrf_token"]})
+            check(
+                "API Auth: POST /api/auth/logout wajib CSRF (403 tanpa token, 200 dengan token)",
+                r_lo_nocsrf.status_code == 403
+                and r_lo_ok.status_code == 200
+                and r_lo_ok.get_json()["authenticated"] is False,
+            )
+
+            # 2) Vehicles JSON API (RBAC, CSRF, CRUD, duplicate 409, soft-deactivate fallback)
+            check("API Vehicles: admin/satpam/hrga boleh GET /api/vehicles", adm.get("/api/vehicles").status_code == 200 and sat.get("/api/vehicles").status_code == 200 and hrga.get("/api/vehicles").status_code == 200)
+            check("API Vehicles: beacukai ditolak 403 pada GET /api/vehicles", bc.get("/api/vehicles").status_code == 403)
+
+            veh_payload = {
+                "plate_number": "D 9090 SPA",
+                "owner_name": "Budi Santoso",
+                "owner_type": "karyawan",
+                "vehicle_type": "car",
+                "requires_booking": False,
+                "is_active": True,
+            }
+            check("API Vehicles: POST tanpa CSRF -> 403", adm.post("/api/vehicles", json=veh_payload).status_code == 403)
+            check(
+                "API Vehicles: satpam/hrga/beacukai ditolak 403 pada POST /api/vehicles",
+                sat.post("/api/vehicles", json=veh_payload, headers={"X-CSRF-Token": sat_csrf}).status_code == 403
+                and hrga.post("/api/vehicles", json=veh_payload, headers={"X-CSRF-Token": hrga_csrf}).status_code == 403
+                and bc.post("/api/vehicles", json=veh_payload, headers={"X-CSRF-Token": bc_csrf}).status_code == 403,
+            )
+            r_v_bad = adm.post("/api/vehicles", json={"plate_number": ""}, headers={"X-CSRF-Token": adm_csrf})
+            check("API Vehicles: validasi plat kosong -> 400", r_v_bad.status_code == 400 and r_v_bad.get_json()["ok"] is False)
+
+            r_v_create = adm.post("/api/vehicles", json=veh_payload, headers={"X-CSRF-Token": adm_csrf})
+            v_created = r_v_create.get_json()
+            vid = v_created.get("id")
+            check("API Vehicles: POST /api/vehicles -> 201 & id terbentuk", r_v_create.status_code == 201 and v_created["ok"] is True and bool(vid))
+
+            r_v_dup = adm.post("/api/vehicles", json=veh_payload, headers={"X-CSRF-Token": adm_csrf})
+            check("API Vehicles: duplikat plat -> 409", r_v_dup.status_code == 409)
+
+            r_v_filter = adm.get("/api/vehicles?q=9090&status=active")
+            check("API Vehicles: filter q & status bekerja", r_v_filter.status_code == 200 and r_v_filter.get_json()["count"] == 1)
+
+            r_v_put_nocsrf = adm.put(f"/api/vehicles/{vid}", json={"owner_name": "Budi Updated"})
+            r_v_put = adm.put(f"/api/vehicles/{vid}", json={"owner_name": "Budi Updated"}, headers={"X-CSRF-Token": adm_csrf})
+            check(
+                "API Vehicles: PUT /api/vehicles/<id> wajib CSRF & memperbarui data",
+                r_v_put_nocsrf.status_code == 403
+                and r_v_put.status_code == 200
+                and r_v_put.get_json()["vehicle"]["owner_name"] == "Budi Updated",
+            )
+
+            # Hard delete (belum ada FK di gate_logs)
+            r_v_del_nocsrf = adm.delete(f"/api/vehicles/{vid}")
+            r_v_del = adm.delete(f"/api/vehicles/{vid}", headers={"X-CSRF-Token": adm_csrf})
+            check(
+                "API Vehicles: DELETE /api/vehicles/<id> wajib CSRF & hard_delete sukses",
+                r_v_del_nocsrf.status_code == 403
+                and r_v_del.status_code == 200
+                and r_v_del.get_json()["mode"] == "hard_delete",
+            )
+
+            # Soft-deactivate fallback ketika kendaraan direferensikan di gate_logs
+            r_v2 = adm.post(
+                "/api/vehicles",
+                json={**veh_payload, "plate_number": "D 9091 FK"},
+                headers={"X-CSRF-Token": adm_csrf},
+            )
+            vid2 = r_v2.get_json()["id"]
+            db.insert_gate_log(
+                session_id="sess-fk-softdel",
+                direction="IN",
+                visit_category="EMPLOYEE",
+                plate_text="D 9091 FK",
+                fused_score=0.95,
+                decision="AUTO_OPEN",
+                matched_vehicle_id=vid2,
+                reason="Test FK",
+            )
+            r_v2_del = adm.delete(f"/api/vehicles/{vid2}", headers={"X-CSRF-Token": adm_csrf})
+            check(
+                "API Vehicles: DELETE fallback ke soft_deactivate bila direferensikan gate_logs",
+                r_v2_del.status_code == 200
+                and r_v2_del.get_json()["mode"] == "soft_deactivate"
+                and db.get_vehicle(vid2)["is_active"] == 0,
+            )
+
+            # 3) Bookings JSON API (RBAC, CSRF including PATCH, CRUD)
+            check("API Bookings: admin/hrga/satpam boleh GET /api/bookings", adm.get("/api/bookings").status_code == 200 and hrga.get("/api/bookings").status_code == 200 and sat.get("/api/bookings").status_code == 200)
+            check("API Bookings: beacukai ditolak 403 pada GET /api/bookings", bc.get("/api/bookings").status_code == 403)
+
+            bk_payload = {
+                "plate_number": "B 7788 SPA",
+                "visit_category": "CARGO_LOGISTIC",
+                "driver_or_guest_name": "Agus Sopir",
+                "company_or_vendor": "PT Logistik SPA",
+                "visit_purpose_or_host": "Bongkar Muat",
+                "bc_doc_type": "BC 2.3",
+                "bc_doc_number": "BC-SPA-001",
+                "valid_from": "2026-12-31T08:00",
+                "valid_until": "2026-12-31T18:00",
+            }
+            check("API Bookings: satpam ditolak 403 pada POST /api/bookings", sat.post("/api/bookings", json=bk_payload, headers={"X-CSRF-Token": sat_csrf}).status_code == 403)
+            check("API Bookings: POST tanpa CSRF -> 403", hrga.post("/api/bookings", json=bk_payload).status_code == 403)
+
+            r_bk_create = hrga.post("/api/bookings", json=bk_payload, headers={"X-CSRF-Token": hrga_csrf})
+            bk_id = r_bk_create.get_json().get("id")
+            check("API Bookings: HRGA POST /api/bookings -> 201", r_bk_create.status_code == 201 and bool(bk_id))
+
+            r_bk_filter = sat.get("/api/bookings?q=7788")
+            check("API Bookings: GET /api/bookings?q=... & can_edit=False untuk satpam", r_bk_filter.status_code == 200 and r_bk_filter.get_json()["count"] == 1 and r_bk_filter.get_json()["can_edit"] is False)
+
+            r_bk_put = adm.put(
+                f"/api/bookings/{bk_id}",
+                json={"driver_or_guest_name": "Agus Updated"},
+                headers={"X-CSRF-Token": adm_csrf},
+            )
+            check("API Bookings: PUT /api/bookings/<id> -> 200", r_bk_put.status_code == 200 and r_bk_put.get_json()["booking"]["driver_or_guest_name"] == "Agus Updated")
+
+            r_bk_patch_nocsrf = hrga.patch(f"/api/bookings/{bk_id}/status", json={"status": "CANCELLED"})
+            r_bk_patch_sat = sat.patch(f"/api/bookings/{bk_id}/status", json={"status": "CANCELLED"}, headers={"X-CSRF-Token": sat_csrf})
+            r_bk_patch_bad = hrga.patch(f"/api/bookings/{bk_id}/status", json={"status": "UNKNOWN"}, headers={"X-CSRF-Token": hrga_csrf})
+            r_bk_patch_ok = hrga.patch(f"/api/bookings/{bk_id}/status", json={"status": "CANCELLED"}, headers={"X-CSRF-Token": hrga_csrf})
+            check(
+                "API Bookings: PATCH /api/bookings/<id>/status menegakkan CSRF (403), RBAC (403), validasi (400), & sukses (200)",
+                r_bk_patch_nocsrf.status_code == 403
+                and r_bk_patch_sat.status_code == 403
+                and r_bk_patch_bad.status_code == 400
+                and r_bk_patch_ok.status_code == 200
+                and r_bk_patch_ok.get_json()["status"] == "CANCELLED",
+            )
+
+            # 4) Dashboard Summary & Log Detail API (termasuk 7-stage pipeline URLs & paired IN<->OUT)
+            _stage_sid = f"spa_detail_{int(_time.time() * 1000)}"
+            try:
+                _dummy_frame = _np.full((180, 320, 3), 120, dtype=_np.uint8)
+                _dummy_plate = _np.full((40, 140, 3), 210, dtype=_np.uint8)
+                _service.save_plate_pipeline_stages(
+                    _stage_sid,
+                    prefix="unit",
+                    original_img=_dummy_frame,
+                    annotated_img=_dummy_frame,
+                    plate_crop=_dummy_plate,
+                    plate_text="B 4321 SPA",
+                    plate_confidence=0.94,
+                )
+                in_id = db.insert_gate_log(
+                    session_id=_stage_sid,
+                    direction="IN",
+                    visit_category="CARGO_LOGISTIC",
+                    plate_text="B 4321 SPA",
+                    fused_score=0.94,
+                    decision="AUTO_OPEN",
+                    reason="Cargo masuk",
+                    created_at="2026-12-31 07:00:00",
+                )
+                out_id = db.insert_gate_log(
+                    session_id=f"{_stage_sid}_out",
+                    direction="OUT",
+                    visit_category="CARGO_LOGISTIC",
+                    plate_text="B 4321 SPA",
+                    fused_score=0.93,
+                    decision="AUTO_OPEN",
+                    reason="Cargo keluar",
+                    created_at="2026-12-31 08:30:00",
+                )
+                db.insert_gate_log(
+                    session_id="spa_rej_in",
+                    direction="IN",
+                    visit_category="GUEST",
+                    plate_text="B 0000 REJ",
+                    fused_score=0.70,
+                    decision="REJECTED",
+                    reason="Ditolak",
+                )
+
+                r_dash = adm.get("/api/dashboard/summary")
+                d_dash = r_dash.get_json()
+                check(
+                    "API Dashboard: GET /api/dashboard/summary mengembalikan KPI (REJECTED dikecualikan), cameras, pending, decision_stats, recent_logs",
+                    r_dash.status_code == 200
+                    and d_dash["stats"]["UNCLOSED_IN"] == 1
+                    and isinstance(d_dash["cameras"], list)
+                    and isinstance(d_dash["pending"], list)
+                    and isinstance(d_dash["decision_stats"], dict)
+                    and len(d_dash["recent_logs"]) >= 3,
+                )
+                r_dash_bc = bc.get("/api/dashboard/summary")
+                d_dash_bc = r_dash_bc.get_json()
+                check(
+                    "API Dashboard: beacukai hanya melihat CARGO_LOGISTIC & pending kosong",
+                    r_dash_bc.status_code == 200
+                    and d_dash_bc["pending"] == []
+                    and all(l["visit_category"] == "CARGO_LOGISTIC" for l in d_dash_bc["recent_logs"]),
+                )
+
+                r_ld_404 = adm.get("/api/logs/999999")
+                r_ld = adm.get(f"/api/logs/{in_id}")
+                d_ld = r_ld.get_json()
+                check(
+                    "API Log Detail: 404 untuk ID tidak ada & 200 dengan paired_log, dwell, events, 7-stage URLs",
+                    r_ld_404.status_code == 404
+                    and r_ld.status_code == 200
+                    and d_ld["log"]["id"] == in_id
+                    and d_ld["paired_log"] is not None
+                    and d_ld["paired_log"]["id"] == out_id
+                    and d_ld["dwell_minutes"] == 90
+                    and len(d_ld["stages"]) == 7
+                    and all(str(s["url"]).startswith("/snapshots/") for s in d_ld["stages"]),
+                )
+            finally:
+                _shutil.rmtree(config.SNAPSHOT_DIR / _stage_sid, ignore_errors=True)
+
+            # 5) Training Summary API (Admin only)
+            r_trn_adm = adm.get("/api/training/summary")
+            d_trn = r_trn_adm.get_json()
+            check(
+                "API Training: admin GET /api/training/summary -> 200 dengan active_variant, variants, epochs, plot_urls",
+                r_trn_adm.status_code == 200
+                and "active_variant" in d_trn
+                and isinstance(d_trn["variants"], dict)
+                and "yolo11n" in d_trn["variants"]
+                and isinstance(d_trn["epochs"], list)
+                and isinstance(d_trn["plot_urls"], list),
+            )
+            check(
+                "API Training: non-admin ditolak 403 pada GET /api/training/summary",
+                sat.get("/api/training/summary").status_code == 403
+                and hrga.get("/api/training/summary").status_code == 403
+                and bc.get("/api/training/summary").status_code == 403,
+            )
+
+            camera_manager.manager.stop_all()
+    finally:
+        config.DB_PATH = old_db
+        db._settings_cache.clear()
+
+
+def test_phase4_spa_serving_and_ui_mode() -> None:
+    print("Fase 4 SPA Serving: /app/*, aset Vite, CSP ketat, & toggle SGS_UI_MODE")
+    import tempfile
+    from pathlib import Path as _Path
+
+    from app import camera_manager, config, db, web
+
+    old_db = config.DB_PATH
+    old_ui_mode = config.UI_MODE
+    expected_csp = "default-src 'self'; img-src 'self' data:; style-src 'self'"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            config.DB_PATH = _Path(tmp) / "phase4_spa.db"
+            db._settings_cache.clear()
+            db.init_db()
+
+            app = web.create_app(start_workers=False)
+            app.config["TESTING"] = True
+            client = app.test_client()
+
+            # Pastikan app/web.py tetap ramping (< 200 baris)
+            web_lines = len(_Path(web.__file__).read_text(encoding="utf-8").splitlines())
+            check("Fase 4 Arsitektur: app/web.py tetap < 200 baris", web_lines < 200, f"({web_lines} baris)")
+
+            # 1) /app/ dan deep link SPA mengembalikan 200 + index.html + CSP ketat
+            r_root = client.get("/app/")
+            r_logs = client.get("/app/logs")
+            r_cam = client.get("/app/camera")
+            check(
+                "Fase 4 SPA: GET /app/, /app/logs, /app/camera -> 200 + index.html + CSP ketat",
+                r_root.status_code == 200
+                and r_logs.status_code == 200
+                and r_cam.status_code == 200
+                and '<div id="root"></div>' in r_root.get_data(as_text=True)
+                and '<div id="root"></div>' in r_logs.get_data(as_text=True)
+                and r_root.headers.get("Content-Security-Policy") == expected_csp
+                and r_logs.headers.get("Content-Security-Policy") == expected_csp
+                and "no-cache" in (r_root.headers.get("Cache-Control") or ""),
+            )
+            r_root.close()
+            r_logs.close()
+            r_cam.close()
+
+            # 2) Aset terkompilasi Vite di /app/assets/<file> -> 200 + immutable
+            assets_dir = config.BASE_DIR / "app" / "static" / "spa" / "assets"
+            built_assets = sorted(assets_dir.glob("*.js")) if assets_dir.is_dir() else []
+            check("Fase 4 SPA: berkas bundle JS tersedia di app/static/spa/assets/", len(built_assets) >= 1)
+            if built_assets:
+                r_asset = client.get(f"/app/assets/{built_assets[0].name}")
+                check(
+                    "Fase 4 SPA: GET /app/assets/<built-file> -> 200 + Cache-Control immutable",
+                    r_asset.status_code == 200
+                    and "immutable" in (r_asset.headers.get("Cache-Control") or ""),
+                )
+                r_asset.close()
+
+            # 3) Toggle SGS_UI_MODE: default legacy vs spa
+            config.UI_MODE = "legacy"
+            r_leg = client.get("/", follow_redirects=False)
+            check(
+                "Fase 4 UI Mode: mode legacy tetap mengarahkan GET / ke /login (Jinja2)",
+                r_leg.status_code == 302 and "/login" in (r_leg.headers.get("Location") or ""),
+            )
+
+            config.UI_MODE = "spa"
+            r_spa = client.get("/", follow_redirects=False)
+            check(
+                "Fase 4 UI Mode: mode spa mengarahkan GET / -> /app/",
+                r_spa.status_code == 302 and (r_spa.headers.get("Location") or "").endswith("/app/"),
+            )
+
+            camera_manager.manager.stop_all()
+    finally:
+        config.UI_MODE = old_ui_mode
         config.DB_PATH = old_db
         db._settings_cache.clear()
 
@@ -3784,6 +4182,8 @@ def main() -> int:
         test_fetch_weights_v8,
         test_stage1_to_4_optimizations_and_modal,
         test_phase5_cyber_industrial_ui_and_modals,
+        test_phase1_spa_json_apis,
+        test_phase4_spa_serving_and_ui_mode,
     ]
     for test in tests:
         test()

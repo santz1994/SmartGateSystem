@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from flask import Blueprint, abort, jsonify, render_template, request, send_file
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
 
 from .. import auth, camera_manager, config, db, detect_yolo, fusion, ocr, service, simulate, sticker
 
@@ -21,8 +21,11 @@ def _active_vehicles() -> list[dict[str, Any]]:
 
 
 @bp.get("/")
-@auth.login_required
 def dashboard() -> Any:
+    if config.UI_MODE == "spa":
+        return redirect("/app/")
+    if auth.current_user() is None:
+        return redirect(url_for("auth.login_page", next=request.path))
     role = auth.current_role()
     raw_logs = (
         db.list_gate_logs(limit=12, visit_category="CARGO_LOGISTIC")
@@ -177,6 +180,56 @@ def api_simulate() -> Any:
         assist_frames=assist,
     )
     return jsonify({**result.as_dict(), "direction": direction})
+
+
+@bp.get("/api/dashboard/summary")
+@auth.login_required
+def api_dashboard_summary() -> Any:
+    """Ringkasan KPI, kesehatan kamera 4CH, antrean satpam, statistik keputusan, dan log terbaru."""
+    role = auth.current_role()
+    raw_logs = (
+        db.list_gate_logs(limit=12, visit_category="CARGO_LOGISTIC")
+        if role == "beacukai"
+        else db.list_gate_logs(limit=12)
+    )
+    recent_logs: list[dict[str, Any]] = []
+    for row in raw_logs:
+        item = dict(row)
+        crop = service.find_plate_crop_url(item.get("session_id"))
+        snap = item.get("snapshot_url")
+        item["plate_crop_url"] = f"/{crop}" if crop else None
+        item["snapshot_image_url"] = f"/{snap}" if snap else None
+        item["decision_label"] = fusion.DECISION_LABEL.get(item.get("decision") or "", item.get("decision") or "")
+        item["decision_alert"] = fusion.DECISION_ALERT.get(item.get("decision") or "", "AMBER")
+        recent_logs.append(item)
+
+    pending_rows = service.pending_logs(limit=8) if role in ("admin", "satpam") else []
+    stats = db.stats()
+    decision_stats = {
+        key: int(stats.get(key, 0))
+        for key in fusion.DECISION_LABEL
+    }
+    return jsonify(
+        {
+            "stats": stats,
+            "decision_stats": decision_stats,
+            "cameras": camera_manager.manager.statuses(),
+            "pending": pending_rows,
+            "pending_count": len(pending_rows),
+            "recent_logs": recent_logs,
+            "decision_labels": fusion.DECISION_LABEL,
+            "decision_alerts": fusion.DECISION_ALERT,
+            "visit_category_labels": db.VISIT_CATEGORY_LABELS,
+            "ocr_backend": ocr.active_backend(),
+            "plate_backend": detect_yolo.status(),
+            "vehicles": _active_vehicles() if role == "admin" else [],
+            "permissions": {
+                "is_admin": role == "admin",
+                "can_operate": role in ("admin", "satpam"),
+                "can_manage_bookings": role in ("admin", "hrga"),
+            },
+        }
+    )
 
 
 @bp.get("/api/alerts")

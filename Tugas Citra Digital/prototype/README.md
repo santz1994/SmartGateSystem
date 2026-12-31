@@ -56,8 +56,12 @@ python run.py
 python run.py --prod --host 0.0.0.0 --port 5000
 docker compose up -d --build
 
-# 3. Jalankan suite regresi otomatis (530 pemeriksaan)
+# 3. Jalankan suite regresi otomatis (567 pemeriksaan)
 python tests\test_pipeline.py
+
+# 4. (Opsional) Pengembangan frontend React + Vite SPA (`frontend/`)
+cd frontend && npm ci && npm run dev   # http://127.0.0.1:5173/app/ (proxy -> Flask :5000)
+npm run typecheck && npm run build     # output -> ../app/static/spa/ (disajikan di /app/*)
 ```
 
 Fitur perangkat lunak yang tersedia pada prototipe saat ini:
@@ -66,7 +70,8 @@ Fitur perangkat lunak yang tersedia pada prototipe saat ini:
 - **Optimasi ONNX & OCR Plat Jauh**: Runtime `onnxruntime` (`ORT_ENABLE_ALL`, `94,78 ms` avg / `103,62 ms` P95 di CPU lokal), anggaran keras `MAX_OCR_CALLS_FAST=1` / `FULL=2`, *tight crop* YOLO (`OCR_PADDING_X=0.03`, `OCR_PADDING_Y=0.05`), penghapusan halusinasi awalan `1/I → D`, dan upscale otomatis `cv2.INTER_LANCZOS4` (`< 56 px → 64 px`) sebelum `PP-OCRv6_medium_rec` (`kg_00102.jpg` → `L1798XF` `88,85%`).
 - **Kebijakan data kendaraan lokal & Modal Keputusan (≥ 77%)**: Default `registered_only_auto_open=1.0`, modal keputusan di `/camera` (`POST /api/gate/confirm`: master kendaraan / jadwal lokal `/bookings` / tidak terdaftar → Konfirmasi / Bypass / Reject, cooldown 25 dtk), simpan foto bukti otomatis dari preview cache RAM + input Dokumen BC / Surat Jalan & Segel, serta akses *read-only* `/bookings` untuk `satpam`. Istilah HRGA pada peran atau UI tidak menyatakan integrasi HRApp.
 - **Logbook Gerbang `/logs`, Foto Bukti & Zona Waktu WIB (`GMT+7`)**: Header 2 baris **`Tanggal | Plat Nomor | Driver | Vendor | Waktu (IN | OUT) | Foto | Dokumen`** dengan pengelompokan pasangan `IN` ↔ `OUT` (`rowspan="2"`, tanggal `DD-MM-YYYY`), unggah/ganti foto bukti via `POST /api/logs/<id>/photo`, lightbox zoom `img.thumb`/`img.snapshot`, Dokumen BC lintas kategori, dan seluruh pencatatan waktu terkunci ke **GMT+7 (`Asia/Jakarta` / WIB)**.
-- **Antarmuka Clean Cyber-Industrial Dark Theme, 6 Modal Terpadu, Bukti Foto Kendaraan + 7 Tahap Pipeline YOLO→OCR, & CSP Ketat (`APP_VERSION = "2026.12.21a"`, `SGS_SHOW_STICKER_UI=0`)**: Slim Sticky Topbar (`52px`) + mobile hamburger collapse (`≤ 860px`), Skip-to-Main-Content link & `favicon.svg`, Role Hierarchy Badges, chip plat TNKB `.plate-chip`, tampilan foto kendaraan + crop plat + galeri 7 tahap pipeline (YOLO → RGB → Gray → Enhanced → OCR) di `/logs/<id>`, Dashboard `LOG TERBARU` full-width bebas clipping `1280–1366px`, Full-Width Table + Modal CRUD di `/vehicles` & `/bookings`, Quick-Action Log Modal (`#log-quick-modal`), Universal Confirm Modal, Lightbox zoom `1:1`, drag-and-drop dropzone di `/upload`, dropdown admin **Sistem ▾**, 0 inline style/handler/CDN, serta fokus penuh ke pembacaan TNKB (`SGS_SHOW_STICKER_UI=0`).
+- **Frontend React 19 + Vite + TypeScript + Tailwind CSS v4 SPA (`frontend/`, `/app/*`, `SGS_UI_MODE=spa|legacy`, `APP_VERSION = "2026.12.31a"`, `SGS_SHOW_STICKER_UI=0`)**: Antarmuka Solid Industrial Dark/Light (toggle persisten di `localStorage`), Slim Sticky Topbar (`52px`) + mobile drawer (`≤ 860px`), Role Hierarchy Badges, `PlateChip`, 4CH Live Camera + ROI canvas, galeri 7 tahap pipeline di `/app/logs/:id`, modal CRUD & `ConfirmDialog`, `ImageLightbox` `1:1`, 0 inline style, 0 CDN eksternal, serta lapisan Flask JSON API lengkap (`/api/auth/*`, `/api/vehicles`, `/api/bookings`, `/api/dashboard/summary`, `/api/logs/<id>`, `/api/training/summary`). Rute Jinja2 legacy tetap dipertahankan dan dapat dipilih lewat `SGS_UI_MODE=legacy`.
+- **Single-Container Multi-Stage Docker/Coolify (`Dockerfile` & `docker-compose.coolify.yml`)**: Stage 1 (`node:22-alpine`) membangun `frontend/` ke `app/static/spa/`; Stage 2 (`python:3.11-slim`) hanya menyalin hasil build statis (0 runtime Node.js di produksi) dengan `SGS_UI_MODE=${SGS_UI_MODE:-spa}`.
 - **Logging & Audit Trail (`app/logging_config.py`, `audit_logs`, `/audit-logs`, `GET /api/audit-logs`)**: Rotasi log (`data/logs/smartgate.log` & `error.log`) berzona waktu **GMT+7 (WIB)** dengan filter sanitasi kredensial RTSP/token, halaman UI `/audit-logs` khusus `admin`, SQLite `WAL` + `busy_timeout=5000`, *thread-safe cooldown*, serta *stale pairing guard* (`SGS_MAX_PAIR_DWELL_HOURS=168`).
 - **Deployment Packaging & Guard Bobot LFS**: Dilengkapi `.env.example`, `Dockerfile` (instalasi `requirements-ocr.txt` default via `ARG INSTALL_OCR=1`, mendukung `--build-arg INSTALL_OCR=0` untuk CI), `docker-compose.yml` (volume persisten `data/` & `runs/`), serta deteksi otomatis stub Git LFS (< 1 KB) di `tools/fetch_weights.py`.
 

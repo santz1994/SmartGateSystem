@@ -307,9 +307,115 @@ def log_detail(log_id: int) -> str:
 def api_list_logs() -> Any:
     role = auth.current_role()
     filters = _extract_log_filters(request.args, role)
-    limit = min(max(request.args.get("limit", default=100, type=int) or 100, 1), 500)
-    rows = _query_logs_from_filters(filters, limit=limit)
-    return jsonify({"filters": filters, "count": len(rows), "logs": [dict(r) for r in rows]})
+    page_arg = request.args.get("page", type=int)
+    per_page_arg = request.args.get("per_page", type=int)
+    if page_arg is not None or per_page_arg is not None:
+        per_page = min(max(per_page_arg or 50, 1), 200)
+        total_count = _count_logs_from_filters(filters)
+        total_pages = max(1, (total_count + per_page - 1) // per_page)
+        page = min(max(1, page_arg or 1), total_pages)
+        offset = (page - 1) * per_page
+        rows = _query_logs_from_filters(filters, limit=per_page, offset=offset)
+        pagination = {
+            "page": page,
+            "per_page": per_page,
+            "total_count": total_count,
+            "total_pages": total_pages,
+            "start": offset + 1 if total_count > 0 else 0,
+            "end": min(offset + len(rows), total_count),
+            "has_prev": page > 1,
+            "has_next": page < total_pages,
+        }
+    else:
+        limit = min(max(request.args.get("limit", default=100, type=int) or 100, 1), 500)
+        rows = _query_logs_from_filters(filters, limit=limit)
+        total_count = _count_logs_from_filters(filters)
+        pagination = {
+            "page": 1,
+            "per_page": limit,
+            "total_count": total_count,
+            "total_pages": max(1, (total_count + limit - 1) // limit),
+            "start": 1 if rows else 0,
+            "end": len(rows),
+            "has_prev": False,
+            "has_next": total_count > len(rows),
+        }
+
+    entries = _group_log_entries(rows, single_direction_filter=bool(filters["direction"]))
+    for entry in entries:
+        if entry.get("plate_crop_url"):
+            entry["plate_crop_url"] = f"/{entry['plate_crop_url']}"
+        entry["photos"] = [
+            {**p, "url": f"/{p['url']}" if p.get("url") and not str(p["url"]).startswith("/") else p.get("url")}
+            for p in entry.get("photos", [])
+        ]
+    summary = _summarize_logs_from_filters(filters)
+    inside_vehicles = db.list_inside_vehicles(
+        visit_category="CARGO_LOGISTIC" if role == "beacukai" else None,
+        limit=100,
+    )
+    return jsonify(
+        {
+            "filters": filters,
+            "count": len(rows),
+            "logs": [dict(r) for r in rows],
+            "entries": entries,
+            "summary": summary,
+            "pagination": pagination,
+            "inside_vehicles": inside_vehicles,
+            "decision_labels": fusion.DECISION_LABEL,
+            "decision_alerts": fusion.DECISION_ALERT,
+            "visit_categories": list(db.VISIT_CATEGORIES),
+            "visit_category_labels": db.VISIT_CATEGORY_LABELS,
+            "bc_doc_types": list(db.BC_DOC_TYPES),
+        }
+    )
+
+
+@bp.get("/api/logs/<int:log_id>")
+@auth.login_required
+def api_get_log_detail(log_id: int) -> Any:
+    """Detail lengkap 1 log: pasangan IN/OUT, dwell time, detection events, dan 7 tahap pipeline."""
+    row = db.get_gate_log(log_id)
+    if row is None:
+        return jsonify({"error": "Log tidak ditemukan."}), 404
+    log_dict = dict(row)
+    service.ensure_log_pipeline_stages(log_dict)
+    paired_row = db.get_gate_log(log_dict["paired_log_id"]) if log_dict.get("paired_log_id") else None
+    primary_device = (
+        db.serialize_device(dev_row, mask_credentials=True)
+        if log_dict.get("primary_device_id") and (dev_row := db.get_device(int(log_dict["primary_device_id"])))
+        else None
+    )
+    role = auth.current_role()
+    crop = service.find_plate_crop_url(log_dict.get("session_id"))
+    snap = log_dict.get("snapshot_url")
+    stages = [
+        {**st, "url": f"/{st['url']}" if not str(st["url"]).startswith("/") else st["url"]}
+        for st in _stage_files(row["session_id"])
+    ]
+    log_dict["decision_label"] = fusion.DECISION_LABEL.get(log_dict.get("decision") or "", log_dict.get("decision") or "")
+    log_dict["decision_alert"] = fusion.DECISION_ALERT.get(log_dict.get("decision") or "", "AMBER")
+    log_dict["snapshot_image_url"] = f"/{snap}" if snap else None
+    return jsonify(
+        {
+            "log": log_dict,
+            "paired_log": dict(paired_row) if paired_row is not None else None,
+            "primary_device": primary_device,
+            "dwell_minutes": log_dict.get("dwell_minutes"),
+            "dwell_label": db.format_dwell(log_dict.get("dwell_minutes")),
+            "events": [dict(e) for e in db.list_detection_events(row["session_id"])],
+            "stages": stages,
+            "plate_crop_url": f"/{crop}" if crop else None,
+            "pending": row["decision"] in fusion.PENDING_DECISIONS,
+            "can_act": role in ("admin", "satpam"),
+            "decision_labels": fusion.DECISION_LABEL,
+            "decision_alerts": fusion.DECISION_ALERT,
+            "visit_categories": list(db.VISIT_CATEGORIES),
+            "visit_category_labels": db.VISIT_CATEGORY_LABELS,
+            "bc_doc_types": list(db.BC_DOC_TYPES),
+        }
+    )
 
 
 @bp.get("/api/logs/export.csv")

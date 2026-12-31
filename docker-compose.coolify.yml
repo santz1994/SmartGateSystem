@@ -8,6 +8,7 @@ services:
       SGS_PORT: "5000"
       SGS_USE_ONNX: "1"
       SGS_ENABLE_SECONDARY_OCR: "0"
+      SGS_UI_MODE: ${SGS_UI_MODE:-spa}
       SGS_DATA_DIR: /app/data
       SGS_LOG_DIR: /app/data/logs
       SGS_DB: /app/data/smartgate.db

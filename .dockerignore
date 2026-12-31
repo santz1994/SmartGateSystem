@@ -21,3 +21,8 @@ Tugas Citra Digital/prototype/tests/
 Tugas Citra Digital/prototype/tools/
 smartgate-artifacts-Y11N/visual_samples/
 smartgate-artifacts-Y8N/visual_samples/
+**/node_modules
+**/frontend/dist
+Tugas Citra Digital/prototype/app/static/spa/
+*Proposal*
+*Presentasi_Proposal*

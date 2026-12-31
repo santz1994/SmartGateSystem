@@ -23,7 +23,9 @@ os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Versi statis untuk cache-busting app.js/style.css (L5).
-APP_VERSION = "2026.12.21a"
+APP_VERSION = "2026.12.31a"
+# Mode antarmuka default: 'legacy' (Jinja2) atau 'spa' (React + Vite di /app/).
+UI_MODE = os.getenv("SGS_UI_MODE", "legacy").strip().lower()
 DATA_DIR = Path(os.getenv("SGS_DATA_DIR", BASE_DIR / "data"))
 LOG_DIR = Path(os.getenv("SGS_LOG_DIR", DATA_DIR / "logs"))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"

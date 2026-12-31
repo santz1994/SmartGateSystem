@@ -1,3 +1,15 @@
+# --- Stage 1: Build React + Vite + TypeScript SPA (Node.js build-time only) ---
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /build/frontend
+
+COPY ["Tugas Citra Digital/prototype/frontend/package.json", "Tugas Citra Digital/prototype/frontend/package-lock.json", "./"]
+RUN npm ci
+
+COPY ["Tugas Citra Digital/prototype/frontend/", "./"]
+RUN npm run build
+
+# --- Stage 2: Python Slim Runtime (Zero Node.js in production image) ---
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -5,7 +17,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SGS_HOST=0.0.0.0 \
     SGS_PORT=5000 \
     SGS_USE_ONNX=1 \
-    SGS_ENABLE_SECONDARY_OCR=0
+    SGS_ENABLE_SECONDARY_OCR=0 \
+    SGS_UI_MODE=spa
 
 WORKDIR /app
 
@@ -28,6 +41,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY ["Tugas Citra Digital/prototype/run.py", "./run.py"]
 COPY ["Tugas Citra Digital/prototype/app", "./app"]
+COPY --from=frontend-builder /build/app/static/spa ./app/static/spa
 COPY ["smartgate-artifacts-Y11N/best.onnx", "./runs/detect/smartgate-colab-v8-yolo11n/weights/best.onnx"]
 COPY ["smartgate-artifacts-Y11N/evaluation_summary.json", "smartgate-artifacts-Y11N/results.csv", "./runs/detect/smartgate-colab-v8-yolo11n/"]
 COPY ["smartgate-artifacts-Y8N/best.onnx", "./runs/detect/smartgate-colab-v8-yolov8n/weights/best.onnx"]

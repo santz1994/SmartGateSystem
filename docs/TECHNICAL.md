@@ -80,7 +80,7 @@ menjelaskan desain yang diusulkan, bukan hasil uji operasi gerbang.
 | State sesi | In-memory + SQLite *(aktual)* / Redis 7 *(blueprint skala besar)* | TTL jendela sesi, counter gambar |
 | Database | **SQLite (WAL, `busy_timeout=5000`)** *(aktual)* / PostgreSQL 16 *(blueprint skala besar)* | Zero-config on-premise dengan konkurensi aman |
 | Antrean | Celery + Redis (opsional) | Job retensi, backup, export laporan |
-| Frontend | React + Vite + TailwindCSS *(blueprint; prototipe memakai template Flask)* | Dashboard satpam + panel admin |
+| Frontend | **React 19 + Vite + TypeScript + Tailwind CSS v4 SPA** (`frontend/`, disajikan di `/app/*` via `app/routes/spa.py`, toggle `SGS_UI_MODE=spa|legacy`, tema Solid Industrial Dark/Light, 0 CDN/inline style) + fallback template Flask Jinja2 | Dashboard satpam, Live 4CH WebRTC/RTSP, & panel admin dalam single-container multi-stage Docker |
 | Realtime | WebSocket (`/ws/alerts`) *(blueprint)* | Alert < 1 detik |
 | Kontainer | Docker Compose di Proxmox LXC/VM *(opsi deployment target)* | Portabilitas, mudah di-restart |
 | Reverse proxy | Nginx / Caddy *(opsi blueprint)* | TLS internal, sertifikat self-signed |

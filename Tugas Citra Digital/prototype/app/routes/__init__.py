@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from flask import Flask
 
-from . import admin, auth, cameras, dashboard, logs, vehicles
+from . import admin, auth, cameras, dashboard, logs, spa, vehicles
 
 ALL_BLUEPRINTS = (
     auth.bp,
@@ -13,6 +13,7 @@ ALL_BLUEPRINTS = (
     cameras.bp,
     vehicles.bp,
     admin.bp,
+    spa.bp,
 )
 
 
